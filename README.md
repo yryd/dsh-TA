@@ -2,6 +2,8 @@
 
 一个运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里的个人助理适配器。
 
+> GitHub: [yryd/dsh-TA](https://github.com/yryd/dsh-TA)
+
 Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日记、自述、笔记和主题知识；日常聊天、飞书私聊、夜间回顾、主动消息和辖区查看都围绕同一份文件与记忆展开。
 
 - 默认只读，不提供 shell / terminal / 通用写文件
