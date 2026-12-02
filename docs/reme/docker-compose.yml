@@ -1,0 +1,25 @@
+name: dsh-ta-reme
+
+services:
+  reme:
+    image: ghcr.io/agentscope-ai/reme:0.4.2.3
+    container_name: dsh-ta-reme
+    command: ["start", "jobs.dream_cron.enabled=false"]
+    init: false
+    user: "1001:1001"
+    working_dir: /tmp/reme-home
+    ports:
+      - "127.0.0.1:2333:2333"
+    volumes:
+      - "${REME_DATA_DIR:-./memory}:/data"
+    env_file:
+      - .env
+    environment:
+      REME_HOST: 0.0.0.0
+      REME_PORT: "2333"
+      REME_WORKSPACE_DIR: /data
+      REME_TIMEZONE: Asia/Shanghai
+      TZ: Asia/Shanghai
+      HOME: /tmp/reme-home
+    restart: unless-stopped
+    stop_grace_period: 60s

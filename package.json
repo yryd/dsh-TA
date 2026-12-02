@@ -1,0 +1,62 @@
+{
+  "name": "dsh-ta",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "A persistent, read-only-by-default personal assistant adapter for DeepSeek Harness.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yryd/dsh-TA.git"
+  },
+  "license": "MIT",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "assistant",
+    "memory",
+    "agent-preset"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./client": "./client.js",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "docs",
+    "client.js",
+    "memory",
+    "icon.svg"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node scripts/check-release.mjs",
+    "prepublishOnly": "npm test && npm run check"
+  },
+  "engines": {
+    "dsh": ">=0.2.3-alpha.3"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.20.0-alpha.2"
+  }
+}

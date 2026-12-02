@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - '**'
+    tags-ignore:
+      - '**'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Syntax check
+        run: node --check index.js && node --check client.js
+
+      - name: Test
+        run: npm test
+
+      - name: Release checks
+        run: npm run check
+
+      - name: Validate package contents
+        run: |
+          npm pack --dry-run --json > /tmp/dsh-ta-pack.json
+          node -e '
+            const fs = require("node:fs");
+            const info = JSON.parse(fs.readFileSync("/tmp/dsh-ta-pack.json", "utf8"))[0];
+            const files = info.files.map(f => f.path);
+            const required = [
+              "package.json", "index.js", "client.js", "cordis.patch.yml",
+              "README.md", "CHANGELOG.md", "LICENSE", "icon.svg", "docs/presets.example.yml",
+              "locale/zh.json", "locale/en.json"
+            ];
+            const missing = required.filter(f => !files.includes(f));
+            if (missing.length) {
+              console.error("missing from tarball:", missing.join(", "));
+              process.exit(1);
+            }
+            const forbidden = files.filter(f => f.startsWith("test/") || f.startsWith("scripts/") || f.startsWith("node_modules/"));
+            if (forbidden.length) {
+              console.error("forbidden in tarball:", forbidden.join(", "));
+              process.exit(1);
+            }
+            console.log(`tarball OK: ${files.length} files, ${(info.size / 1024).toFixed(1)} KB`);
+          '
