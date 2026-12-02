@@ -313,7 +313,14 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-`.github/workflows/ci.yml` 在 push/PR 时验证语法、单测、发布检查和 tarball 内容；`.github/workflows/publish.yml` 只在 `v*` tag 上发布。预发布版本走 `next` dist-tag，正式版本走 `latest`。工作流使用 npm trusted publishing（OIDC），不需要在仓库里放 `NPM_TOKEN`。
+`.github/workflows/ci.yml` 在 push/PR 时验证语法、单测、发布检查和 tarball 内容；`.github/workflows/publish.yml` 只在 `v*` tag 上发布。预发布版本走 `next` dist-tag，正式版本走 `latest`。
+
+首次发布可以二选一：
+
+- 先手动 `npm login && npm publish`，再在 npm 配置 trusted publisher；
+- 在 GitHub 仓库添加 `NPM_TOKEN` secret，然后直接推 `v0.1.0` tag，由工作流发布。
+
+首次发布后建议改用 OIDC trusted publishing；此后的 tag 不再需要长期 token。
 
 发布前确认：
 

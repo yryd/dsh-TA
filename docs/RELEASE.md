@@ -46,10 +46,20 @@ git push origin v0.1.0
 Prereleases such as `0.2.0-beta.1` publish under the `next` dist-tag. Stable
 versions publish under `latest`.
 
-No `NPM_TOKEN` is stored in the repository. Configure the npm package's
-trusted publisher for this GitHub repository and workflow before the first
-release. The package should also declare its `repository` URL so npm can link
-the provenance to the source repository.
+No `NPM_TOKEN` is stored in the repository by default. The workflow supports
+two authentication paths:
+
+- **Trusted publishing (recommended after the first publish):** configure the
+  npm package's trusted publisher for this GitHub repository and workflow.
+  The workflow uses OIDC; no long-lived token is needed.
+- **First publish by tag:** add a repository secret named `NPM_TOKEN` with an
+  npm granular/automation token that can publish `dsh-ta`. The publish step
+  exports it as `NODE_AUTH_TOKEN` for that run only.
+
+npm trusted publishing can only be configured for a package that already
+exists, so the first release usually needs either one manual `npm publish`
+after `npm login`, or the `NPM_TOKEN` secret for the tag workflow. Later
+releases can use OIDC trusted publishing.
 
 ## 4. After publish
 

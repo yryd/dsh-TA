@@ -62,4 +62,13 @@ jobs:
 
       - name: Publish
         if: steps.guard.outputs.skip == 'false'
-        run: npm publish --tag ${{ steps.release.outputs.dist_tag }} --provenance
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "$NPM_TOKEN" ]; then
+            export NODE_AUTH_TOKEN="$NPM_TOKEN"
+            echo "Using NPM_TOKEN secret"
+          else
+            echo "No NPM_TOKEN; using npm trusted publishing (OIDC)"
+          fi
+          npm publish --tag ${{ steps.release.outputs.dist_tag }} --provenance --access public
