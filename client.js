@@ -581,8 +581,11 @@ window.__ModuleLoader__.load({
 .ta-fold{display:grid;gap:0;min-width:0}
 .ta-fold-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2,transparent);border-radius:12px;background:var(--dsw-alias-bg-layer-2,transparent);color:inherit;font:inherit;text-align:left;cursor:pointer;transition:border-color .2s,background .2s}
 .ta-fold-head:hover{border-color:var(--dsw-alias-border-l1,var(--dsw-alias-border-l2,transparent));background:var(--dsw-alias-bg-layer-1,transparent)}
-.ta-fold-icon{font-size:14px;line-height:1}
+.ta-fold-icon{display:grid;place-items:center;width:16px;height:16px;flex:none;color:var(--dsw-alias-label-tertiary,inherit)}
 .ta-fold-path{flex:1 1 180px;min-width:0;font-size:12.5px;overflow-wrap:anywhere}
+.ta-status-path{display:inline-flex;align-items:flex-start;gap:5px;min-width:0;max-width:100%;color:inherit}
+.ta-status-path > svg{flex:none;margin-top:2px;color:var(--dsw-alias-label-tertiary,inherit)}
+.ta-status-path > span{min-width:0;overflow-wrap:anywhere}
 .ta-fold-action{margin-left:auto;font-size:12px;color:var(--dsw-alias-brand-text,var(--dsw-alias-brand-primary,inherit))}
 .ta-fold-chevron{font-size:10px;color:var(--dsw-alias-label-tertiary,inherit)}
 .ta-fold-body{display:grid;gap:12px;margin-top:12px;animation:ta-rise-in .28s cubic-bezier(.22,1,.36,1) both}
@@ -1469,7 +1472,7 @@ window.__ModuleLoader__.load({
             'aria-expanded': open,
             onClick: () => setOpen(value => !value),
           },
-          h('span', { className: 'ta-fold-icon', 'aria-hidden': true }, '🔒'),
+          h('span', { className: 'ta-fold-icon', 'aria-hidden': true }, h(LockIcon, { size: 14 })),
           h('span', { className: 'ta-fold-path' }, homePath),
           h('span', { className: 'ta-muted' }, hasHome ? '已初始化' : '未初始化'),
           h('span', { className: 'ta-fold-action' }, open ? '收起' : '展开'),
@@ -1915,7 +1918,14 @@ window.__ModuleLoader__.load({
             h('div', { className: 'ta-grid ta-grid--2' },
               h(Card, { title: '本地档案', description: 'TA 的人格、日记和本地文件。' },
                 h('dl', { className: 'ta-facts' },
-                  h(Fact, { label: '路径', value: hasHome && status.home ? `🔒 ${status.home}` : '尚未创建' }),
+                  h(Fact, {
+                    label: '路径',
+                    value: hasHome && status.home
+                      ? h('span', { className: 'ta-status-path' },
+                          h(LockIcon, { size: 12 }),
+                          h('span', null, status.home))
+                      : '尚未创建',
+                  }),
                   h(Fact, { label: '生命周期', value: status.lifecycle === 'reincarnating' ? '转生中' : status.initialized ? '已初始化' : hasHome ? '待填写人设' : '未初始化' }),
                   h(Fact, { label: '可写', value: status.writable === false ? '不可写' : status.writable === true ? '可写' : '未知' }),
                   h(Fact, { label: '标记', value: status.homeMarked === false ? '缺少 .ta-home（会自动补写）' : '正常' }))),
@@ -2273,6 +2283,33 @@ window.__ModuleLoader__.load({
           },
           h('span', { 'aria-hidden': true, style: { fontSize: 14, lineHeight: 1 } }, '✦'),
           wide ? h('span', null, error || '去找Ta') : null)
+        }
+
+        function LockIcon({ size = 14 }) {
+          return h('svg', {
+            'aria-hidden': true,
+            focusable: 'false',
+            viewBox: '0 0 16 16',
+            width: size,
+            height: size,
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 1.3,
+            style: { display: 'block', flex: 'none' },
+          },
+          h('path', {
+            d: 'M5.6 7.4V5.65a2.4 2.4 0 0 1 4.8 0V7.4',
+            vectorEffect: 'non-scaling-stroke',
+          }),
+          h('rect', {
+            x: 3.8,
+            y: 7.4,
+            width: 8.4,
+            height: 6.3,
+            rx: 1.6,
+            vectorEffect: 'non-scaling-stroke',
+          }),
+          h('circle', { cx: 8, cy: 10.2, r: 0.85, fill: 'currentColor', stroke: 'none' }))
         }
 
         function TaIcon({ size = 16 }) {
