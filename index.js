@@ -69,7 +69,16 @@ export function apply(ctx, input = {}) {
     name: 'ta-sticker-guidance',
     order: 35,
     interpolate: false,
-    text: (context) => isTaSession(ctx, context?.session, config) ? stickerGuidance(config) : '',
+    text: (context) => {
+      if (!isTaSession(ctx, context?.session, config)) return ''
+      let preset
+      try {
+        preset = ctx.agentPresets?.presetForSession?.(context.session)
+      } catch {
+        preset = undefined
+      }
+      return preset === 'ta' ? stickerGuidance(config) : ''
+    },
   })
 
   ctx.systemPrompt.section({
