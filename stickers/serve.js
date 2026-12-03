@@ -14,7 +14,7 @@ export function mountStickerRoute(ctx, config) {
       ctx.effect(() => server.register({
         kind: 'prefix',
         path: ROOT,
-        auth: 'required',
+        auth: 'anonymous',
         handler: (request, response) => {
           const pathname = new URL(request.url ?? '/', 'http://localhost').pathname
           const parts = pathname.slice(ROOT.length + 1).split('/').map(decodeURIComponent)

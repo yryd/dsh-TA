@@ -11,6 +11,8 @@ Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日�
 - 受控工具是唯一写入入口
 - 夜间回顾写日记，辖区查看为回顾提供当天材料
 - 支持 Web 入口和飞书私聊
+- 最小表情能力：Ta 偶尔发一张本地表情
+- DSH agent 花销账本与导出
 - 自带「设置 → TA 的家」配置面板
 
 ## 环境要求
@@ -241,6 +243,7 @@ $TA_HOME/state/capture/outbox/
 | `ta_wiki_write` | 写认识页 | ta-review |
 | `ta_impression_write` | 更新长期印象 | ta-review |
 | `ta_mood_set` | 更新心情/精力/注意力 | ta-review |
+| `ta_sticker` | 按情绪发一张本地表情 | ta |
 
 ## 配置参考
 
