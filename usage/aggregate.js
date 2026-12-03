@@ -1,0 +1,62 @@
+/** Read-only aggregation over the local usage ledger. */
+import { readdirSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { readUsageRecords } from './ledger.js'
+
+function empty() {
+  return { tokens: { uncachedInput: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, costCny: 0, turns: 0 }
+}
+
+function add(target, record) {
+  target.turns += 1
+  for (const key of Object.keys(target.tokens)) target.tokens[key] += Number(record.tokens?.[key]) || 0
+  if (Number.isFinite(record.costCny)) target.costCny += record.costCny
+}
+
+export function aggregateUsage(config, { from, to } = {}) {
+  const directory = resolve(config.taHome, 'state/usage')
+  let files = []
+  try {
+    files = readdirSync(directory).filter(name => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name)).sort()
+  } catch {
+    return { total: empty(), byDay: {}, byModel: {}, byCategory: {}, records: [] }
+  }
+  const records = []
+  const seen = new Set()
+  for (const file of files) {
+    const date = file.slice(0, 10)
+    if (from && date < from) continue
+    if (to && date > to) continue
+    for (const record of readUsageRecords(config, date)) {
+      const key = `${record.sessionId}:${record.turn}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      records.push(record)
+    }
+  }
+  const total = empty()
+  const byDay = {}
+  const byModel = {}
+  const byCategory = {}
+  for (const record of records) {
+    add(total, record)
+    const day = String(record.ts).slice(0, 10)
+    for (const [bucket, key] of [[byDay, day], [byModel, record.model], [byCategory, record.category]]) {
+      bucket[key] ??= empty()
+      add(bucket[key], record)
+    }
+  }
+  return { total, byDay, byModel, byCategory, records }
+}
+
+export function usageCsv(aggregate) {
+  const rows = [['date', 'category', 'model', 'uncached_input', 'cache_read', 'cache_write', 'output', 'cost_cny']]
+  for (const record of aggregate.records) {
+    rows.push([
+      String(record.ts).slice(0, 10), record.category, record.model,
+      record.tokens.uncachedInput, record.tokens.cacheRead, record.tokens.cacheWrite,
+      record.tokens.output, record.costCny ?? '',
+    ])
+  }
+  return rows.map(row => row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(',')).join('\n') + '\n'
+}

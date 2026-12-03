@@ -1,0 +1,89 @@
+# 花销与用量
+
+dsh-TA 记录 **DSH 内的 Ta agent 花销**，用于回答“今天/本周用了多少、哪个模型/任务最贵”。
+
+## 计入范围
+
+- 日常聊天（Web / 飞书）
+- 23:00 回顾
+- 22:45 辖区外出
+- 心跳 life 会话
+- 其他以 `ta` / `ta-review` 运行的 DSH 会话
+
+## 不计入
+
+- ReMe 自己的 `auto_memory` / `auto_dream` LLM 调用
+- 飞书、ReMe 等外部服务自身费用
+- 账户余额、充值、账单
+
+因此页面上的金额是 **DSH agent 估算**，不是完整账单。
+
+## 账本
+
+```text
+$TA_HOME/state/usage/
+├── 2026-12.jsonl
+└── pricing.json
+```
+
+每轮记录：
+
+- 时间、session、turn
+- 类别
+- 模型
+- input / cache read / cache write / output tokens
+- 价格表版本
+- 估算 CNY
+
+相同 `session:turn` 在汇总时只计一次；正常事件流不会重复写入。
+
+## 价格
+
+默认价格表在 `usage/pricing.js`，单位是 **CNY / 百万 token**，只是估算。
+
+用户可覆盖：
+
+```text
+$TA_HOME/state/usage/pricing.json
+```
+
+```json
+{
+  "currency": "CNY",
+  "version": "my-prices",
+  "models": {
+    "deepseek-flash": {
+      "input": 1,
+      "cacheRead": 0.02,
+      "cacheWrite": 1,
+      "output": 4
+    }
+  }
+}
+```
+
+没有价格的模型只显示 token，不伪造金额。
+
+## 查看
+
+打开 **设置 → TA 的家**，顶部「花销」卡片显示：
+
+- 累计 tokens
+- 估算 CNY
+- 轮数
+- 按类别汇总
+
+导出：
+
+```text
+/api/dsh-ta/usage/export.csv
+/api/dsh-ta/usage/export.json
+```
+
+## 历史
+
+默认从当前版本开始记账，不自动回填旧会话。旧记录没有完整模型/价格时补算容易失真，后续如有需要再做显式回填工具。
+
+## 隐私
+
+账本保存在 `$TA_HOME`，不上传外部；使用接口需要当前 profile 的已认证页面。

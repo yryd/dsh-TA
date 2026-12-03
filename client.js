@@ -382,6 +382,7 @@ window.__ModuleLoader__.load({
             h('p', {
               style: { margin: 0, fontSize: 12, lineHeight: 1.55, opacity: 0.64 },
             }, '身份、记忆、辖区与夜间回顾。保存会写入当前 profile；配置字段即时生效。')),
+          h(UsageCard),
 
           state === 'error' ? h('div', {
             role: 'alert',
@@ -501,6 +502,76 @@ window.__ModuleLoader__.load({
           }, message || '有未保存修改') : null))
         }
 
+        function TaStickerCard({ block }) {
+          const text = Array.isArray(block?.content)
+            ? block.content.find(part => part?.type === 'text')?.text
+            : undefined
+          let value
+          try {
+            value = typeof text === 'string' && text.startsWith('STICKER:')
+              ? JSON.parse(text.slice('STICKER:'.length))
+              : undefined
+          } catch {
+            value = undefined
+          }
+          if (!value?.image) return h('span', { style: { fontSize: 12, opacity: 0.65 } }, value?.text || '表情')
+          return h('figure', {
+            style: {
+              margin: 0,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '8px 0',
+            },
+          },
+          h('img', {
+            src: value.image,
+            alt: value.text || 'Ta 的表情',
+            loading: 'lazy',
+            style: { width: 128, height: 128, objectFit: 'contain', borderRadius: 10 },
+          }),
+          h('figcaption', { style: { fontSize: 12, opacity: 0.7 } }, value.text || ''))
+        }
+
+        function UsageCard() {
+          const [report, setReport] = React.useState(null)
+          const [error, setError] = React.useState('')
+          React.useEffect(() => {
+            let alive = true
+            fetch('/api/dsh-ta/usage', { cache: 'no-store' })
+              .then(response => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
+              .then(value => { if (alive) setReport(value) })
+              .catch(cause => { if (alive) setError(cause instanceof Error ? cause.message : String(cause)) })
+            return () => { alive = false }
+          }, [])
+          if (error) return null
+          if (!report) return h('div', { style: { padding: '8px 0', fontSize: 12, opacity: 0.6 } }, '正在读取花销…')
+          const money = value => value == null ? '—' : `¥${Number(value).toFixed(3)}`
+          const tokens = value => Number(value || 0).toLocaleString('zh-CN')
+          const total = report.total || { tokens: {}, costCny: 0 }
+          const allTokens = (total.tokens.uncachedInput || 0) + (total.tokens.cacheRead || 0) + (total.tokens.cacheWrite || 0) + (total.tokens.output || 0)
+          return h('section', {
+            style: {
+              marginBottom: 16,
+              padding: '14px 16px',
+              border: '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.2))',
+              borderRadius: 10,
+              background: 'var(--dsw-alias-bg-layer-1, rgba(127,127,127,.035))',
+            },
+          },
+          h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' } },
+            h('h3', { style: { margin: 0, fontSize: 13 } }, '花销'),
+            h('span', { style: { fontSize: 18, fontWeight: 700 } }, money(total.costCny)),
+            h('span', { style: { fontSize: 11, opacity: 0.6 } }, `${tokens(allTokens)} tokens · ${total.turns || 0} 轮`)),
+          h('div', { style: { display: 'flex', gap: 12, marginTop: 8, fontSize: 11, opacity: 0.65, flexWrap: 'wrap' } },
+            h('span', null, 'DSH agent 估算'),
+            h('a', { href: '/api/dsh-ta/usage/export.csv', style: { color: 'inherit' } }, '导出 CSV'),
+            h('a', { href: '/api/dsh-ta/usage/export.json', style: { color: 'inherit' } }, '导出 JSON')),
+          h('div', { style: { marginTop: 10, display: 'grid', gap: 4, fontSize: 11, opacity: 0.72 } },
+            ...Object.entries(report.byCategory || {}).map(([name, value]) => h('div', { key: name, style: { display: 'flex', justifyContent: 'space-between' } },
+              h('span', null, name), h('span', null, `${money(value.costCny)} · ${tokens(Object.values(value.tokens || {}).reduce((a, b) => a + Number(b || 0), 0))} tok`)))))
+        }
+
         function TaIcon({ size, active }) {
           return h('svg', {
             'aria-hidden': true,
@@ -518,6 +589,11 @@ window.__ModuleLoader__.load({
           h('path', { d: 'M6 20.5V9.5L12 4.5l6 5v11' }),
           h('path', { d: 'M12 9.2l.65 1.8 1.8.65-1.8.65-.65 1.8-.65-1.8-1.8-.65 1.8-.65z', strokeWidth: 1.4 }))
         }
+
+        ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+          name: 'tool.call.toolview',
+          key: 'ta_sticker',
+        }, TaStickerCard))
 
         ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
           name: 'sidebar.footer.action',

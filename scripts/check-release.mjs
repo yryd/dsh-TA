@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = process.cwd()
@@ -18,7 +18,7 @@ if (!pkg.dsh?.client?.inject?.includes('@deepseek-ai/dsh-client-ui-settings')) {
   fail('client inject 缺少 settings 包')
 }
 
-for (const file of ['README.md', 'LICENSE', 'CHANGELOG.md', 'cordis.patch.yml', 'index.js', 'client.js', 'icon.svg', 'docs/presets.example.yml', 'docs/RELEASE.md']) {
+for (const file of ['README.md', 'LICENSE', 'CHANGELOG.md', 'cordis.patch.yml', 'index.js', 'client.js', 'icon.svg', 'docs/presets.example.yml', 'docs/RELEASE.md', 'config.js', 'storage.js', 'identity.js', 'gates.js', 'jurisdiction.js', 'tools.js', 'life.js', 'runtime.js', 'reme.js', 'prompts.js', 'im/bindings.js', 'im/say.js']) {
   if (!existsSync(join(root, file))) fail(`缺少发布文件: ${file}`)
 }
 

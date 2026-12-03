@@ -1,0 +1,75 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { findSayTarget, readFeishuBindings } from '../im/bindings.js'
+import { sayToFeishu } from '../im/say.js'
+
+function fixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-im-'))
+  const imDir = join(dir, 'im')
+  writeFileSync(join(dir, 'sessions.json'), JSON.stringify({}), { flag: 'w' })
+  return { dir, imDir }
+}
+
+test('findSayTarget prefers the current DM and otherwise newest Ta binding', () => {
+  const { dir } = fixture()
+  const home = join(dir, 'home')
+  const imDir = join(dir, 'im')
+  const bindings = {
+    'feishu:dm:current': {
+      channel: 'feishu_test', agentPreset: 'ta', cwd: home, sessionId: 'current', updatedAt: '2026-01-01T00:00:00Z',
+    },
+    'feishu:dm:older': {
+      channel: 'feishu_test', agentPreset: 'ta', cwd: home, sessionId: 'older', updatedAt: '2025-01-01T00:00:00Z',
+    },
+    'feishu:dm:newer': {
+      channel: 'feishu_test', agentPreset: 'ta', cwd: home, sessionId: 'newer', updatedAt: '2026-02-01T00:00:00Z',
+    },
+    'telegram:dm:other': {
+      channel: 'telegram', agentPreset: 'ta', cwd: home, sessionId: 'other', updatedAt: '2027-01-01T00:00:00Z',
+    },
+  }
+  writeFileSync(join(dir, 'sessions.json'), JSON.stringify(bindings))
+  const config = { taHome: home, imConnectDir: imDir }
+  // findSayTarget resolves the current DM even if another target is newer.
+  assert.equal(findSayTarget({ ...config, imConnectDir: dir }, 'current').sessionId, 'current')
+  // A non-current caller gets the newest matching Feishu Ta binding.
+  assert.equal(findSayTarget({ ...config, imConnectDir: dir }, 'web').sessionId, 'newer')
+  assert.equal(readFeishuBindings({ ...config, imConnectDir: dir }).length, 4)
+})
+
+test('sayToFeishu skips a running target and follows up an idle target', async () => {
+  const { dir } = fixture()
+  const bindings = {
+    'feishu:dm:one': {
+      channel: 'feishu_test', agentPreset: 'ta', cwd: dir, sessionId: 'session-a', updatedAt: '2026-01-01T00:00:00Z',
+    },
+  }
+  writeFileSync(join(dir, 'sessions.json'), JSON.stringify(bindings))
+  const config = { taHome: dir, imConnectDir: dir }
+  const calls = []
+  const ctx = {
+    get: name => name === 'sessionController' ? {
+      resolveAgent: async id => ({
+        agent: {
+          status: id === 'session-a' ? 'running' : 'idle',
+          followup: async payload => { calls.push({ id, payload }) },
+        },
+      }),
+    } : undefined,
+  }
+  assert.match(await sayToFeishu(ctx, config, 'web', '测试'), /运行/)
+  assert.equal(calls.length, 0)
+  // Switch the target to idle and verify one followup.
+  const idleCtx = { get: () => ({ resolveAgent: async () => ({ agent: { status: 'idle', followup: async payload => calls.push(payload) } }) }) }
+  assert.match(await sayToFeishu(idleCtx, config, 'web', '测试'), /已交给/)
+  assert.equal(calls.length, 1)
+})
+
+test('malformed binding JSON fails clearly', () => {
+  const { dir } = fixture()
+  writeFileSync(join(dir, 'sessions.json'), '{')
+  assert.throws(() => readFeishuBindings({ imConnectDir: dir }), /无法读取/)
+})

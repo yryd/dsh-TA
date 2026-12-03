@@ -1,0 +1,142 @@
+import { resolve } from 'node:path'
+import z from '@deepseek-ai/schemastery'
+
+const DEFAULT_TA_HOME = '~/TATA/home'
+const DEFAULT_REME = 'http://127.0.0.1:2333'
+const DEFAULT_PRESETS = ['ta', 'ta-review']
+const DEFAULT_PERMISSION = 'read-only'
+
+/**
+ * Host configuration schema. Its entry id is also the settings namespace
+ * used by the client settings panel.
+ */
+export const Config = z.object({
+  taHome: z.string().default(DEFAULT_TA_HOME).volatile(),
+  remeEndpoint: z.string().default(DEFAULT_REME).volatile(),
+  presets: z.array(z.string()).default(DEFAULT_PRESETS),
+  permissionPreset: z.string().default(DEFAULT_PERMISSION),
+  captureEnabled: z.boolean().default(true).volatile(),
+  captureInterval: z.number().step(1).min(1).max(60).default(5).volatile(),
+  timezone: z.string().default('Asia/Shanghai').volatile(),
+  jurisdictions: z.array(z.string()).default(['~/dsh']).volatile(),
+  heartbeatEnabled: z.boolean().default(false).volatile(),
+  heartbeatActiveStart: z.string().default('08:00').volatile(),
+  heartbeatActiveEnd: z.string().default('23:00').volatile(),
+  reviewScheduleEnabled: z.boolean().default(true),
+  dreamEnabled: z.boolean().default(true).volatile(),
+  outingCleanupEnabled: z.boolean().default(true).volatile(),
+  jurisdictionOutingEnabled: z.boolean().default(true).volatile(),
+  jurisdictionOutingTime: z.string().default('22:45').volatile(),
+})
+
+const DEFAULT_UNTRUSTED_TOOLS = [
+  'web_search',
+  'web_fetch',
+  'ta_visit',
+  'ta_read_session',
+  'ta_recent',
+  'ta_send_scout',
+]
+
+
+export function expandHome(value) {
+  if (typeof value !== 'string' || value.length === 0) return value
+  if (value === '~') return process.env.HOME ?? value
+  if (value.startsWith('~/')) return resolve(process.env.HOME ?? '~', value.slice(2))
+  return resolve(value)
+}
+
+function configValue(input, key) {
+  const value = input?.[key]
+  return value !== null && typeof value === 'object' && typeof value.get === 'function'
+    ? value.get()
+    : value
+}
+
+/**
+ * Normalize the entry config once, but keep getters for volatile fields so a
+ * settings-panel write is visible to already-running timers and tool closures.
+ */
+export function normalizeConfig(input = {}) {
+  const config = {}
+  const read = key => configValue(input, key)
+  const define = (key, getter) => {
+    Object.defineProperty(config, key, { enumerable: true, configurable: true, get: getter })
+  }
+
+  define('taHome', () => expandHome(read('taHome') || process.env.TA_HOME || DEFAULT_TA_HOME))
+  define('remeEndpoint', () => String(read('remeEndpoint') || process.env.REME_URL || DEFAULT_REME).replace(/\/+$/, ''))
+  define('presets', () => {
+    const value = read('presets')
+    return Array.isArray(value) && value.length > 0 ? value.map(String) : DEFAULT_PRESETS
+  })
+  define('permissionPreset', () => {
+    const value = read('permissionPreset')
+    return typeof value === 'string' && value ? value : DEFAULT_PERMISSION
+  })
+  define('requestTimeoutMs', () => {
+    const value = read('requestTimeoutMs')
+    return Number.isFinite(value) && value > 0 ? value : 10000
+  })
+  define('captureEnabled', () => read('captureEnabled') !== false)
+  define('captureInterval', () => {
+    const value = read('captureInterval')
+    return Number.isSafeInteger(value) && value > 0 ? value : 5
+  })
+  define('untrustedTools', () => {
+    const value = read('untrustedTools')
+    return Array.isArray(value) && value.length > 0 ? value.map(String) : DEFAULT_UNTRUSTED_TOOLS
+  })
+  define('captureExcludedTools', () => {
+    const value = read('captureExcludedTools')
+    return Array.isArray(value) && value.length > 0
+      ? value.map(String)
+      : ['ta_visit', 'ta_read_session', 'ta_recent', 'ta_send_scout']
+  })
+  define('timezone', () => {
+    const value = read('timezone')
+    return typeof value === 'string' && value ? value : 'Asia/Shanghai'
+  })
+  define('outboxDir', () => {
+    const value = read('outboxDir')
+    return typeof value === 'string' && value ? value : 'state/capture/outbox'
+  })
+  define('internalSessions', () => {
+    const value = read('internalSessions')
+    return typeof value === 'string' && value ? value : 'state/internal-sessions.json'
+  })
+  define('sessionMap', () => {
+    const value = read('sessionMap')
+    return typeof value === 'string' && value ? value : 'state/session-map.json'
+  })
+  define('autoMemoryTimeoutMs', () => {
+    const value = read('autoMemoryTimeoutMs')
+    return Number.isFinite(value) && value > 0 ? value : 120000
+  })
+  define('dreamEnabled', () => read('dreamEnabled') !== false)
+  define('reviewScheduleEnabled', () => read('reviewScheduleEnabled') !== false)
+  define('heartbeatEnabled', () => read('heartbeatEnabled') === true)
+  define('heartbeatActiveStart', () => {
+    const value = read('heartbeatActiveStart')
+    return typeof value === 'string' && value ? value : '08:00'
+  })
+  define('heartbeatActiveEnd', () => {
+    const value = read('heartbeatActiveEnd')
+    return typeof value === 'string' && value ? value : '23:00'
+  })
+  define('outingCleanupEnabled', () => read('outingCleanupEnabled') !== false)
+  define('jurisdictionOutingEnabled', () => read('jurisdictionOutingEnabled') !== false)
+  define('jurisdictionOutingTime', () => {
+    const value = read('jurisdictionOutingTime')
+    return typeof value === 'string' && value ? value : '22:45'
+  })
+  define('jurisdictions', () => {
+    const value = read('jurisdictions')
+    return Array.isArray(value) && value.length > 0 ? value.map(String) : [expandHome('~/dsh')]
+  })
+  define('imConnectDir', () => expandHome(
+    read('imConnectDir') || resolve(process.env.HOME ?? '~', '.dsh/dsh-im-connect'),
+  ))
+  return config
+}
+

@@ -331,6 +331,18 @@ git push origin v0.1.0
 
 变更记录见 [CHANGELOG.md](CHANGELOG.md)。完整发布步骤见 [docs/RELEASE.md](docs/RELEASE.md)。
 
+### 花销
+
+「TA 的家」顶部显示 DSH agent 的 token、估算 CNY、轮数和类别汇总。账本与价格表说明见 [docs/USAGE.md](docs/USAGE.md)。
+
+只统计 DSH 内的 Ta 会话；ReMe 自己的 LLM 调用、余额和充值不在范围内。
+
+### 表情
+
+Ta 可以在情绪明显或没什么可说时，通过 `ta_sticker` 偶尔发一张本地表情。
+
+npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `$TA_HOME/stickers/packs/`。没有 Pack 时工具不注册。
+
 ## 常见问题
 
 ### 看不到 Ta preset
@@ -382,6 +394,21 @@ DSH 的热更新不保证替换已注册到 Agent 的工具闭包。修改插件
 1. 在 Plugin Manager 中禁用或移除 `dsh-TA` bundle；
 2. bundle patch 自带 `ta` / `ta-review` preset，移除 bundle 时会自动移除；只有你另外创建的 preset 才需要手动删；
 3. 视需要保留或删除 `$TA_HOME`；插件不会主动删除 Ta 的文件。
+
+## 表情包
+
+dsh-TA 的 npm 包不包含第三方表情素材，代码和文档使用 MIT 许可。
+
+用户可以把自行准备的 Pack 放到：
+
+```text
+$TA_HOME/stickers/packs/<id>@<version>/
+```
+
+Pack 格式、manifest 示例和安装步骤见 [docs/PACKS.md](docs/PACKS.md)。
+
+没有可用 Pack 时，`ta_sticker` 工具不会注册。第三方素材的来源和许可由安装者负责。
+
 
 ## License
 

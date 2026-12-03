@@ -1,0 +1,65 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { activePack, listPacks } from '../stickers/load.js'
+import { selectSticker, stickerEmotions } from '../stickers/select.js'
+import { stickerTool } from '../stickers/tool.js'
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+
+function fixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-stickers-'))
+  const pack = join(dir, 'stickers/packs/demo@1.0.0')
+  mkdirSync(join(pack, 'images'), { recursive: true })
+  writeFileSync(join(pack, 'images/happy.png'), PNG)
+  writeFileSync(join(pack, 'pack.json'), JSON.stringify({
+    schemaVersion: 1,
+    id: 'demo',
+    name: 'Demo',
+    version: '1.0.0',
+    defaultVariant: 'default',
+    variants: ['default'],
+    stickers: [{ id: 'happy', emotion: ['开心'], file: 'images/happy.png', text: '开心' }],
+  }))
+  return { dir, config: { taHome: dir, timezone: 'Asia/Shanghai' } }
+}
+
+test('loads an installed pack and selects by emotion', () => {
+  const { config } = fixture()
+  assert.equal(listPacks(config).length, 1)
+  assert.equal(activePack(config)?.id, 'demo')
+  assert.deepEqual(stickerEmotions(config), ['开心'])
+  const selected = selectSticker(config, '开心')
+  assert.equal(selected.text, '开心')
+  assert.match(selected.file, /images\/happy\.png$/)
+})
+
+test('sticker tool returns a host image URL and enforces cooldown', async () => {
+  const { config } = fixture()
+  const tool = stickerTool({}, config)
+  assert.ok(tool)
+  const result = await tool.execute({ emotion: '开心' }, { agent: { session: { id: 'web-session' } } })
+  assert.equal(result.ok, true)
+  assert.match(result.image, /^\/api\/dsh-ta\/stickers\/demo\/1\.0\.0\/default\//)
+  await assert.rejects(() => tool.execute({ emotion: '开心' }, { agent: { session: { id: 'web-session' } } }), /缓一缓/)
+})
+
+test('sticker tool presents the image for an IM session', async () => {
+  const { config } = fixture()
+  const appended = []
+  const session = {
+    id: 'dsh-im-session-test',
+    append: (...args) => appended.push(args),
+  }
+  const ctx = { agents: { turnBoundaryOf: () => ({ lastTurn: 4 }) } }
+  const tool = stickerTool(ctx, config)
+  const result = await tool.execute({ emotion: '开心' }, { agent: { session }, callId: 'call-sticker' })
+  assert.equal(appended.length, 1)
+  assert.equal(appended[0][0], 'deliverables/presented')
+  assert.equal(appended[0][1].turn, 4)
+  assert.equal(appended[0][1].callId, 'call-sticker')
+  assert.match(appended[0][1].files[0].path, /outbox\/stickers/)
+  assert.equal(result.image.startsWith('/api/dsh-ta/stickers/'), true)
+})
