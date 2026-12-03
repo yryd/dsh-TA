@@ -5,10 +5,10 @@ const ROOT = '/api/dsh-ta/usage'
 export function mountUsageRoute(ctx, config) {
   if (typeof ctx.inject !== 'function') return
   ctx.inject(['webServer'], scope => {
-    const server = scope.get?.('webServer') ?? scope.webServer
+    const server = scope.webServer ?? scope.get?.('webServer')
     if (typeof server?.register !== 'function') return
     try {
-      ctx.effect(() => server.register({
+      scope.effect(() => server.register({
         kind: 'prefix',
         path: ROOT,
         auth: 'required',

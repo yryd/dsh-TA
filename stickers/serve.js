@@ -8,10 +8,10 @@ const MIME = { '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', 
 export function mountStickerRoute(ctx, config) {
   if (typeof ctx.inject !== 'function') return
   ctx.inject(['webServer'], scope => {
-    const server = scope.get?.('webServer') ?? scope.webServer
+    const server = scope.webServer ?? scope.get?.('webServer')
     if (typeof server?.register !== 'function') return
     try {
-      ctx.effect(() => server.register({
+      scope.effect(() => server.register({
         kind: 'prefix',
         path: ROOT,
         auth: 'anonymous',
