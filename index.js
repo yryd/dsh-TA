@@ -2,20 +2,19 @@
  * dsh-ta: Ta's DSH adapter.
  *
  * Host half: identity, gates, capture, review, outings, jurisdiction reads,
- * and the settings surface shared with the client half.
+ * settings/lifecycle API, and the settings surface shared with the client half.
  */
 
-import { resolve } from 'node:path'
-import { Capture } from './memory/capture.js'
-import { Outbox } from './memory/outbox.js'
+import { existsSync } from 'node:fs'
 import { disposeAgent, releaseReviewForSession, syncAgent } from './tools.js'
 import { moodLine } from './life.js'
-import { internalSessionIds, recordSessionMap } from './storage.js'
-import { isTaSession } from './gates.js'
 import { identityText } from './identity.js'
 import { normalizeConfig } from './config.js'
-import { sendAutoMemory } from './reme.js'
-import { ensureReviewSchedule, startDreamClock, startHeartbeat, startJurisdictionOuting, startOutingCleanup } from './runtime.js'
+import { isTaSession } from './gates.js'
+import { ensureReviewSchedule } from './settings/schedule.js'
+import { createLifecycleQueue } from './settings/lifecycle.js'
+import { mountSettingsRoutes } from './settings/routes.js'
+import { RuntimeManager } from './runtime-manager.js'
 import { MEMORY_GUIDANCE } from './prompts.js'
 import { UsageLedger } from './usage/ledger.js'
 import { mountStickerRoute } from './stickers/serve.js'
@@ -29,6 +28,12 @@ export { identityText } from './identity.js'
 export { readJurisdictionSession, recentConversations, recentJurisdiction, visitJurisdiction } from './jurisdiction.js'
 export { addNote, cleanupOutings, finishOuting, moodLine, readMood, setMood, startOuting } from './life.js'
 export { aggregateUsage, usageCsv } from './usage/aggregate.js'
+export { ensureHome, readHomeMarker } from './settings/home.js'
+export { readPersona, writePersona } from './settings/persona.js'
+export { readStatus } from './settings/status.js'
+export { readImState } from './settings/im.js'
+export { initializeHome, reincarnate, destroy } from './settings/lifecycle.js'
+export { RuntimeManager } from './runtime-manager.js'
 
 export const name = 'dsh-ta'
 export const inject = ['systemPrompt', 'agentPresets', 'agents']
@@ -107,38 +112,33 @@ export function apply(ctx, input = {}) {
     if (event.type === 'turn/end') releaseReviewForSession(config, session)
   })
 
-  try {
-    const key = Symbol.for('dsh-ta.capture')
-      globalThis[key]?.dispose?.()
-      const outbox = new Outbox(resolve(config.taHome, config.outboxDir))
-      const capture = new Capture({
-        config,
-        outbox,
-        send: batch => sendAutoMemory(config, batch),
-        shouldCapture: session => {
-          if (!config.captureEnabled || !isTaSession(ctx, session, config)) return false
-          let preset
-          try {
-            preset = ctx.agentPresets?.presetForSession?.(session)
-          } catch {
-            return false
-          }
-          if (preset !== 'ta') return false
-          return !internalSessionIds(config).has(String(session.id))
-        },
-        onSession: (dshSessionId, remeSessionId) => recordSessionMap(config, dshSessionId, remeSessionId),
-      })
-      globalThis[key] = capture
-      capture.start()
-      ctx.on('session/event', (session, event) => {
-        try { capture.handle(session, event) } catch { /* adapter diagnostics must not stop sessions */ }
-      })
-      ctx.on('session/disposed', session => {
-        try { capture.handle(session, { type: 'session/disposed' }) } catch { /* noop */ }
-      })
-  } catch {
-    /* capture is optional; identity/tools must still load */
+  // Runtime owns Capture, Outbox and every timer that is bound to TA_HOME. A
+  // lifecycle operation stops it, changes the config, then starts a new one.
+  const runtime = new RuntimeManager({ ctx, config, logger: ctx.logger })
+  try { runtime.start() } catch { /* identity/tools must still load */ }
+  ctx.on('session/event', (session, event) => {
+    try { runtime.handle(session, event) } catch { /* adapter diagnostics must not stop sessions */ }
+  })
+  ctx.on('session/disposed', session => {
+    try { runtime.handleDispose(session) } catch { /* noop */ }
+  })
+  if (typeof ctx.effect === 'function') {
+    try {
+      ctx.effect(() => () => runtime.stop(), 'dsh-ta runtime')
+    } catch {
+      /* runtime still works until process exit */
+    }
   }
+
+  const host = {
+    ctx,
+    config,
+    runtime,
+    lifecycle: { operation: null },
+    queue: createLifecycleQueue(),
+    logger: ctx.logger,
+  }
+  try { mountSettingsRoutes(ctx, config, host) } catch { /* settings API optional */ }
 
   try { mountStickerRoute(ctx, config) } catch { /* sticker route optional */ }
   try { mountUsageRoute(ctx, config) } catch { /* usage route optional */ }
@@ -153,20 +153,14 @@ export function apply(ctx, input = {}) {
     /* usage accounting is optional */
   }
 
-  if (config.reviewScheduleEnabled) {
+  // Only create the nightly task once an existing TA home is present. The
+  // initialize/reincarnate flows reconcile it explicitly after a change.
+  if (config.reviewScheduleEnabled && existsSync(config.taHome)) {
     void ensureReviewSchedule(ctx, config).catch(() => {})
-  }
-  for (const start of [startDreamClock, startHeartbeat, startOutingCleanup, startJurisdictionOuting]) {
-    try {
-      start(ctx, config)
-    } catch {
-      /* each timer is optional */
-    }
   }
 
   // HMR/reload: agents that already exist never emit agent/created again.
   try {
     for (const agent of ctx.agents.list()) syncAgent(ctx, agent, config)
   } catch { /* never fail the host for an adapter */ }
-
 }

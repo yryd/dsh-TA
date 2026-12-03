@@ -3,42 +3,18 @@ import { resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { cleanupOutings } from './life.js'
 import { localHourMinute, todayText, writeAtomic } from './storage.js'
-import { JURISDICTION_PROMPT, REVIEW_PROMPT, REVIEW_TITLE } from './prompts.js'
+import { JURISDICTION_PROMPT } from './prompts.js'
 
-export async function ensureReviewSchedule(ctx, config) {
-  const schedule = ctx.get?.('schedule')
-  if (!schedule?.list || !schedule?.create) return
-  try {
-    const page = await schedule.list({ active: true })
-    if ((page.items ?? []).some(item => item.title === REVIEW_TITLE)) return
-    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000)
-    const date = new Intl.DateTimeFormat('en-CA', {
-      timeZone: config.timezone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(tomorrow).replaceAll('-', '')
-    await schedule.create({
-      title: REVIEW_TITLE,
-      prompt: REVIEW_PROMPT,
-      timing: {
-        kind: 'rrule',
-        rrule: `DTSTART;TZID=${config.timezone}:${date}T230000\nRRULE:FREQ=DAILY`,
-      },
-      target: {
-        kind: 'new_once',
-        create: { cwd: config.taHome, agentPreset: 'ta-review' },
-      },
-    })
-  } catch {
-    /* schedule service may be unavailable in a reduced profile */
-  }
-}
+/**
+ * Every timer starter returns its own cleanup function. RuntimeManager owns the
+ * lifecycle so a home switch can stop all writers before the config changes.
+ */
 
 export function startDreamClock(ctx, config) {
   const marker = resolve(config.taHome, 'state/dream-last.json')
+  let stopped = false
   const timer = setInterval(() => {
-    if (!config.dreamEnabled || localHourMinute(config) !== '22:30') return
+    if (stopped || !config.dreamEnabled || localHourMinute(config) !== '22:30') return
     const date = todayText(config)
     try {
       const last = JSON.parse(readFileSync(marker, 'utf8'))
@@ -61,11 +37,10 @@ export function startDreamClock(ctx, config) {
     }).catch(() => {}).finally(() => clearTimeout(timeout))
   }, 30_000)
   timer.unref?.()
-  if (typeof ctx.effect !== 'function') {
+  return () => {
+    stopped = true
     clearInterval(timer)
-    return
   }
-  ctx.effect(() => () => clearInterval(timer), 'dsh-ta.dreamClock')
 }
 
 function recordInternalSession(config, sessionId, purpose = 'other') {
@@ -90,8 +65,9 @@ function recordInternalSession(config, sessionId, purpose = 'other') {
 export function startHeartbeat(ctx, config) {
   const marker = resolve(config.taHome, 'state/heartbeat-last.json')
   let busy = false
+  let stopped = false
   const tick = async () => {
-    if (!config.heartbeatEnabled || busy) return
+    if (stopped || !config.heartbeatEnabled || busy) return
     const clock = localHourMinute(config)
     if (clock < config.heartbeatActiveStart || clock > config.heartbeatActiveEnd) return
     let last = 0
@@ -112,7 +88,9 @@ export function startHeartbeat(ctx, config) {
     if (!controller?.create || !controller?.resolveAgent) return
     busy = true
     try {
+      if (stopped) return
       const created = await controller.create({ cwd: config.taHome, agentPreset: 'ta' })
+      if (stopped) return
       const sessionId = created?.sessionId ?? created?.value?.sessionId
       if (!sessionId) return
       recordInternalSession(config, sessionId, 'heartbeat')
@@ -137,17 +115,17 @@ export function startHeartbeat(ctx, config) {
   }
   const timer = setInterval(() => { void tick().catch(() => {}) }, 60_000)
   timer.unref?.()
-  if (typeof ctx.effect === 'function') {
-    ctx.effect(() => () => clearInterval(timer), 'dsh-ta.heartbeat')
-  } else {
+  return () => {
+    stopped = true
     clearInterval(timer)
   }
 }
 
 export function startOutingCleanup(ctx, config) {
   const marker = resolve(config.taHome, 'state/cleanup-last.json')
+  let stopped = false
   const timer = setInterval(() => {
-    if (!config.outingCleanupEnabled || localHourMinute(config) !== '02:00') return
+    if (stopped || !config.outingCleanupEnabled || localHourMinute(config) !== '02:00') return
     const today = todayText(config)
     try {
       if (JSON.parse(readFileSync(marker, 'utf8'))?.date === today) return
@@ -162,9 +140,8 @@ export function startOutingCleanup(ctx, config) {
     }
   }, 60_000)
   timer.unref?.()
-  if (typeof ctx.effect === 'function') {
-    ctx.effect(() => () => clearInterval(timer), 'dsh-ta.outingCleanup')
-  } else {
+  return () => {
+    stopped = true
     clearInterval(timer)
   }
 }
@@ -172,8 +149,9 @@ export function startOutingCleanup(ctx, config) {
 export function startJurisdictionOuting(ctx, config) {
   const marker = resolve(config.taHome, 'state/jurisdiction-outing.json')
   let busy = false
+  let stopped = false
   const timer = setInterval(() => {
-    if (!config.jurisdictionOutingEnabled || busy || localHourMinute(config) !== config.jurisdictionOutingTime) return
+    if (stopped || !config.jurisdictionOutingEnabled || busy || localHourMinute(config) !== config.jurisdictionOutingTime) return
     const today = todayText(config)
     try {
       if (JSON.parse(readFileSync(marker, 'utf8'))?.date === today) return
@@ -184,7 +162,9 @@ export function startJurisdictionOuting(ctx, config) {
     if (!controller?.create || !controller?.resolveAgent) return
     busy = true
     void (async () => {
+      if (stopped) return
       const created = await controller.create({ cwd: config.taHome, agentPreset: 'ta' })
+      if (stopped) return
       const sessionId = created?.sessionId ?? created?.value?.sessionId
       if (!sessionId) return
       recordInternalSession(config, sessionId, 'outing')
@@ -200,10 +180,10 @@ export function startJurisdictionOuting(ctx, config) {
     })().catch(() => {}).finally(() => { busy = false })
   }, 60_000)
   timer.unref?.()
-  if (typeof ctx.effect === 'function') {
-    ctx.effect(() => () => clearInterval(timer), 'dsh-ta.jurisdictionOuting')
-  } else {
+  return () => {
+    stopped = true
     clearInterval(timer)
   }
 }
 
+export { ensureReviewSchedule, reconcileReviewSchedule, removeReviewSchedule } from './settings/schedule.js'

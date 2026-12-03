@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { accessSync, constants, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, resolve, sep } from 'node:path'
 
 export function recordSessionMap(config, dshSessionId, remeSessionId) {
@@ -65,6 +66,33 @@ export function writeAtomic(path, text) {
   renameSync(temporary, path)
 }
 
+export function readTextIfExists(path) {
+  try {
+    if (!statSync(path).isFile()) return undefined
+    return readFileSync(path, 'utf8')
+  } catch {
+    return undefined
+  }
+}
+
+export function sha256Revision(text) {
+  return `sha256:${createHash('sha256').update(String(text ?? ''), 'utf8').digest('hex')}`
+}
+
+export function ensureDir(path) {
+  mkdirSync(path, { recursive: true })
+}
+
+export function isWritableDirectory(path) {
+  try {
+    if (!statSync(path).isDirectory()) return false
+    accessSync(path, constants.W_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function todayText(config) {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: config.timezone,
@@ -92,4 +120,3 @@ export function localHourMinute(config) {
   const minute = parts.find(part => part.type === 'minute')?.value
   return `${hour ?? '00'}:${minute ?? '00'}`
 }
-

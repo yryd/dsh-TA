@@ -1,8 +1,8 @@
 {
   "name": "dsh-ta",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
-  "description": "A persistent, read-only-by-default personal assistant adapter for DeepSeek Harness.",
+  "description": "A persistent personal assistant with its own home, memory, lifecycle and settings page for DeepSeek Harness.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/yryd/dsh-TA.git"
@@ -44,7 +44,18 @@
     "prompts.js",
     "im",
     "usage",
-    "stickers"
+    "stickers",
+    "runtime-manager.js",
+    "settings/defaults.js",
+    "settings/errors.js",
+    "settings/home.js",
+    "settings/persona.js",
+    "settings/status.js",
+    "settings/im.js",
+    "settings/routes.js",
+    "settings/lifecycle.js",
+    "settings/schedule.js",
+    "settings/reme-maintenance.js"
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",

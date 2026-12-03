@@ -1,27 +1,36 @@
 # dsh-TA
 
-一个运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里的个人助理适配器。
+一个运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里的个人助理适配器，当前版本 **0.3.0**。
 
 > GitHub: [yryd/dsh-TA](https://github.com/yryd/dsh-TA)
 
 Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日记、自述、笔记和主题知识；日常聊天、飞书私聊、夜间回顾、主动消息和辖区查看都围绕同一份文件与记忆展开。
 
+## 能力（0.3.0）
+
+- **单页设置**：设置 → 「TA 的家」一张可滚动页面，依次是 TA 状态、TA 的家、TA 是谁、关于你、连接、TA 写的东西、完成设置
+- **自动建家与标记**：插件创建标准目录、默认 `SOUL.md` / `USER.md` 和 `.ta-home` 标记，已有文件不覆盖
+- **远程编辑人设**：在设置页直接编辑 `SOUL.md` / `USER.md`；revision 冲突保护、保存前预览实际注入内容、预算提示
+- **连接只读检测**：ReMe 健康检查、IM Connect 账号兼容性检测；两者都可选，不阻塞聊天
+- **路径锁定**：家的路径创建后锁定，普通设置不显示、不提交 `taHome`
+- **转生**：保留 ReMe 记忆，换一个全新的空家；旧家、旧 DSH 会话、旧 IM 记录都保留
+- **高级销毁**：删除带标记的 TA 家和可选的 ReMe 数据目录；不可恢复，默认不备份
+- **运行期 rebind**：换家后 Capture、Outbox 和全部定时器切到新家，不再写旧家
+- **回顾任务迁移**：转生/销毁时停用旧家的回顾任务，转生后为新家创建任务
 - 默认只读，不提供 shell / terminal / 通用写文件
-- 人格与文件绑定在 Ta 的 home 内
-- 受控工具是唯一写入入口
+- 人格与文件绑定在 Ta 的 home 内；受控工具是唯一写入入口
 - 夜间回顾写日记，辖区查看为回顾提供当天材料
 - 支持 Web 入口和飞书私聊
 - 最小表情能力：Ta 偶尔发一张本地表情
 - DSH agent 花销账本与导出
-- 自带「设置 → TA 的家」配置面板
 
 ## 环境要求
 
 | 组件 | 要求 |
 |---|---|
-| DSH | `0.2.3-alpha.3` 或同系列兼容版本（见 `package.json` 的 `engines.dsh`） |
+| DSH | `>=0.2.3-alpha.3`（以 `package.json` 的 `engines.dsh` 为准） |
 | Runtime | DSH 自带 Node.js，无需单独安装 |
-| ReMe | 可选，`0.4.2.3`，仅本机访问；用于记忆检索和捕获，不启用则记忆能力不可用 |
+| ReMe | 可选，`0.4.2.3`，仅本机访问；用于记忆检索和捕获，不启用则长期记忆检索与自动捕获不可用 |
 | IM | 可选；通过 `@michengai/dsh-im-connect` 接入飞书等平台 |
 | npm 依赖 | `@deepseek-ai/schemastery`，由 Plugin Manager 自动安装 |
 | 系统 | Linux / macOS；无需本地 shell 工具 |
@@ -48,46 +57,131 @@ dsh-TA 的 bundle patch 自带：
 
 npm 包名必须使用小写 `dsh-ta`，这是 npm 的命名规则；DSH 中显示的名称是 `dsh-TA`。
 
-### 2. 准备 Ta 的家
+### 2. 打开设置
 
-```bash
-mkdir -p ~/TATA/home
-```
+刷新 DSH 页面，打开 **设置 → TA 的家**。
+
+### 3. 创建 TA 的家
+
+在「TA 的家」区域确认路径，然后点击 **创建 TA 的家**：
+
+- 默认路径是 `~/TATA/home`；首次创建时允许改成别的绝对路径，创建后路径即锁定
+- 空目录会创建标准目录、默认 `SOUL.md` / `USER.md` 模板和 `.ta-home` 标记
+- 路径已存在时会识别并接管已有内容：**不覆盖**已有的 `SOUL.md` / `USER.md` 和任何其他文件
+- 创建失败会显示具体原因，可以修改路径后重试
+
+创建后的家结构：
 
 ```text
-~/TATA/home/
-├── SOUL.md          # 必需，人格设定
-├── USER.md          # 必需，用户设定
-├── MEMORY.md        # 可选；长期印象
-├── self/我.md        # 可选；自我理解
-├── diary/           # 回顾生成
-├── notes/           # 短笔记
+$TA_HOME/
+├── .ta-home          # 家标记；销毁只允许删除带有效标记的家
+├── SOUL.md           # TA 是谁；空家创建时写入默认模板
+├── USER.md           # 关于你；空家创建时写入默认模板
+├── MEMORY.md         # 回顾生成后出现
+├── self/             # 回顾生成后出现
+├── diary/            # 回顾生成
+├── notes/            # 短笔记
 ├── 认识/             # 主题知识
-├── outings/         # 出门记录
-├── inbox/           # 待跟进
-└── state/           # 插件状态
+├── outings/          # 出门记录
+├── inbox/            # 待跟进
+└── state/            # 插件状态
 ```
 
-`SOUL.md` 和 `USER.md` 由用户编写，插件不会替你生成。
+插件只创建 `$TA_HOME`，不会创建 ReMe 的部署目录或数据目录。
 
-### 3. 注册工作区
+### 4. 写「TA 是谁 / 关于你」
 
-在 DSH 中把 `~/TATA/home` 注册为工作区。建议标题为 `home`；「去找Ta」会按设置里的 `taHome` 查找。
+家创建后，在同一页的 **TA 是谁** 和 **关于你** 两个区域编辑：
 
-### 4. 在设置里配置
+- `SOUL.md` 建议预算 2000 字，`USER.md` 建议预算 4000 字；超预算显示提示，但**保存时不截断**
+- 单文件硬上限 5000 字，超过时保存会被拒绝
+- 保存前会先展示「实际注入内容」预览：超预算的部分按预算截断并在预览中标记
+- 保存使用 revision 校验：如果文件已被其他会话或手工编辑修改，会提示冲突并保留当前草稿
+- 保存成功后，之后开始的 TA 会话使用新内容
 
-打开 **设置 → TA 的家**。第一次使用只需要确认：
+也可以直接编辑 `$TA_HOME/SOUL.md` / `USER.md`，文件仍是真源。区别是设置页提供预览、预算提示和冲突保护。
 
-- Ta 的家目录：`~/TATA/home`
-- 只读辖区：`~/dsh`（按需修改）
-- 时区：`Asia/Shanghai`
-- ReMe 地址：如果使用 ReMe，默认 `http://127.0.0.1:2333`
+### 5. 完成设置
 
-保存是原子写入，配置字段即时生效，不需要手动改 YAML。
+「完成设置」只检查三件事：家已创建且可写、`SOUL.md` 非空、`USER.md` 非空。ReMe 和 IM 不阻塞完成。
 
-### 5. 可选：ReMe 记忆服务
+点击 **完成设置 → 去找 TA** 会打开 TA 的工作区（`ta` preset）。如果这个家还没有注册为 DSH 工作区，插件会按路径先注册（注册的是已有目录，不会创建或移动文件），然后打开。
 
-dsh-TA 的核心身份、工具和日记不依赖 ReMe；只有 `ta_search`、自动记忆和 `auto_dream` 需要它。
+### 已有 TA 的升级（0.2.x → 0.3.0）
+
+- 打开设置时会识别当前 `taHome` 下已有的 TA，不会把已有内容当成空家
+- 家已存在且有人设、但缺少 `.ta-home` 时，会自动补写标记；`SOUL.md` / `USER.md` 和其他已有文件一律不覆盖
+- 家路径不再出现在普通设置里；要换家请用转生或高级销毁
+- 已有的 DSH 会话、IM 记录和旧家文件不会因为升级被迁移或删除
+
+## 生命周期
+
+TA 只有三种生命周期动作：**初始化**、**转生**、**销毁**。路径一旦锁定，改变家只能走转生或高级销毁。
+
+| 动作 | 含义 | ReMe 记忆 | 旧家 |
+|---|---|---|---|
+| 初始化 | 第一次创建 TA 的家 | 从空开始 | 不需要 |
+| 转生 | 保留记忆，换新家、新人设 | 保留 | 保留，不删除 |
+| 销毁 | 删除当前 TA 的家和记忆数据 | 配置了 `remeDataDir` 才删除 | 删除 |
+
+### 初始化
+
+首次创建家。默认 `~/TATA/home`，允许首次改一次；空目录写入标准目录和默认模板，已有目录只补缺失项、不覆盖；初始化完成后路径锁定。
+
+插件还会在老用户打开设置时自动补齐缺失的标记或目录，这一步不会覆盖已有文件。
+
+### 转生
+
+**只保留 ReMe 记忆**：新 TA 不会继承旧人设、旧日记、旧用户档案、旧状态或本地表情状态，全部重新开始。
+
+- 新家必须是空目录或尚不存在的路径；不能等于旧家，不能在旧家内部，也不能是旧家的上级目录
+- 不复制旧家的任何文件
+- 保留 ReMe 地址和已有记忆，不调用 ReMe 删除接口
+- 旧家、旧 DSH 会话、旧 IM 聊天记录都保留
+- 切换 `taHome` 后运行期自动 rebind；旧家的回顾任务停止，新家创建新的回顾任务（`reviewScheduleEnabled: false` 时只清理旧任务，不创建新任务）
+- 旧 IM 账号不会被自动改写：它仍指向旧工作目录，需要新建一个窗口才会重新指向新家
+- 操作前需要输入确认文字 **转生**
+
+未保存的人设草稿不会带进新家；转生前先在设置页保存。
+
+### 销毁
+
+**不可恢复，默认不备份。** 会删除：
+
+- 当前 TA 的家（只允许删除带有效 `.ta-home` 标记的目录）
+- ReMe 数据目录：仅当高级配置里填写了 `remeDataDir`，并通过路径安全校验、目录看起来像 ReMe workspace、能找到 `docker-compose.yml` 时，才会停服务、删除并重建目录、重启并健康检查；任何一步失败都只记录警告，不阻塞「家已删除」的结果
+
+不会删除：
+
+- 旧的 DSH 会话记录
+- 旧的 IM 聊天记录和会话列表
+- 旧家之外的其他目录
+
+其他规则：
+
+- 必须处于已初始化状态，且操作前需要输入确认文字 **销毁**
+- 销毁前先停运行期、定时器和旧家的回顾任务
+- 家路径会拒绝 `/`、`/home`、用户主目录、当前工作目录（DSH 从 HOME 启动时，HOME 内部是默认家所在位置）、DSH profile / 安装目录、已注册工作区及其祖先目录，也拒绝位于 DSH profile 或安装目录内部的路径
+- 如果没配置 `remeDataDir`（或 ReMe 维护条件不满足），销毁只删除 TA 家
+- 销毁完成后状态回到未初始化，下一次打开设置进入初始化流程
+
+### 路径锁定
+
+家创建后，设置页显示 `🔒 路径`。普通设置不显示家路径输入框，也不提交 `taHome`；点击锁定路径可以看到转生和高级销毁入口。`taHome` 只由初始化、转生和生命周期流程写入 profile 配置。
+
+## 连接检测与高级配置
+
+### ReMe（可选）
+
+「连接」区域会自动检查 ReMe：
+
+- 请求 `<remeEndpoint>/health_check`，最多等待 1.5 秒
+- 显示已连接 / 未连接 / 异常，失败只降级为状态提示，不影响聊天
+- 地址在页面底部的「高级配置」里修改
+- 未连接时 TA 仍然可用；后接 ReMe 从接入时开始捕获，不自动回填旧对话
+- ReMe 数据不随 TA 家搬迁；转生继续使用原来的 ReMe
+
+dsh-TA 的核心身份、工具和日记不依赖 ReMe；`ta_search`、自动记忆和 `auto_dream` 需要它。
 
 ReMe 是外部 HTTP 服务，不会被 npm/Plugin Manager 自动安装。参考 [`docs/reme/docker-compose.yml`](docs/reme/docker-compose.yml)：
 
@@ -100,9 +194,17 @@ chmod 600 ~/TATA/reme/.env
 cd ~/TATA/reme && docker compose up -d
 ```
 
-然后把设置里的 ReMe 地址指向 `http://127.0.0.1:2333`。ReMe 只绑定回环地址；不要把 API Key 或 `.env` 放进 `$TA_HOME`。
+然后把高级配置里的 ReMe 地址指向 `http://127.0.0.1:2333`。ReMe 只绑定回环地址；不要把 API Key 或 `.env` 放进 `$TA_HOME`。
 
-### 6. 可选：飞书
+### IM / 飞书（可选）
+
+「连接」区域会**只读**检测 IM Connect：
+
+- 读取 `~/.dsh/dsh-im-connect/channels.json` 和 `sessions.json`，不修改任何文件，不写 IM 配置
+- 兼容条件：工作目录与 TA 家一致（realpath 比较）、`agentPreset` 为 `ta`、仅私聊（`privateAccess: approved`）、群聊关闭（`groupAccess: disabled`）、账号未停用
+- 只展示安全字段（账号名、平台、cwd、preset、权限、绑定状态），不返回 App Secret、chatId 等内部信息
+- 不满足时显示具体原因；设置页只给「新建会话 / 打开 IM 设置」的引导
+- 旧 IM 会话不会被追溯改成 TA
 
 飞书不是 dsh-TA 的 npm 依赖，而是可选的 IM 插件：
 
@@ -123,14 +225,20 @@ dsh plugin --profile <profile> add @michengai/dsh-im-connect
 
 飞书应用需要开启机器人、私聊和发消息权限。App Secret 由 im-connect 管理，不要放进 `$TA_HOME`。
 
-### 7. 验证
+### 高级配置
 
-刷新页面后：
+「高级配置（通常不需要修改）」默认折叠，修改会写入当前 profile 并即时生效。包含：
 
-1. 点击 **去找Ta**；
-2. 确认打开的是 `TA` 会话，工作区是 `~/TATA/home`；
-3. 在会话里问“你有哪些工具？”；
-4. Ta 应能看到 `ta_*`，但看不到 `bash`、`write`、`edit`、`terminal_*` 或 Office/MCP 写工具。
+- ReMe 地址
+- ReMe 数据目录（`remeDataDir`，仅销毁时使用；留空表示销毁不删除 ReMe 数据）
+- 对话捕获开关与批次间隔
+- 夜间回顾：22:30 ReMe 整理、02:00 清理旧出门记录、22:45 辖区人格化查看及时间
+- 心跳开关与活跃时段
+- 只读辖区
+- 时区
+- 表情频率：两次表情最小间隔、每个会话每天上限
+
+普通设置**不显示家路径编辑**，`taHome` 只走初始化 / 转生 / 销毁。
 
 ## 使用
 
@@ -145,21 +253,6 @@ Ta 只会对以下会话生效：
 - 当前 preset 是 `ta` 或 `ta-review`
 
 其他工作区不会注入 Ta 的人格，也不会出现 `ta_*` 工具。
-
-### 设置面板
-
-打开 **设置 → TA 的家**，可以直接编辑：
-
-- Ta 的家目录
-- ReMe 地址
-- 只读辖区
-- 捕获开关与批次间隔
-- 22:30 ReMe 整理、02:00 清理
-- 22:45 辖区人格化查看
-- 心跳与活跃时段
-- 时区
-
-保存后面板会写入当前 profile；这些字段是 volatile 配置，正在运行的插件会直接读到新值。设置项使用与 `cordis.patch.yml` 相同的配置命名空间，不会另建一份隐藏配置。
 
 ### 记忆
 
@@ -222,6 +315,18 @@ $TA_HOME/state/capture/outbox/
 - 只有 `inbox/` 非空时才创建 life 会话；
 - 空 tick 不建会话。
 
+### 表情
+
+Ta 可以在情绪明显或没什么可说时，通过 `ta_sticker` 偶尔发一张本地表情。频率由高级配置里的最小间隔和每日上限控制。
+
+npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `$TA_HOME/stickers/packs/`。没有 Pack 时工具不注册。
+
+### 花销
+
+「TA 的家」顶部显示 DSH agent 的 token、估算 CNY、轮数和类别汇总。账本与价格表说明见 [docs/USAGE.md](docs/USAGE.md)。
+
+只统计 DSH 内的 Ta 会话；ReMe 自己的 LLM 调用、余额和充值不在范围内。
+
 ## 工具清单
 
 | 工具 | 用途 | 会话 |
@@ -247,10 +352,13 @@ $TA_HOME/state/capture/outbox/
 
 ## 配置参考
 
+`taHome` 由设置页的初始化 / 转生 / 销毁写入；其余字段可在高级配置里修改。
+
 | 配置 | 默认值 | 说明 |
 |---|---|---|
-| `taHome` | `~/TATA/home` | Ta 的家目录，必须与 Agent preset 会话 cwd 一致 |
+| `taHome` | `~/TATA/home` | Ta 的家目录；必须与 Agent preset 会话 cwd 一致；普通设置不可编辑 |
 | `remeEndpoint` | `http://127.0.0.1:2333` | ReMe HTTP 地址；只建议本机回环 |
+| `remeDataDir` | 空 | ReMe workspace 数据目录；仅销毁时使用，留空表示不删除 ReMe 数据 |
 | `presets` | `[ta, ta-review]` | 视为 Ta 的 preset |
 | `permissionPreset` | `read-only` | 对 Ta 会话应用的权限 |
 | `captureEnabled` | `true` | 是否捕获完成的聊天 turn |
@@ -262,7 +370,7 @@ $TA_HOME/state/capture/outbox/
 | `jurisdictions` | `[~/dsh]` | 只读辖区根目录 |
 | `heartbeatEnabled` | `false` | 是否启用心跳 |
 | `heartbeatActiveStart` / `heartbeatActiveEnd` | `08:00` / `23:00` | 心跳活跃时段 |
-| `reviewScheduleEnabled` | `true` | 是否创建 23:00 回顾任务 |
+| `reviewScheduleEnabled` | `true` | 是否为当前家创建每日回顾任务 |
 | `dreamEnabled` | `true` | 是否在 22:30 调用 ReMe auto_dream |
 | `outingCleanupEnabled` | `true` | 是否在 02:00 清理 outing |
 | `jurisdictionOutingEnabled` | `true` | 是否在 22:45 创建辖区 life 外出 |
@@ -278,6 +386,10 @@ $TA_HOME/state/capture/outbox/
 - 默认 `read-only`，没有 shell / terminal / jobs / run_code
 - 通用 `write` / `edit` 不在 ta preset 中
 - 文本写入只通过 `ta_*` 受控工具，路径限制在 `$TA_HOME`
+- 设置页 Host API 统一在 `/api/dsh-ta` 前缀下，全部要求认证，只接受 JSON，body 上限 64 KiB，不向前端返回内部堆栈
+- 人设 API 只读写 `SOUL.md` / `USER.md`，全部经 `withinHome` 校验；写入使用原子替换
+- 生命周期接口必须带显式确认文字；销毁只接受当前 `taHome`，不接受任意路径
+- 销毁要求存在有效 `.ta-home` 标记，并拒绝根目录、用户主目录、当前工作目录（cwd 为 HOME 时例外）、DSH profile / 安装目录、已注册工作区及其祖先
 - 辖区只读；辖区 turn 不 capture
 - ReMe 建议只绑定 `127.0.0.1`
 - 飞书群聊默认关闭
@@ -300,6 +412,12 @@ npm test
 - 辖区对话提取
 - mood 状态
 - outing 与清理
+- 家初始化、标记与已有文件不覆盖
+- 人设 revision、预算与预览
+- ReMe / IM 状态派生
+- 设置路由、生命周期与路径保护
+- 回顾任务识别与迁移
+- runtime rebind
 
 ## 发布
 
@@ -314,8 +432,8 @@ npm pack --dry-run
 发布使用 tag 触发：
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 `.github/workflows/ci.yml` 在 push/PR 时验证语法、单测、发布检查和 tarball 内容；`.github/workflows/publish.yml` 只在 `v*` tag 上发布。预发布版本走 `next` dist-tag，正式版本走 `latest`。
@@ -323,7 +441,7 @@ git push origin v0.1.0
 首次发布可以二选一：
 
 - 先手动 `npm login && npm publish`，再在 npm 配置 trusted publisher；
-- 在 GitHub 仓库添加 `NPM_TOKEN` secret，然后直接推 `v0.1.0` tag，由工作流发布。
+- 在 GitHub 仓库添加 `NPM_TOKEN` secret，然后直接推 `v0.3.0` tag，由工作流发布。
 
 首次发布后建议改用 OIDC trusted publishing；此后的 tag 不再需要长期 token。
 
@@ -336,17 +454,19 @@ git push origin v0.1.0
 
 变更记录见 [CHANGELOG.md](CHANGELOG.md)。完整发布步骤见 [docs/RELEASE.md](docs/RELEASE.md)。
 
-### 花销
+## 表情包
 
-「TA 的家」顶部显示 DSH agent 的 token、估算 CNY、轮数和类别汇总。账本与价格表说明见 [docs/USAGE.md](docs/USAGE.md)。
+dsh-TA 的 npm 包不包含第三方表情素材，代码和文档使用 MIT 许可。
 
-只统计 DSH 内的 Ta 会话；ReMe 自己的 LLM 调用、余额和充值不在范围内。
+用户可以把自行准备的 Pack 放到：
 
-### 表情
+```text
+$TA_HOME/stickers/packs/<id>@<version>/
+```
 
-Ta 可以在情绪明显或没什么可说时，通过 `ta_sticker` 偶尔发一张本地表情。
+Pack 格式、manifest 示例和安装步骤见 [docs/PACKS.md](docs/PACKS.md)。
 
-npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `$TA_HOME/stickers/packs/`。没有 Pack 时工具不注册。
+没有可用 Pack 时，`ta_sticker` 工具不会注册。第三方素材的来源和许可由安装者负责。
 
 ## 常见问题
 
@@ -366,29 +486,50 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 - 当前 preset 是否是 `ta` / `ta-review`
 - 是否通过 subagent 或 side 创建
 
-### “去找Ta”要求选择工作区
+### 设置页提示“设置接口不可用”
 
-确认 `~/TATA/home` 已注册为工作区，并且刷新页面。按钮只使用已注册工作区，不会自动创建未分组会话。
+说明 Host 端还是旧版本，或 dsh-ta 没有挂载设置路由。升级 dsh-ta 并重启 DSH，然后刷新页面。旧版本没有 `/api/dsh-ta` 路由，只会显示配置表单。
+
+### 已有 TA 的家打不开或想换路径
+
+- 打开设置时插件会识别已有 TA；缺少 `.ta-home` 会自动补标记，不覆盖已有文件
+- 路径创建后锁定，普通设置里不能编辑
+- 要换家请用转生；要清空当前 TA 请用高级销毁
+
+### “去找Ta”打不开
+
+如果这个家还没有注册为工作区，0.3.0 会按路径自动注册后打开；如果仍然失败，确认 `taHome` 与设置页显示的家一致，并刷新页面。未初始化时按钮会提示先去 **设置 → TA 的家** 完成初始化。
 
 ### ReMe 不可用
 
-`ta_search` 会报错；capture 会保留 ready 批次并重试。先检查：
+`ta_search` 会报错；capture 会保留 ready 批次并重试。先检查本机 ReMe 服务：
 
 ```bash
-curl http://127.0.0.1:2333/status
+curl -X POST http://127.0.0.1:2333/health_check \
+  -H 'content-type: application/json' -d '{}'
 ```
+
+再检查高级配置里的 ReMe 地址。
 
 ### 飞书没有回复
 
-检查 im-connect 账号：
+检查 IM Connect 账号：
 
-- cwd
-- preset
-- permission
+- cwd 是否指向 `$TA_HOME`
+- preset 是否为 `ta`
+- permission 是否为 `read-only`
 - privateAccess 白名单
-- groupAccess
+- groupAccess 是否关闭
 
-以及飞书应用是否开启私聊和发消息权限。
+以及飞书应用是否开启私聊和发消息权限。设置页的 IM 检测会列出不兼容原因；它只读，不会替你改配置。
+
+### 转生后新 TA 不记得旧日记
+
+这是预期行为。转生只保留 ReMe 里的记忆，不复制旧家的 `SOUL.md`、`USER.md`、`diary/`、`notes/`、`state/`；旧家文件仍在旧路径下。
+
+### 销毁后旧对话还能看吗
+
+能。销毁只删除 TA 家和可选的 ReMe 数据目录，不处理旧 DSH 会话记录和旧 IM 聊天记录。
 
 ### 改代码后工具行为没更新
 
@@ -398,22 +539,7 @@ DSH 的热更新不保证替换已注册到 Agent 的工具闭包。修改插件
 
 1. 在 Plugin Manager 中禁用或移除 `dsh-TA` bundle；
 2. bundle patch 自带 `ta` / `ta-review` preset，移除 bundle 时会自动移除；只有你另外创建的 preset 才需要手动删；
-3. 视需要保留或删除 `$TA_HOME`；插件不会主动删除 Ta 的文件。
-
-## 表情包
-
-dsh-TA 的 npm 包不包含第三方表情素材，代码和文档使用 MIT 许可。
-
-用户可以把自行准备的 Pack 放到：
-
-```text
-$TA_HOME/stickers/packs/<id>@<version>/
-```
-
-Pack 格式、manifest 示例和安装步骤见 [docs/PACKS.md](docs/PACKS.md)。
-
-没有可用 Pack 时，`ta_sticker` 工具不会注册。第三方素材的来源和许可由安装者负责。
-
+3. 卸载 bundle 本身不会删除 TA 家。要删除 TA 的文件，请先在设置页使用高级销毁，或在卸载后自行处理家目录。
 
 ## License
 

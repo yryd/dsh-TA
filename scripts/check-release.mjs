@@ -18,11 +18,12 @@ if (!pkg.dsh?.client?.inject?.includes('@deepseek-ai/dsh-client-ui-settings')) {
   fail('client inject 缺少 settings 包')
 }
 
-for (const file of ['README.md', 'LICENSE', 'CHANGELOG.md', 'cordis.patch.yml', 'index.js', 'client.js', 'icon.svg', 'docs/presets.example.yml', 'docs/RELEASE.md', 'config.js', 'storage.js', 'identity.js', 'gates.js', 'jurisdiction.js', 'tools.js', 'life.js', 'runtime.js', 'reme.js', 'prompts.js', 'im/bindings.js', 'im/say.js']) {
+const required = ['README.md', 'LICENSE', 'CHANGELOG.md', 'cordis.patch.yml', 'index.js', 'client.js', 'icon.svg', 'docs/presets.example.yml', 'docs/RELEASE.md', 'config.js', 'storage.js', 'identity.js', 'gates.js', 'jurisdiction.js', 'tools.js', 'life.js', 'runtime.js', 'runtime-manager.js', 'reme.js', 'prompts.js', 'im/bindings.js', 'im/say.js', 'settings/defaults.js', 'settings/errors.js', 'settings/home.js', 'settings/persona.js', 'settings/status.js', 'settings/im.js', 'settings/routes.js', 'settings/lifecycle.js', 'settings/schedule.js', 'settings/reme-maintenance.js']
+for (const file of required) {
   if (!existsSync(join(root, file))) fail(`缺少发布文件: ${file}`)
 }
 
-const publicFiles = ['README.md', 'CHANGELOG.md', 'cordis.patch.yml', 'index.js', 'client.js', 'docs/presets.example.yml']
+const publicFiles = ['README.md', 'CHANGELOG.md', 'cordis.patch.yml', 'index.js', 'client.js', 'docs/presets.example.yml', 'settings/defaults.js', 'settings/errors.js', 'settings/home.js', 'settings/persona.js', 'settings/status.js', 'settings/im.js', 'settings/routes.js', 'settings/lifecycle.js', 'settings/schedule.js', 'settings/reme-maintenance.js', 'runtime-manager.js']
 for (const file of publicFiles) {
   const text = readFileSync(join(root, file), 'utf8')
   for (const needle of ['/home/lihuax', '/Users/', 'lihuax']) {
@@ -35,6 +36,11 @@ for (const forbidden of ['test', 'scripts', 'node_modules', '.git']) {
   if (files.some(item => item === forbidden || item.startsWith(`${forbidden}/`))) {
     fail(`files 不应包含 ${forbidden}`)
   }
+}
+
+for (const file of required) {
+  const listed = files.some(item => item === file || (item.endsWith('/') ? file.startsWith(item) : file.startsWith(`${item}/`)))
+  if (!listed) fail(`package.files 未列出发布文件: ${file}`)
 }
 
 if (errors.length > 0) {

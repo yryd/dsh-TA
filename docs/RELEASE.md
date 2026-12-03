@@ -11,6 +11,9 @@ npm run check
 npm pack --dry-run
 ```
 
+`npm test` currently runs 158 tests (2026-12-03). Confirm the current count
+from the output before release rather than copying this number into release notes.
+
 `npm run check` verifies:
 
 - package metadata and license
@@ -32,8 +35,8 @@ Use semantic versioning:
 ## 3. Tag and publish
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 `.github/workflows/publish.yml` runs on `v*` tags:
@@ -66,7 +69,7 @@ releases can use OIDC trusted publishing.
 Verify:
 
 ```bash
-npm view dsh-ta@0.1.0 version
+npm view dsh-ta@0.3.0 version
 ```
 
 Install the published version in a clean DSH profile:
@@ -75,14 +78,15 @@ Install the published version in a clean DSH profile:
 dsh plugin --profile <profile> add dsh-ta
 ```
 
-Then open **Settings → Ta** and confirm the panel can read and save the config.
+Then open **Settings → TA 的家** and confirm the panel can read and save the
+config, and that the status, persona and connection cards load.
 
 ## Rollback
 
 Never republish the same version. If a release is broken:
 
 ```bash
-npm deprecate dsh-ta@0.1.0 "use 0.1.1"
+npm deprecate dsh-ta@0.3.0 "use 0.3.1"
 ```
 
 Publish a fixed patch version instead.

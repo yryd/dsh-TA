@@ -1,0 +1,469 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { normalizeConfig } from '../config.js'
+import { ensureHome } from '../settings/home.js'
+import { ROOT, dispatch, mountSettingsRoutes } from '../settings/routes.js'
+
+const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8' }
+
+function makeWorld({ createHome = true } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-ta-routes-'))
+  const home = join(root, 'home')
+  if (createHome) ensureHome(home)
+  const raw = {
+    taHome: home,
+    remeEndpoint: 'http://127.0.0.1:9',
+    remeDataDir: join(root, 'reme-data'),
+    imConnectDir: join(root, 'im-connect'),
+    timezone: 'Asia/Shanghai',
+  }
+  const config = normalizeConfig(raw)
+  const warnings = []
+  const logger = {
+    warn: (...args) => warnings.push(args),
+    info() {},
+    error() {},
+  }
+  const ctx = {
+    get: () => undefined,
+    inject() {},
+    effect() {},
+    fiber: { entry: {} },
+    logger,
+  }
+  const runtime = {
+    running: false,
+    start() { this.running = true; return this },
+    stop() { this.running = false },
+    rebind() { this.stop(); return this.start() },
+    dispose() { this.stop() },
+  }
+  const lifecycle = { operation: null }
+  const host = {
+    ctx,
+    config,
+    runtime,
+    lifecycle,
+    queue: fn => Promise.resolve().then(fn),
+    logger,
+    configEditor: {
+      // 模拟真实 configEditor：写回 raw 配置后 normalizeConfig 的 getter 立即看到新值。
+      edit: async (entry, updater) => {
+        Object.assign(raw, updater(raw))
+      },
+    },
+  }
+  return {
+    root,
+    home,
+    config,
+    host,
+    ctx,
+    lifecycle,
+    runtime,
+    warnings,
+    cleanup: () => rmSync(root, { recursive: true, force: true }),
+  }
+}
+
+function withWorld(t, options) {
+  const world = makeWorld(options)
+  t.after(() => world.cleanup())
+  return world
+}
+
+function mountingContext(routes) {
+  const scope = {
+    webServer: {
+      register(route) {
+        routes.push(route)
+        return () => {}
+      },
+    },
+    effect(factory) {
+      return factory()
+    },
+    get(name) {
+      return name === 'webServer' ? scope.webServer : undefined
+    },
+  }
+  return {
+    inject(names, callback) {
+      assert.deepEqual([...names], ['webServer'])
+      callback(scope)
+    },
+    effect(factory) {
+      return factory()
+    },
+    logger: { warn() {} },
+  }
+}
+
+function mountedRoute(host) {
+  const routes = []
+  mountSettingsRoutes(mountingContext(routes), host.config, host)
+  assert.equal(routes.length, 1, '应该注册且只注册一条设置路由')
+  return routes[0]
+}
+
+function fakeRequest({ method = 'GET', url = '/', headers = {}, chunks = [] } = {}) {
+  return {
+    method,
+    url,
+    headers,
+    destroyed: false,
+    destroy() {
+      this.destroyed = true
+    },
+    async *[Symbol.asyncIterator]() {
+      for (const chunk of chunks) yield chunk
+    },
+  }
+}
+
+function fakeResponse() {
+  return {
+    status: 0,
+    headers: {},
+    body: '',
+    headersSent: false,
+    writableEnded: false,
+    destroyed: false,
+    writeHead(status, headers) {
+      this.status = status
+      this.headers = headers ?? {}
+      this.headersSent = true
+      return this
+    },
+    end(data, callback) {
+      if (data !== undefined && data !== null) this.body += String(data)
+      this.writableEnded = true
+      if (typeof callback === 'function') callback()
+    },
+  }
+}
+
+async function call(handler, options = {}) {
+  const request = fakeRequest(options)
+  const response = fakeResponse()
+  await handler(request, response)
+  let json
+  try {
+    json = response.body ? JSON.parse(response.body) : undefined
+  } catch {
+    json = undefined
+  }
+  return { request, response, status: response.status, json }
+}
+
+function jsonCall(method, path, body) {
+  return {
+    method,
+    url: `${ROOT}${path}`,
+    headers: { ...JSON_HEADERS },
+    chunks: body === undefined ? [] : [Buffer.from(JSON.stringify(body), 'utf8')],
+  }
+}
+
+test('注册 /api/dsh-ta 前缀路由且需要登录', () => {
+  const world = makeWorld()
+  try {
+    const route = mountedRoute(world.host)
+    assert.equal(route.kind, 'prefix')
+    assert.equal(route.path, '/api/dsh-ta')
+    assert.equal(route.path, ROOT)
+    assert.equal(route.auth, 'required')
+    assert.equal(typeof route.handler, 'function')
+  } finally {
+    world.cleanup()
+  }
+})
+
+test('注册失败只记录 warning，不向调用方抛出', () => {
+  const warnings = []
+  const ctx = {
+    inject(names, callback) {
+      callback({
+        webServer: {
+          register() {
+            throw new Error('register 失败')
+          },
+        },
+        effect(factory) {
+          return factory()
+        },
+        get() {},
+      })
+    },
+    logger: { warn: (...args) => warnings.push(args) },
+  }
+  const host = { ctx, config: {}, logger: ctx.logger }
+  assert.doesNotThrow(() => mountSettingsRoutes(ctx, host.config, host))
+  assert.equal(warnings.length, 1)
+})
+
+test('GET /status 返回 200 与统一成功包', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+  const result = await call(route.handler, { method: 'GET', url: `${ROOT}/status` })
+  assert.equal(result.status, 200)
+  assert.equal(result.response.headers['content-type'], 'application/json; charset=utf-8')
+  assert.equal(result.response.headers['cache-control'], 'no-store')
+  assert.equal(result.json.ok, true)
+  assert.equal(typeof result.json.data, 'object')
+  assert.equal(typeof result.json.data.initialized, 'boolean')
+})
+
+test('GET /persona 不需要请求体，并返回 revision', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+  const result = await call(route.handler, { method: 'GET', url: `${ROOT}/persona` })
+  assert.equal(result.status, 200)
+  assert.equal(result.json.ok, true)
+  assert.equal(typeof result.json.data.soul, 'string')
+  assert.match(result.json.data.soulRevision, /^sha256:[0-9a-f]{64}$/)
+  assert.match(result.json.data.userRevision, /^sha256:[0-9a-f]{64}$/)
+})
+
+test('POST /home/init 创建新家，随后 GET /status 变为已初始化', async t => {
+  const world = withWorld(t, { createHome: false })
+  const route = mountedRoute(world.host)
+  const target = join(world.root, 'fresh-home')
+  const result = await call(route.handler, jsonCall('POST', '/home/init', { path: target }))
+  assert.equal(result.status, 200)
+  assert.equal(result.json.ok, true)
+  assert.equal(result.json.data.home, target)
+  assert.equal(world.config.taHome, target)
+
+  const status = await call(route.handler, { method: 'GET', url: `${ROOT}/status` })
+  assert.equal(status.status, 200)
+  assert.equal(status.json.data.initialized, true)
+  assert.equal(status.json.data.homeMarked, true)
+  assert.equal(status.json.data.home, target)
+})
+
+test('GET 请求忽略 body', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+  const result = await call(route.handler, {
+    method: 'GET',
+    url: `${ROOT}/persona`,
+    headers: { 'content-type': 'text/plain' },
+    chunks: [Buffer.from('这段 body 应该被忽略', 'utf8')],
+  })
+  assert.equal(result.status, 200)
+  assert.equal(result.json.ok, true)
+})
+
+test('PUT /persona 正常保存并刷新 revision', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+  const before = await call(route.handler, { method: 'GET', url: `${ROOT}/persona` })
+  const nextSoul = `${before.json.data.soul}\n多写一句。\n`
+  const result = await call(route.handler, jsonCall('PUT', '/persona', {
+    soul: nextSoul,
+    user: before.json.data.user,
+    soulRevision: before.json.data.soulRevision,
+    userRevision: before.json.data.userRevision,
+  }))
+  assert.equal(result.status, 200)
+  assert.equal(result.json.ok, true)
+  assert.equal(result.json.data.soul, nextSoul)
+  assert.notEqual(result.json.data.soulRevision, before.json.data.soulRevision)
+
+  const after = await call(route.handler, { method: 'GET', url: `${ROOT}/persona` })
+  assert.equal(after.json.data.soul, nextSoul)
+})
+
+test('PUT /persona revision 不匹配返回 409 PERSONA_CONFLICT', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+  const current = await call(route.handler, { method: 'GET', url: `${ROOT}/persona` })
+  const result = await call(route.handler, jsonCall('PUT', '/persona', {
+    soul: `${current.json.data.soul}\n冲突内容。\n`,
+    user: current.json.data.user,
+    soulRevision: `sha256:${'0'.repeat(64)}`,
+    userRevision: current.json.data.userRevision,
+  }))
+  assert.equal(result.status, 409)
+  assert.equal(result.json.ok, false)
+  assert.equal(result.json.error.code, 'PERSONA_CONFLICT')
+})
+
+test('PUT/POST 非 JSON content-type 返回 415', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+  const result = await call(route.handler, {
+    method: 'PUT',
+    url: `${ROOT}/persona`,
+    headers: { 'content-type': 'text/plain' },
+    chunks: [Buffer.from('{}', 'utf8')],
+  })
+  assert.equal(result.status, 415)
+  assert.equal(result.json.ok, false)
+  assert.equal(result.json.error.code, 'UNSUPPORTED_MEDIA_TYPE')
+})
+
+test('JSON 解析失败返回 400', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+  const result = await call(route.handler, {
+    method: 'PUT',
+    url: `${ROOT}/persona`,
+    headers: { ...JSON_HEADERS },
+    chunks: [Buffer.from('{不是 JSON', 'utf8')],
+  })
+  assert.equal(result.status, 400)
+  assert.equal(result.json.ok, false)
+  assert.equal(result.json.error.code, 'INVALID_JSON')
+})
+
+test('请求体超过 64 KiB 返回 413 并结束请求', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+  const result = await call(route.handler, {
+    method: 'POST',
+    url: `${ROOT}/home/init`,
+    headers: { ...JSON_HEADERS },
+    chunks: [Buffer.alloc(70 * 1024, 0x20)],
+  })
+  assert.equal(result.status, 413)
+  assert.equal(result.json.ok, false)
+  assert.equal(result.json.error.code, 'PAYLOAD_TOO_LARGE')
+  assert.equal(result.request.destroyed, true)
+})
+
+test('未知子路径返回 JSON 404', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+  const result = await call(route.handler, { method: 'GET', url: `${ROOT}/nope` })
+  assert.equal(result.status, 404)
+  assert.equal(result.json.ok, false)
+  assert.equal(result.json.error.code, 'NOT_FOUND')
+})
+
+test('方法不匹配返回 405 且带 Allow 头', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+
+  const statusDelete = await call(route.handler, { method: 'DELETE', url: `${ROOT}/status` })
+  assert.equal(statusDelete.status, 405)
+  assert.equal(statusDelete.response.headers.allow, 'GET')
+  assert.equal(statusDelete.json.error.code, 'METHOD_NOT_ALLOWED')
+
+  const personaPost = await call(route.handler, jsonCall('POST', '/persona', {}))
+  assert.equal(personaPost.status, 405)
+  assert.equal(personaPost.response.headers.allow, 'GET, PUT')
+})
+
+test('路径末尾斜杠被忽略', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+  const result = await call(route.handler, { method: 'GET', url: `${ROOT}/status/` })
+  assert.equal(result.status, 200)
+  assert.equal(result.json.ok, true)
+})
+
+test('GET /integrations 汇总 reme/im/remeDataDir', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+  const result = await call(route.handler, { method: 'GET', url: `${ROOT}/integrations` })
+  assert.equal(result.status, 200)
+  assert.equal(result.json.ok, true)
+  assert.ok('reme' in result.json.data)
+  assert.ok('im' in result.json.data)
+  assert.deepEqual(result.json.data.remeDataDir, {
+    configured: true,
+    path: world.config.remeDataDir,
+  })
+})
+
+test('POST /lifecycle/reincarnate 确认文字错误返回 400', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+  const newHome = join(world.root, 'home-2')
+  const result = await call(route.handler, jsonCall('POST', '/lifecycle/reincarnate', {
+    newHome,
+    confirm: '不是转生',
+  }))
+  assert.equal(result.status, 400)
+  assert.equal(result.json.ok, false)
+  assert.equal(typeof result.json.error.code, 'string')
+})
+
+test('未知异常返回 500 INTERNAL，不泄露堆栈，并记录 warning', async t => {
+  const world = withWorld(t)
+  const secret = '内部堆栈秘密-marker'
+  const brokenConfig = Object.create(world.config)
+  Object.defineProperty(brokenConfig, 'taHome', {
+    configurable: true,
+    get() {
+      throw new Error(secret)
+    },
+  })
+  const brokenHost = { ...world.host, config: brokenConfig }
+  const route = mountedRoute(brokenHost)
+  const result = await call(route.handler, { method: 'GET', url: `${ROOT}/persona` })
+  assert.equal(result.status, 500)
+  assert.equal(result.json.ok, false)
+  assert.equal(result.json.error.code, 'INTERNAL')
+  assert.equal(result.json.error.message, '操作失败，请查看 Host 日志')
+  assert.ok(!result.response.body.includes(secret), '响应不应包含内部错误信息')
+  assert.ok(!result.response.body.includes('Error:'), '响应不应包含堆栈')
+  assert.equal(world.warnings.length, 1)
+})
+
+test('dispatch 与 HTTP 共用：返回 {status, payload}', async t => {
+  const world = withWorld(t)
+  const result = await dispatch(world.host, { method: 'GET', path: '/persona' })
+  assert.equal(result.status, 200)
+  assert.equal(result.payload.ok, true)
+  assert.equal(typeof result.payload.data.soul, 'string')
+
+  const prefixed = await dispatch(world.host, { method: 'get', path: `${ROOT}/status/` })
+  assert.equal(prefixed.status, 200)
+  assert.equal(prefixed.payload.ok, true)
+})
+
+test('dispatch 对未知路径/方法抛 SettingsError', async t => {
+  const world = withWorld(t)
+  await assert.rejects(
+    dispatch(world.host, { method: 'GET', path: '/nope' }),
+    error => {
+      assert.equal(error.status, 404)
+      assert.equal(error.code, 'NOT_FOUND')
+      return true
+    },
+  )
+  await assert.rejects(
+    dispatch(world.host, { method: 'PUT', path: '/status', body: {} }),
+    error => {
+      assert.equal(error.status, 405)
+      assert.deepEqual(error.allow, ['GET'])
+      return true
+    },
+  )
+})
+
+test('生命周期进行中拒绝 persona 写入并返回 409', async t => {
+  const world = withWorld(t)
+  world.host.lifecycle.operation = 'destroying'
+  await assert.rejects(
+    dispatch(world.host, {
+      method: 'PUT',
+      path: '/persona',
+      body: { soul: 'a', user: 'b', soulRevision: 'r1', userRevision: 'r2' },
+    }),
+    error => {
+      assert.equal(error.status, 409)
+      assert.equal(error.code, 'LIFECYCLE_BUSY')
+      return true
+    },
+  )
+  world.host.lifecycle.operation = null
+  const status = await dispatch(world.host, { method: 'GET', path: '/status' })
+  assert.equal(status.payload.ok, true)
+})
