@@ -5,7 +5,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { personaPreview, readPersona, writePersona } from '../settings/persona.js'
+import { personaPreview, readPersona, writePersona, writePersonaField } from '../settings/persona.js'
 import { PERSONA_BUDGETS, PERSONA_MAX_CHARS } from '../settings/defaults.js'
 import { sha256Revision } from '../storage.js'
 
@@ -222,4 +222,40 @@ test('writePersona 在家目录不存在时拒绝，不隐式创建目录', asyn
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('writePersonaField 只更新一个字段，另一个字段不受影响', async t => {
+  const { config, home } = fixture(t)
+  const initial = readPersona(config)
+  await writePersona(config, {
+    soul: '旧 SOUL',
+    user: '旧 USER',
+    soulRevision: initial.soulRevision,
+    userRevision: initial.userRevision,
+  })
+  const current = readPersona(config)
+  const saved = await writePersonaField(config, {
+    field: 'soul',
+    content: '新 SOUL',
+    revision: current.soulRevision,
+  })
+  assert.equal(saved.field, 'soul')
+  assert.equal(saved.content, '新 SOUL')
+  assert.equal(saved.revision, sha256Revision('新 SOUL'))
+  assert.equal(readFileSync(join(home, 'SOUL.md'), 'utf8'), '新 SOUL')
+  assert.equal(readFileSync(join(home, 'USER.md'), 'utf8'), '旧 USER')
+})
+
+test('writePersonaField revision 不匹配返回 409，非法字段返回 400', async t => {
+  const { config, home } = fixture(t)
+  const current = readPersona(config)
+  await assert.rejects(
+    writePersonaField(config, { field: 'soul', content: 'x', revision: 'sha256:bad' }),
+    expectStatusError(409, 'PERSONA_CONFLICT'),
+  )
+  await assert.rejects(
+    writePersonaField(config, { field: 'body', content: 'x', revision: current.soulRevision }),
+    expectStatusError(400, 'PERSONA_INVALID'),
+  )
+  assert.equal(existsSync(join(home, 'SOUL.md')), false)
 })

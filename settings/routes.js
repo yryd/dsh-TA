@@ -10,7 +10,7 @@ import { BODY_LIMIT_BYTES } from './defaults.js'
 import {
   SettingsError, badRequest, conflict, internal, tooLarge, unsupportedMedia,
 } from './errors.js'
-import { readPersona, writePersona } from './persona.js'
+import { readPersona, writePersona, writePersonaField } from './persona.js'
 import { readStatus } from './status.js'
 import { readImState } from './im.js'
 import { initializeHome, reincarnate } from './lifecycle.js'
@@ -27,7 +27,9 @@ const ROUTES = new Map([
     allow: ['GET', 'PUT'],
     run: (host, { method, body }) => {
       if (method === 'GET') return readPersona(host.config)
-      const write = () => writePersona(host.config, body)
+      const write = () => (body && typeof body.field === 'string'
+        ? writePersonaField(host.config, body)
+        : writePersona(host.config, body))
       // 与生命周期写操作共用同一个串行队列，避免“边删边写”。
       return typeof host?.queue === 'function' ? host.queue(write) : write()
     },

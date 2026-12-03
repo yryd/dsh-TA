@@ -63,8 +63,9 @@ export function assertDestroyableHome(home, options) // 标记/受保护路径�
 
 ```js
 export function readPersona(config)          // { soul, user, soulRevision, userRevision, budgets, warnings }
-export function writePersona(config, input)  // input { soul, user, soulRevision, userRevision }
-                                             // -> 同 readPersona；revision 不匹配抛 409 PERSONA_CONFLICT
+export function writePersona(config, input)  // 兼容旧全量保存 { soul, user, soulRevision, userRevision }
+export function writePersonaField(config, input) // { field:'soul'|'user', content, revision }
+                                             // -> { field, content, revision, budgets, warnings }；不匹配抛 409
 export function personaPreview(config, input) // { text, truncated: { soul, user } }，用于保存前预览
 ```
 
@@ -180,7 +181,7 @@ export async function dispatch(host, { method, path, body }) // 测试和 HTTP �
 ```text
 GET  /status
 GET  /persona
-PUT  /persona
+PUT  /persona        // 单字段 { field:'soul'|'user', content, revision }；也兼容旧全量
 POST /home/init
 POST /lifecycle/reincarnate
 GET  /integrations
@@ -201,12 +202,13 @@ API 基线 `/api/dsh-ta`：
 ```text
 GET  /status       -> data 同 settings/status.js
 GET  /persona      -> data 同 readPersona
-PUT  /persona      -> body { soul, user, soulRevision, userRevision }
+PUT  /persona      -> body { field:'soul'|'user', content, revision }（单字段保存）
 POST /home/init    -> body { path }
 POST /lifecycle/reincarnate -> body { newHome, confirm:'转生', deleteOldHome?, deleteConfirm? }
 GET  /integrations -> { reme, im }
 ```
 
-页面顺序固定：`TA 状态`、`TA 的家`、`TA 是谁`、`关于你`、`连接`、
-`TA 写的东西`、`完成设置`。高级配置（ReMe 地址、捕获、夜间回顾、心跳、表情频率、
-`remeEndpoint` 等）默认折叠，继续走 `configForms`，但**不显示/不提交 taHome**，也不再提供 ReMe 数据目录。
+页面采用顶部四标签，顺序固定：`配置`、`人设`、`状态`、`高级`，不做好步骤向导。
+`配置` 页含服务就绪条、ReMe 长期记忆卡、IM 只读检测卡、折叠的 `TA 的家` 和完成设置清单；
+`人设` 页的 SOUL / USER 各自独立保存；`状态` 页纯只读；`高级` 页继续走 `configForms`
+（捕获、夜间回顾、心跳、辖区、时区、表情），但**不显示/不提交 taHome**，也不再提供 ReMe 数据目录。

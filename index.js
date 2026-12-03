@@ -29,7 +29,7 @@ export { readJurisdictionSession, recentConversations, recentJurisdiction, visit
 export { addNote, cleanupOutings, finishOuting, moodLine, readMood, setMood, startOuting } from './life.js'
 export { aggregateUsage, usageCsv } from './usage/aggregate.js'
 export { ensureHome, readHomeMarker } from './settings/home.js'
-export { readPersona, writePersona } from './settings/persona.js'
+export { readPersona, writePersona, writePersonaField } from './settings/persona.js'
 export { readStatus } from './settings/status.js'
 export { readImState } from './settings/im.js'
 export { initializeHome, reincarnate } from './settings/lifecycle.js'

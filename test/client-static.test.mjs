@@ -21,38 +21,32 @@ function indexOfOrFail(needle) {
   return index
 }
 
-test('主区块顺序：TA 状态 → TA 的家 → TA 是谁 → 关于你 → 连接 → TA 写的东西 → 完成设置', () => {
-  const sections = [
-    "title: 'TA 状态'",
-    "title: 'TA 的家'",
-    "title: 'TA 是谁'",
-    "title: '关于你'",
-    "title: '连接'",
-    "title: 'TA 写的东西'",
-    "title: '完成设置'",
-  ]
+test('四个页签与配置页信息架构', () => {
+  const tabs = ['配置', '人设', '状态', '高级']
   let previous = -1
-  for (const section of sections) {
-    const index = indexOfOrFail(section)
-    assert.ok(index > previous, `区块顺序错误：${section} 应排在前一个区块之后`)
+  for (const label of tabs) {
+    const index = indexOfOrFail(`label: '${label}'`)
+    assert.ok(index > previous, `页签顺序错误：${label}`)
     previous = index
   }
 
-  // 渲染顺序同样是强约束；花销卡与高级配置允许出现在完成设置之前。
-  const renders = [
-    'h(StatusCard',
-    'h(HomeSection',
-    'h(PersonaEditor',
-    'h(Connections',
-    'h(GeneratedSection',
-    'h(CompletionSection',
-  ]
+  // 配置页内部顺序：就绪条 → ReMe/IM 两列 → 家 → 完成设置。
+  const order = ['h(ReadyStrip', 'h(RemeCard', 'h(ImCard', 'h(HomeCard', 'h(CompletionCard']
   previous = -1
-  for (const render of renders) {
-    const index = indexOfOrFail(render)
-    assert.ok(index > previous, `渲染顺序错误：${render} 应排在前一个区块之后`)
+  for (const needle of order) {
+    const index = indexOfOrFail(needle)
+    assert.ok(index > previous, `配置页顺序错误：${needle}`)
     previous = index
   }
+
+  // 人设、状态、高级页各自独立。
+  for (const needle of ['h(PersonaPage', 'h(StatusPage', 'h(AdvancedPage']) {
+    indexOfOrFail(needle)
+  }
+  assert.match(source, /h\(Panel, \{ id: 'ta-panel-config'/)
+  assert.match(source, /h\(Panel, \{ id: 'ta-panel-persona'/)
+  assert.match(source, /h\(Panel, \{ id: 'ta-panel-status'/)
+  assert.match(source, /h\(Panel, \{ id: 'ta-panel-advanced'/)
 })
 
 test('生命周期请求都显式带超时：init 30s、转生 120s，且不再有销毁', () => {
@@ -94,31 +88,36 @@ test('不 import 任何 DSH Client 包，React 只来自模块表', () => {
   assert.match(source, /window\.__ModuleLoader__\.load\(\{/)
 })
 
-test('人设冲突文案与 revision 提交契约', () => {
+test('人设单字段保存与 revision 冲突契约', () => {
   assert.match(source, /文件已被其他会话修改/)
-  assert.match(source, /soulRevision:\s*baseline\.soulRevision/)
-  assert.match(source, /userRevision:\s*baseline\.userRevision/)
+  assert.match(source, /body: \{ field, content: submittedContent, revision: submittedRevision \}/)
+  assert.match(source, /saved\.revision/)
   assert.match(source, /cause\.status === 409|code === 'PERSONA_CONFLICT'/)
+  assert.match(source, /field: 'soul'/)
+  assert.match(source, /field: 'user'/)
+  // 不再有统一保存按钮。
+  assert.equal(source.includes('soulRevision: baseline.soulRevision'), false)
+  assert.equal(source.includes('保存人设'), false)
 })
 
 test('转生必须输入“转生”确认，删除旧家需要额外确认', () => {
   assert.match(source, /reincarnateWord\.trim\(\) === '转生'/)
   assert.match(source, /deleteWord\.trim\(\) === '删除旧家'/)
   assert.match(source, /confirm: '转生'/)
-  assert.match(source, /deleteConfirm = '删除旧家'/)
+  assert.match(source, /body\.deleteConfirm = '删除旧家'/)
   assert.match(source, /deleteOldHome, setDeleteOldHome\] = React\.useState\(false\)/)
-  assert.match(source, /disabled:\s*!reincarnateReady/)
+  assert.match(source, /disabled:\s*!canSubmit/)
   assert.equal(source.includes('/lifecycle/destroy'), false)
   assert.equal(source.includes('清空记忆'), false)
   assert.equal(source.includes('销毁'), false)
 })
 
 test('ReMe 区明确标注长期记忆，并提示由用户自行重置', () => {
-  assert.match(source, /ReMe · 长期记忆/)
-  assert.match(source, /这是长期记忆/)
-  assert.match(source, /设置页不会删除 ReMe 数据/)
-  assert.match(source, /停止服务、备份或删除 workspace 后重启/)
-  assert.match(source, /ReMe 地址（长期记忆）/)
+  assert.match(source, /长期记忆 · ReMe/)
+  assert.match(source, /ReMe 是独立的长期记忆服务/)
+  assert.match(source, /设置页不提供清空按钮，也不会删除 ReMe 数据/)
+  assert.match(source, /停止 ReMe 服务 → 备份或删除 workspace → 重启 ReMe/)
+  assert.match(source, /ReMe 地址/)
 })
 
 test('IM 只做只读检测，不写 im-connect 配置', () => {

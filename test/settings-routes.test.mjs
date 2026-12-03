@@ -276,6 +276,26 @@ test('PUT /persona 正常保存并刷新 revision', async t => {
   assert.equal(after.json.data.soul, nextSoul)
 })
 
+test('PUT /persona 支持单字段保存', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+  const loaded = await dispatch(world.host, { method: 'GET', path: '/persona' })
+  const soulRevision = loaded.payload.data.soulRevision
+
+  const result = await call(route.handler, jsonCall('PUT', '/persona', {
+    field: 'soul',
+    content: '只改 SOUL',
+    revision: soulRevision,
+  }))
+  assert.equal(result.status, 200)
+  assert.equal(result.json.ok, true)
+  assert.equal(result.json.data.field, 'soul')
+  assert.equal(result.json.data.content, '只改 SOUL')
+  const after = await dispatch(world.host, { method: 'GET', path: '/persona' })
+  assert.equal(after.payload.data.soul, '只改 SOUL')
+  assert.equal(after.payload.data.user, loaded.payload.data.user)
+})
+
 test('PUT /persona revision 不匹配返回 409 PERSONA_CONFLICT', async t => {
   const world = withWorld(t)
   const route = mountedRoute(world.host)

@@ -150,6 +150,36 @@ export function writePersona(config, input) {
 }
 
 /**
+ * 单字段保存：input { field: 'soul'|'user', content, revision }。
+ * 两个编辑器独立保存时，只更新对应文件和 revision。
+ */
+export function writePersonaField(config, input) {
+  return enqueueWrite(async () => {
+    requireExistingHome(config)
+    const field = input?.field
+    if (field !== 'soul' && field !== 'user') {
+      throw badRequest('PERSONA_INVALID', 'field 必须是 soul 或 user')
+    }
+    const label = field === 'soul' ? 'SOUL.md' : 'USER.md'
+    const content = requireInputText(input?.content, label)
+    const revision = requireRevision(input?.revision, label)
+    assertWithinMaxChars(label, content, PERSONA_MAX_CHARS[field])
+
+    const current = readPersonaText(config, field)
+    if (revision !== sha256Revision(current)) throw personaConflict()
+
+    writeAtomic(personaPath(config, field), content)
+    return {
+      field,
+      content,
+      revision: sha256Revision(content),
+      budgets: { soul: PERSONA_BUDGETS.soul, user: PERSONA_BUDGETS.user },
+      warnings: budgetWarnings(field === 'soul' ? content : '', field === 'user' ? content : ''),
+    }
+  })
+}
+
+/**
  * 保存前预览实际会注入的内容。
  * input 为编辑中的草稿 { soul, user }；缺省字段回退到磁盘当前内容。
  * 返回 { text, truncated: { soul, user } }；超硬上限同样抛 400。
