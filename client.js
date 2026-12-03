@@ -2412,7 +2412,8 @@ window.__ModuleLoader__.load({
           const [tab, setTab] = React.useState('config')
           const [operationBusy, setOperationBusy] = React.useState(false)
           const [dirtyMap, setDirtyMap] = React.useState({ soul: false, user: false })
-          const config = useConfigForm(configForms)
+          const remeConfig = useConfigForm(configForms)
+          const advancedConfig = useConfigForm(configForms)
 
           const refreshAll = React.useCallback(() => {
             void reloadStatus()
@@ -2456,7 +2457,8 @@ window.__ModuleLoader__.load({
           const onClose = props && typeof props.close === 'function' ? props.close : undefined
 
           function changeTab(next) {
-            config.clearNotices()
+            remeConfig.clearNotices()
+            advancedConfig.clearNotices()
             setTab(next)
           }
 
@@ -2484,7 +2486,7 @@ window.__ModuleLoader__.load({
                 alive,
                 refreshAll,
                 refreshConnections,
-                config,
+                config: remeConfig,
                 blocked,
                 personaDirty,
                 onBusyChange: setOperationBusy,
@@ -2512,7 +2514,7 @@ window.__ModuleLoader__.load({
                 onRetry: () => { void reloadStatus() },
               })),
             h(Panel, { id: 'ta-panel-advanced', labelledBy: 'ta-tab-advanced', active: tab === 'advanced' },
-              h(AdvancedPage, { config })))
+              h(AdvancedPage, { config: advancedConfig })))
         }
 
         /* -------------------------------------------------------------- *
