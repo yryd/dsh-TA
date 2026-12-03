@@ -143,7 +143,8 @@ export async function readStatus(host) {
   const homeMarked = existing && marker.valid
   const writable = existing && isWritableDirectory(home)
   const persona = personaState(config, existing)
-  const initialized = existing && persona.soul && persona.user
+  // 初始化只取决于「家」：有效标记，或带人设的老家。人设内容可以稍后补。
+  const initialized = existing && (homeMarked || persona.soul || persona.user)
   const generated = existing ? generatedState(home) : generatedState('')
   const [reme, im] = await Promise.all([checkReme(config), Promise.resolve(imState(config))])
   const operation = host?.lifecycle?.operation ?? null

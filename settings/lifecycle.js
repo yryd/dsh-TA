@@ -98,7 +98,7 @@ function samePath(left, right) {
   return physicalPath(left) === physicalPath(right)
 }
 
-/** 与状态接口保持一致：家目录存在，且 SOUL.md、USER.md 去空白后都非空。 */
+/** 老家的判定：SOUL.md、USER.md 去空白后都非空。 */
 function hasPersona(home) {
   for (const name of PERSONA_FILES) {
     try {

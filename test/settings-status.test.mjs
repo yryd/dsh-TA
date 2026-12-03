@@ -144,6 +144,17 @@ test('空人设或家不存在时派生为 uninitialized', async t => {
   assert.equal(existsSync(missingHome), false)
 })
 
+test('家已标记但人设为空时仍视为已初始化', async t => {
+  const { config } = fixture(t, { soul: '', user: '', marked: true })
+  const status = await readStatus({ config, lifecycle: {} })
+  assert.equal(status.initialized, true)
+  assert.equal(status.lifecycle, 'initialized')
+  assert.equal(status.existing, true)
+  assert.equal(status.homeMarked, true)
+  assert.equal(status.persona.soul, false)
+  assert.equal(status.persona.user, false)
+})
+
 test('lifecycle.operation 覆盖派生的 lifecycle 字段', async t => {
   const { config } = fixture(t)
   assert.equal((await readStatus({ config, lifecycle: { operation: 'reincarnating' } })).lifecycle, 'reincarnating')

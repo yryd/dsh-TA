@@ -4,7 +4,7 @@
 
 - 设置页 Host API：统一前缀 `/api/dsh-ta`，提供 `GET /status`、`GET|PUT /persona`、`POST /home/init`、`POST /lifecycle/reincarnate`、`GET /integrations`；全部要求认证，只接受 JSON，body 上限 64 KiB，统一 `{ ok, data }` / `{ ok: false, error }`，覆盖 400/404/405/409/413/415/500，不向前端返回内部堆栈
 - 四标签设置面板：配置 / 人设 / 状态 / 高级；配置页本地档案折叠卡置顶，ReMe 长期记忆与 IM 检测并列，服务就绪条置底；状态页改为纯只读统计，花销卡置顶
-- 家的初始化：空目录生成标准目录、默认 `SOUL.md` / `USER.md` 和 `.ta-home` 标记；已有目录只补缺失项，绝不覆盖已有文件；老用户缺标记时自动补写；默认 `~/TATA/home`，首次创建可改一次，创建后路径锁定
+- 家的初始化：空目录生成标准目录、默认 `SOUL.md` / `USER.md` 和 `.ta-home` 标记；已有目录只补缺失项，绝不覆盖已有文件；老用户缺标记时自动补写；默认 `~/TATA/home`，首次创建可改一次，创建后路径锁定；初始化只取决于家，人设和外部连接都可以稍后补
 - 人设编辑器：SOUL / USER 两个独立编辑器，各自 revision 与保存按钮；`PUT /persona` 支持 `{field, content, revision}` 单字段保存，保存一个不影响另一个；并发保存返回 409 `PERSONA_CONFLICT` 并保留草稿；保存前预览实际注入内容；超预算（SOUL 2000 / USER 4000 字）只提示不截断，硬上限 5000 字；原子写入
 - 连接检测：ReMe `POST /health_check` 最多等 1.5 秒，返回已连接 / 未连接 / 异常；IM Connect 只读 `channels.json` / `sessions.json`，按 cwd realpath、`agentPreset`、私聊、群聊关闭判断兼容性，只展示安全字段，不写 IM 配置
 - 路径锁定：普通设置不再显示、也不再提交 `taHome`；家路径只由初始化、转生写入 profile 配置
@@ -13,7 +13,7 @@
 - 路径安全：删除旧家要求有效 `.ta-home` 标记，拒绝根目录、`/home`、用户主目录、当前工作目录、DSH profile / 安装目录、已注册工作区及其祖先；转生新家不能等于旧家、位于旧家内部或成为旧家上级
 - 运行期 rebind：新增 `RuntimeManager`，统一管理 Capture、Outbox 和定时器；换家时先 stop、再切换配置、再 start，旧的 capture/outbox 不再写旧家；定时器清理函数可重复调用
 - 回顾任务迁移：`settings/schedule.js` 按标题与目标 cwd（realpath）识别旧家的回顾任务并删除，缺少 cwd 时只在全库唯一同名任务下保守匹配，绝不删除用户自建任务；转生后为新家确保存在一个每日回顾任务
-- 测试：`npm test` 共 151 个用例全部通过（2026-12-03 本机）；新增家初始化、人设、状态、IM、设置路由、生命周期、回顾任务、runtime-manager、设置集成与 client 静态测试
+- 测试：`npm test` 共 152 个用例全部通过（2026-12-03 本机）；新增家初始化、人设、状态、IM、设置路由、生命周期、回顾任务、runtime-manager、设置集成与 client 静态测试
 - 术语与 UX：设置页明确区分「本地档案（家）」和「长期记忆（ReMe）」；不再提供“销户”，删除旧家合并在转生里作为可选动作；ReMe 区标注长期记忆及自行重置说明；配置顺序按“外部服务 → 家 → 人设”组织
 - 安全与一致性加固：转生期间拒绝其他写接口（409 `LIFECYCLE_BUSY`）；删除旧家前取消并等待旧家运行中的会话；接管非空非 TA 目录需要显式确认；损坏的 `.ta-home` 标记安全改名后重建；人设写入要求家已存在
 - 首次点击侧栏“去找Ta”时如果 TA 家还不是 DSH 工作区，自动注册后打开；家未初始化时提示先完成初始化
