@@ -31,8 +31,8 @@ export function mountUsageRoute(ctx, config) {
           response.end(JSON.stringify(report))
         },
       }), 'dsh-ta usage route')
-    } catch {
-      /* usage route optional */
+    } catch (error) {
+      try { ctx.logger?.warn?.(error) } catch { /* logger optional */ }
     }
   })
 }

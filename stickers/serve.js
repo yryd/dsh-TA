@@ -41,8 +41,8 @@ export function mountStickerRoute(ctx, config) {
           }
         },
       }), 'dsh-ta sticker route')
-    } catch {
-      /* image route optional */
+    } catch (error) {
+      try { ctx.logger?.warn?.(error) } catch { /* logger optional */ }
     }
   })
 }
