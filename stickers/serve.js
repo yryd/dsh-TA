@@ -1,6 +1,5 @@
-import { createReadStream, statSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { listPacks } from './load.js'
+import { createReadStream } from 'node:fs'
+import { listPacks, resolveStickerFile } from './load.js'
 
 const ROOT = '/api/dsh-ta/stickers'
 const MIME = { '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' }
@@ -16,20 +15,27 @@ export function mountStickerRoute(ctx, config) {
         path: ROOT,
         auth: 'anonymous',
         handler: (request, response) => {
-          const pathname = new URL(request.url ?? '/', 'http://localhost').pathname
-          const parts = pathname.slice(ROOT.length + 1).split('/').map(decodeURIComponent)
+          let parts
+          try {
+            const pathname = new URL(request.url ?? '/', 'http://localhost').pathname
+            parts = pathname.slice(ROOT.length + 1).split('/').map(decodeURIComponent)
+          } catch {
+            response.writeHead(400); response.end(); return
+          }
           if (parts.length < 4) { response.writeHead(404); response.end(); return }
           const [id, version, variant, ...fileParts] = parts
           const pack = listPacks(config).find(item => item.id === id && item.version === version)
           if (!pack) { response.writeHead(404); response.end(); return }
           const relative = fileParts.join('/')
-          const file = pack.stickers.find(item => (item.variants?.[variant] ?? item.file) === relative)
-          if (!file) { response.writeHead(404); response.end(); return }
-          const target = resolve(pack.dir, relative)
+          const file = pack.stickers.find(item => (item.variants?.[variant] ?? pack.variants?.[variant] ?? item.file) === relative)
+          const target = file ? resolveStickerFile(pack, relative) : null
+          if (!target) { response.writeHead(404); response.end(); return }
           try {
-            if (!statSync(target).isFile()) throw new Error('not file')
             response.writeHead(200, { 'content-type': MIME[relative.slice(relative.lastIndexOf('.')).toLowerCase()] ?? 'application/octet-stream', 'cache-control': 'public, max-age=86400' })
-            createReadStream(target).pipe(response)
+            const stream = createReadStream(target)
+            stream.on('error', () => { if (!response.headersSent) response.writeHead(500); response.destroy() })
+            response.on('close', () => stream.destroy())
+            stream.pipe(response)
           } catch {
             response.writeHead(404); response.end()
           }

@@ -502,7 +502,8 @@ window.__ModuleLoader__.load({
           }, message || '有未保存修改') : null))
         }
 
-        function TaStickerCard({ block }) {
+        function TaStickerCard({ block, phase }) {
+          const [broken, setBroken] = React.useState(false)
           const text = Array.isArray(block?.content)
             ? block.content.find(part => part?.type === 'text')?.text
             : undefined
@@ -514,7 +515,16 @@ window.__ModuleLoader__.load({
           } catch {
             value = undefined
           }
-          if (!value?.image) return h('span', { style: { fontSize: 12, opacity: 0.65 } }, value?.text || '表情')
+          if (phase === 'preparing' || phase === 'start') {
+            return h('span', { style: { fontSize: 12, opacity: 0.65 } }, '正在准备表情…')
+          }
+          if (block?.isError) {
+            return h('span', { role: 'alert', style: { fontSize: 12, color: 'var(--dsw-alias-state-error-primary, #d9534f)' } },
+              block?.error?.message || text || '表情发送失败')
+          }
+          if (!value?.image || broken) {
+            return h('span', { style: { fontSize: 12, opacity: 0.65 } }, value?.text || '表情图片不可用')
+          }
           return h('figure', {
             style: {
               margin: 0,
@@ -522,15 +532,17 @@ window.__ModuleLoader__.load({
               alignItems: 'center',
               gap: 10,
               padding: '8px 0',
+              minWidth: 0,
             },
           },
           h('img', {
             src: value.image,
             alt: value.text || 'Ta 的表情',
             loading: 'lazy',
-            style: { width: 128, height: 128, objectFit: 'contain', borderRadius: 10 },
+            onError: () => setBroken(true),
+            style: { width: 128, height: 128, objectFit: 'contain', borderRadius: 10, flex: '0 0 auto' },
           }),
-          h('figcaption', { style: { fontSize: 12, opacity: 0.7 } }, value.text || ''))
+          h('figcaption', { style: { fontSize: 12, opacity: 0.7, minWidth: 0, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' } }, value.text || ''))
         }
 
         function UsageCard() {
@@ -544,11 +556,11 @@ window.__ModuleLoader__.load({
               .catch(cause => { if (alive) setError(cause instanceof Error ? cause.message : String(cause)) })
             return () => { alive = false }
           }, [])
-          if (error) return null
+          if (error) return h('div', { role: 'alert', style: { padding: '8px 0', fontSize: 12, opacity: 0.65 } }, `花销接口暂不可用：${error}`)
           if (!report) return h('div', { style: { padding: '8px 0', fontSize: 12, opacity: 0.6 } }, '正在读取花销…')
-          const money = value => value == null ? '—' : `¥${Number(value).toFixed(3)}`
+          const money = value => value == null ? '—' : `${report.currency === 'CNY' || report.currency == null ? '¥' : `${report.currency} `}${Number(value).toFixed(3)}`
           const tokens = value => Number(value || 0).toLocaleString('zh-CN')
-          const total = report.total || { tokens: {}, costCny: 0 }
+          const total = report.total || { tokens: {}, costCny: null }
           const allTokens = (total.tokens.uncachedInput || 0) + (total.tokens.cacheRead || 0) + (total.tokens.cacheWrite || 0) + (total.tokens.output || 0)
           return h('section', {
             style: {
@@ -562,7 +574,7 @@ window.__ModuleLoader__.load({
           h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' } },
             h('h3', { style: { margin: 0, fontSize: 13 } }, '花销'),
             h('span', { style: { fontSize: 18, fontWeight: 700 } }, money(total.costCny)),
-            h('span', { style: { fontSize: 11, opacity: 0.6 } }, `${tokens(allTokens)} tokens · ${total.turns || 0} 轮`)),
+            h('span', { style: { fontSize: 11, opacity: 0.6 } }, `${tokens(allTokens)} tokens · ${total.turns || 0} 轮${total.unpricedTurns ? ` · ${total.unpricedTurns} 轮未定价` : ''}`)),
           h('div', { style: { display: 'flex', gap: 12, marginTop: 8, fontSize: 11, opacity: 0.65, flexWrap: 'wrap' } },
             h('span', null, 'DSH agent 估算'),
             h('a', { href: '/api/dsh-ta/usage/export.csv', style: { color: 'inherit' } }, '导出 CSV'),

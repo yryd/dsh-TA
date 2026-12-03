@@ -1,7 +1,7 @@
 import { copyFileSync, mkdirSync } from 'node:fs'
 import { extname, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { activePack, readStickerState, stickerStatePath } from './load.js'
+import { activePack, readStickerState, resolveStickerFile, stickerStatePath } from './load.js'
 import { selectSticker, stickerEmotions } from './select.js'
 import { todayText, writeAtomic } from '../storage.js'
 
@@ -35,13 +35,14 @@ export function stickerTool(ctx, config) {
         type: 'object',
         additionalProperties: false,
         properties: {
-          ok: { type: 'boolean', required: true },
-          emotion: { type: 'string', required: true },
-          text: { type: 'string', required: true },
-          image: { type: 'string', required: true },
-          pack: { type: 'string', required: true },
-          version: { type: 'string', required: true },
+          ok: { type: 'boolean' },
+          emotion: { type: 'string' },
+          text: { type: 'string' },
+          image: { type: 'string' },
+          pack: { type: 'string' },
+          version: { type: 'string' },
         },
+        required: ['ok', 'emotion', 'text', 'image', 'pack', 'version'],
       },
       render: (_args, value) => [{ type: 'text', text: `STICKER:${JSON.stringify(value)}` }],
     },
@@ -61,7 +62,9 @@ export function stickerTool(ctx, config) {
       const relative = `outbox/stickers/${randomUUID()}${extension}`
       const destination = resolve(config.taHome, relative)
       mkdirSync(resolve(config.taHome, 'outbox/stickers'), { recursive: true })
-      copyFileSync(resolve(selected.dir, selected.file), destination)
+      const source = resolveStickerFile({ dir: selected.dir }, selected.file)
+      if (!source) throw new Error('表情文件不可用')
+      copyFileSync(source, destination)
       const image = `/api/dsh-ta/stickers/${encodeURIComponent(selected.pack)}/${encodeURIComponent(selected.version)}/${encodeURIComponent(selected.variant)}/${selected.file.split('/').map(encodeURIComponent).join('/')}`
       const session = exec?.agent?.session
       if (String(session?.id ?? '').startsWith('dsh-im-session-')) {

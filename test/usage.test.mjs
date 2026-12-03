@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { UsageLedger } from '../usage/ledger.js'
@@ -49,4 +49,22 @@ test('usage aggregation deduplicates a session turn', async () => {
   const report = aggregateUsage(config)
   assert.equal(report.total.turns, 1)
   assert.equal(report.total.tokens.uncachedInput, 10)
+})
+
+
+test('usage aggregation leaves an unpriced total unknown', () => {
+  const { dir, config } = fixture()
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  const usageDir = join(dir, 'state/usage')
+  mkdirSync(usageDir, { recursive: true })
+  writeFileSync(join(usageDir, `${date}.jsonl`), JSON.stringify({
+    ts: new Date().toISOString(),
+    sessionId: 's', turn: 1, category: 'chat', model: 'unknown-model',
+    tokens: { uncachedInput: 10, cacheRead: 0, cacheWrite: 0, output: 5 },
+    costCny: null,
+  }) + '\n')
+  const report = aggregateUsage(config)
+  assert.equal(report.total.costCny, null)
+  assert.equal(report.total.unpricedTurns, 1)
+  assert.equal(report.total.pricedTurns, 0)
 })

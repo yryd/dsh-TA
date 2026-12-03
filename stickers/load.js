@@ -28,6 +28,18 @@ function within(root, candidate) {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
 }
 
+export function resolveStickerFile(pack, relative) {
+  if (typeof relative !== 'string' || relative.length === 0 || isAbsolute(relative)) return null
+  if (!SAFE_FILE.test(relative) || relative.split(/[\\/]/).includes('..')) return null
+  try {
+    const target = realpathSync(resolve(pack.dir, relative))
+    if (!within(pack.dir, target) || !statSync(target).isFile()) return null
+    return target
+  } catch {
+    return null
+  }
+}
+
 function validPackDir(root, entry) {
   try {
     const target = realpathSync(resolve(root, entry.name))
@@ -37,20 +49,28 @@ function validPackDir(root, entry) {
     if (typeof manifest.id !== 'string' || !SAFE_ID.test(manifest.id)) return null
     if (typeof manifest.version !== 'string' || !SAFE_ID.test(manifest.version)) return null
     if (!Array.isArray(manifest.stickers)) return null
-    const stickers = manifest.stickers.filter(sticker => {
-      if (typeof sticker?.id !== 'string' || !SAFE_ID.test(sticker.id)) return false
-      if (!Array.isArray(sticker.emotion) || sticker.emotion.length === 0) return false
-      if (typeof sticker.file !== 'string' || !SAFE_FILE.test(sticker.file)) return false
-      const file = resolve(target, sticker.file)
-      try {
-        const real = realpathSync(file)
-        return within(target, real) && statSync(real).isFile()
-      } catch {
-        return false
+    if (manifest.variants !== undefined && (typeof manifest.variants !== 'object' || manifest.variants === null || Array.isArray(manifest.variants))) return null
+    const variants = manifest.variants ?? {}
+    const pack = { ...manifest, dir: target, name: entry.name, variants }
+    for (const [variant, file] of Object.entries(variants)) {
+      if (!SAFE_ID.test(variant) || resolveStickerFile(pack, file) === null) return null
+    }
+    const stickers = manifest.stickers.map(sticker => {
+      if (typeof sticker?.id !== 'string' || !SAFE_ID.test(sticker.id)) return null
+      if (!Array.isArray(sticker.emotion) || sticker.emotion.length === 0) return null
+      if (typeof sticker.file !== 'string' || resolveStickerFile(pack, sticker.file) === null) return null
+      const localVariants = {}
+      if (sticker.variants !== undefined) {
+        if (typeof sticker.variants !== 'object' || sticker.variants === null || Array.isArray(sticker.variants)) return null
+        for (const [variant, file] of Object.entries(sticker.variants)) {
+          if (!SAFE_ID.test(variant) || resolveStickerFile(pack, file) === null) return null
+          localVariants[variant] = file
+        }
       }
-    })
+      return { ...sticker, variants: localVariants }
+    }).filter(Boolean)
     if (stickers.length === 0) return null
-    return { ...manifest, dir: target, name: entry.name, stickers }
+    return { ...pack, stickers }
   } catch {
     return null
   }

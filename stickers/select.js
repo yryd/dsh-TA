@@ -14,7 +14,7 @@ export function selectSticker(config, emotion, variant) {
   const selectedVariant = typeof variant === 'string' && variant
     ? variant
     : (pack.defaultVariant ?? 'default')
-  const file = selected.variants?.[selectedVariant] ?? selected.file
+  const file = selected.variants?.[selectedVariant] ?? pack.variants?.[selectedVariant] ?? selected.file
   return {
     pack: pack.id,
     version: pack.version,

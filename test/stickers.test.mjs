@@ -20,7 +20,7 @@ function fixture() {
     name: 'Demo',
     version: '1.0.0',
     defaultVariant: 'default',
-    variants: ['default'],
+    variants: { default: 'images/happy.png' },
     stickers: [{ id: 'happy', emotion: ['开心'], file: 'images/happy.png', text: '开心' }],
   }))
   return { dir, config: { taHome: dir, timezone: 'Asia/Shanghai' } }
@@ -40,10 +40,27 @@ test('sticker tool returns a host image URL and enforces cooldown', async () => 
   const { config } = fixture()
   const tool = stickerTool({}, config)
   assert.ok(tool)
+  assert.deepEqual(tool.output.schema.required, ['ok', 'emotion', 'text', 'image', 'pack', 'version'])
+  assert.equal('required' in tool.output.schema.properties.ok, false)
   const result = await tool.execute({ emotion: '开心' }, { agent: { session: { id: 'web-session' } } })
   assert.equal(result.ok, true)
   assert.match(result.image, /^\/api\/dsh-ta\/stickers\/demo\/1\.0\.0\/default\//)
   await assert.rejects(() => tool.execute({ emotion: '开心' }, { agent: { session: { id: 'web-session' } } }), /缓一缓/)
+})
+
+test('rejects a pack whose variant escapes the pack directory', () => {
+  const { dir } = fixture()
+  const pack = join(dir, 'stickers/packs/bad@1.0.0')
+  mkdirSync(join(pack, 'images'), { recursive: true })
+  writeFileSync(join(dir, 'outside.png'), PNG)
+  writeFileSync(join(pack, 'pack.json'), JSON.stringify({
+    schemaVersion: 1,
+    id: 'bad',
+    version: '1.0.0',
+    variants: { default: '../outside.png' },
+    stickers: [{ id: 'happy', emotion: ['开心'], file: 'images/happy.png' }],
+  }))
+  assert.equal(listPacks({ taHome: dir }).some(pack => pack.id === 'bad'), false)
 })
 
 test('sticker tool presents the image for an IM session', async () => {

@@ -98,6 +98,7 @@ export class UsageLedger {
       category: item.category,
       model: item.model || 'unknown',
       tokens: item.tokens,
+      currency: pricing.currency ?? 'CNY',
       priceVersion: pricing.version,
       costCny,
     }
@@ -110,7 +111,15 @@ export class UsageLedger {
 export function readUsageRecords(config, date) {
   const path = resolve(config.taHome, 'state/usage', `${date}.jsonl`)
   try {
-    return readFileSync(path, 'utf8').split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line))
+    const lines = readFileSync(path, 'utf8').split(/\r?\n/).filter(Boolean)
+    return lines.flatMap(line => {
+      try {
+        const value = JSON.parse(line)
+        return value && typeof value === 'object' ? [value] : []
+      } catch {
+        return []
+      }
+    })
   } catch {
     return []
   }

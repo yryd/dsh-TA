@@ -1,6 +1,8 @@
 # 花销与用量
 
-dsh-TA 记录 **DSH 内的 Ta agent 花销**，用于回答“今天/本周用了多少、哪个模型/任务最贵”。
+dsh-TA 记录 **DSH 内的 Ta agent 花销**，用于查看累计用量、估算金额，以及按类别拆分。
+
+下面的 `$TA_HOME` 指设置里的 `taHome`，默认是 `~/TATA/home`。
 
 ## 计入范围
 
@@ -62,7 +64,9 @@ $TA_HOME/state/usage/pricing.json
 }
 ```
 
-没有价格的模型只显示 token，不伪造金额。
+没有价格的模型只显示 token，不伪造金额；如果全部记录都没有价格，金额显示 `—`。
+
+页面按价格表里的 `currency` 显示（默认 CNY）。
 
 ## 查看
 
