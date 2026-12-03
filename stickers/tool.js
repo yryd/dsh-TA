@@ -78,7 +78,6 @@ export function stickerTool(ctx, config) {
           ok: value.ok,
           emotion: value.emotion,
           text: value.text,
-          image: value.image,
           pack: value.pack,
           version: value.version,
         }

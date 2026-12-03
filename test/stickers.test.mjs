@@ -84,7 +84,7 @@ test('sticker tool presents the image for an IM session', async () => {
   assert.equal(result.image.startsWith('/api/dsh-ta/stickers/'), true)
   assert.equal(result.markdown, undefined)
   const rendered = tool.output.render({}, result)[0].text
-  assert.doesNotMatch(rendered, /imagePath|\/home\//)
+  assert.doesNotMatch(rendered, /imagePath|\/home\/|\/api\/dsh-ta\/stickers/)
   onResult(exec, { isError: false })
   assert.equal(appended.length, 1)
   assert.equal(appended[0][0], 'deliverables/presented')
