@@ -53,7 +53,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'uiWorkspace', 'workspaces', 'configForms'],
+      inject: ['slots', 'conversation', 'uiWorkspace', 'workspaces', 'configForms'],
       apply(ctx) {
         const uiWorkspace = ctx.uiWorkspace || ctx.get('uiWorkspace')
         const workspaces = ctx.workspaces || ctx.get('workspaces')
