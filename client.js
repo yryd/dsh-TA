@@ -2282,12 +2282,21 @@ window.__ModuleLoader__.load({
             viewBox: '0 0 16 16',
             width: size,
             height: size,
-            fill: 'currentColor',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 1.3,
             style: { display: 'block', flex: 'none' },
           },
           h('path', {
-            // 实心房子：屋顶覆盖 1.25–14.75，底部留出门洞，和导航栏的实心字形同族。
-            d: 'M8 1.25 14.75 7.35v1.2H13.25V14.75H9.05V10.2H6.95V14.75H2.75V8.55H1.25V7.35L8 1.25Z',
+            // 房子只描边，视觉重量更接近其他导航图标。
+            d: 'M2.1 7.15 8 2.2l5.9 4.95M3.45 6.65v7.15h9.1V6.65M6.7 13.8v-3.7h2.6v3.7',
+            vectorEffect: 'non-scaling-stroke',
+          }),
+          h('path', {
+            // 右上角小实心星，给“TA 的家”一点辨识度。
+            d: 'M12.35 2.6l.5 1.25 1.25.5-1.25.5-.5 1.25-.5-1.25-1.25-.5 1.25-.5.5-1.25Z',
+            fill: 'currentColor',
+            stroke: 'none',
           }))
         }
 

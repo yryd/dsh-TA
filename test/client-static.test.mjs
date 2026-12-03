@@ -141,11 +141,14 @@ test('注册 settings.section 与图标槽位，ID/order/label 与契约一致',
   assert.match(source, /ctx\.slots\.inject\('settings\.section\.icon'/)
 })
 
-test('设置导航图标使用 16 网格实心 currentColor，且不靠 opacity 区分选中', () => {
+test('设置导航图标是 16 网格描边房子 + 实心小星，不靠 opacity 区分选中', () => {
   const icon = source.slice(indexOfOrFail('function TaIcon('), indexOfOrFail('function TaSettings('))
   assert.match(icon, /viewBox: '0 0 16 16'/)
+  assert.match(icon, /fill: 'none'/)
+  assert.match(icon, /stroke: 'currentColor'/)
+  assert.match(icon, /strokeWidth: 1\.3/)
+  assert.match(icon, /vectorEffect: 'non-scaling-stroke'/)
   assert.match(icon, /fill: 'currentColor'/)
-  assert.equal(icon.includes('stroke'), false)
   assert.equal(icon.includes('opacity'), false)
 })
 
