@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { activePack, listPacks } from '../stickers/load.js'
 import { selectSticker, stickerEmotions } from '../stickers/select.js'
 import { stickerTool } from '../stickers/tool.js'
+import { apply } from '../index.js'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 
@@ -79,4 +80,23 @@ test('sticker tool presents the image for an IM session', async () => {
   assert.equal(appended[0][1].callId, 'call-sticker')
   assert.match(appended[0][1].files[0].path, /outbox\/stickers/)
   assert.equal(result.image.startsWith('/api/dsh-ta/stickers/'), true)
+})
+
+test('apply registers ta_sticker when a pack is installed', () => {
+  const { dir } = fixture()
+  const registered = []
+  const agent = {
+    id: 'sticker-agent',
+    session: { id: 'web-sticker', header: { cwd: dir } },
+    ctx: { tools: { register: tool => { registered.push(tool.name); return () => {} }, restrict: () => () => {} } },
+  }
+  const ctx = {
+    systemPrompt: { section: () => () => {} },
+    agentPresets: { presetForSession: () => 'ta' },
+    agents: { list: () => [agent], get: () => agent },
+    get: () => undefined,
+    on: () => () => {},
+  }
+  apply(ctx, { taHome: dir, presets: ['ta'], captureEnabled: false })
+  assert.ok(registered.includes('ta_sticker'))
 })
