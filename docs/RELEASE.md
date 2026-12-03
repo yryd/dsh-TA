@@ -11,7 +11,7 @@ npm run check
 npm pack --dry-run
 ```
 
-`npm test` currently runs 158 tests (2026-12-03). Confirm the current count
+`npm test` currently runs 159 tests (2026-12-03). Confirm the current count
 from the output before release rather than copying this number into release notes.
 
 `npm run check` verifies:

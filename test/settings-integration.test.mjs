@@ -589,20 +589,37 @@ test('未初始化时转生返回 400 NOT_INITIALIZED，且不创建新家、不
   assert.equal(config.taHome, join(root, 'configured-home'))
 })
 
-test('销毁拒绝受保护路径和无标记目录，且不动 runtime', async t => {
+test('家本身注册为工作区时仍可销毁', async t => {
+  const world = createWorld(t)
+  const { host, state, root } = world
+  const home = join(root, 'home')
+  await callOk(host, 'POST', '/home/init', { path: home })
+
+  // “去找 TA”会把家本身注册为工作区；这不能阻止有标记家的销毁。
+  state.workspacePaths.push(home)
+  const result = await callOk(host, 'POST', '/lifecycle/destroy', { confirm: '销毁' })
+  assert.equal(result.removed, true)
+  assert.equal(existsSync(home), false)
+  state.workspacePaths.length = 0
+})
+
+test('销毁拒绝包含工作区根的目录和无标记目录，且不动 runtime', async t => {
   const world = createWorld(t)
   const { host, runtime, state, root } = world
   const home = join(root, 'home')
   await callOk(host, 'POST', '/home/init', { path: home })
   const callsAfterInit = runtime.calls.length
 
-  // 家本身被注册成工作区根 → HOME_PROTECTED。
-  state.workspacePaths.push(home)
+  // 家内部包含另一个工作区根 → 删除家会连带删掉工作区，拒绝。
+  const nested = join(home, 'nested-workspace')
+  mkdirSync(nested, { recursive: true })
+  state.workspacePaths.push(nested)
   await expectSettingsError(call(host, 'POST', '/lifecycle/destroy', {
     confirm: '销毁',
-  }), 400, 'HOME_PROTECTED')
+  }), 400, 'HOME_CONTAINS_PROTECTED')
   assert.equal(existsSync(home), true)
   assert.equal(runtime.calls.length, callsAfterInit)
+  state.workspacePaths.length = 0
 
   // 有人设文件但没有 .ta-home 标记 → HOME_NOT_MARKED。
   const unmarked = join(root, 'unmarked-home')

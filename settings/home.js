@@ -236,24 +236,41 @@ function protectedPaths(ctx, extra) {
     raw: value,
     physical: physicalPath(value),
     inside: false,
+    allowSelf: false,
   }))
   // DSH 常从 HOME 启动；此时 cwd 内部就是默认 TA 家所在位置，不能拒绝。
-  values.push({ raw: process.cwd(), physical: cwd, inside: cwd !== userHome })
+  values.push({ raw: process.cwd(), physical: cwd, inside: cwd !== userHome, allowSelf: false })
   for (const key of ['DSH_PROFILE_DIR', 'DSH_INSTALL_DIR', 'DSH_HOME']) {
-    if (process.env[key]) values.push({ raw: process.env[key], physical: physicalPath(process.env[key]), inside: true })
+    if (process.env[key]) {
+      values.push({
+        raw: process.env[key],
+        physical: physicalPath(process.env[key]),
+        inside: true,
+        allowSelf: false,
+      })
+    }
   }
   try {
     const workspaces = ctx?.get?.('workspaceRegistry')?.list?.()
     for (const workspace of Array.isArray(workspaces) ? workspaces : []) {
       if (typeof workspace?.path === 'string' && workspace.path) {
-        values.push({ raw: workspace.path, physical: physicalPath(workspace.path), inside: true })
+        // TA 的家本来就会被注册成工作区（“去找TA”/自动注册），所以
+        // 工作区根只在它是 TA 家的上级目录时保护；与家本身相等时允许销毁。
+        values.push({
+          raw: workspace.path,
+          physical: physicalPath(workspace.path),
+          inside: false,
+          allowSelf: true,
+        })
       }
     }
   } catch {
     /* workspace registry is optional; the static guards still apply */
   }
   for (const value of extra ?? []) {
-    if (typeof value === 'string' && value) values.push({ raw: value, physical: physicalPath(value), inside: true })
+    if (typeof value === 'string' && value) {
+      values.push({ raw: value, physical: physicalPath(value), inside: true, allowSelf: false })
+    }
   }
   return values
 }
@@ -277,6 +294,7 @@ export function assertDestroyableHome(home, { ctx, extraProtected } = {}) {
   for (const candidate of candidates) {
     if (!candidate.physical) continue
     if (target === candidate.physical) {
+      if (candidate.allowSelf) continue
       throw badRequest('HOME_PROTECTED', `拒绝删除受保护目录：${candidate.raw}`)
     }
     if (candidate.physical.startsWith(target + sep)) {

@@ -389,25 +389,34 @@ test('destroy 成功：删家、清回顾任务、保留用户任务，ReMe 未�
   assert.deepEqual(result.warnings, [])
 })
 
-test('destroy 拒绝受保护路径', async t => {
+test('destroy 允许家本身是工作区根，但拒绝包含其他工作区根的家', async t => {
   const dir = tempDir(t)
   const home = join(dir, 'home')
   ensureHome(home)
   const runtime = makeRuntime({ running: true })
-  const host = makeHost({
-    home,
-    runtime,
-    schedule: makeSchedule(),
-    workspacePaths: [home],
-  })
+  const host = makeHost({ home, runtime, schedule: makeSchedule(), workspacePaths: [home] })
 
-  await assert.rejects(destroy(host, { confirm: '销毁' }), error => {
+  // “去找 TA”注册的是家本身；有标记的家仍然可以销毁。
+  const result = await destroy(host, { confirm: '销毁' })
+  assert.equal(result.removed, true)
+  assert.equal(existsSync(home), false)
+
+  const guarded = join(dir, 'guarded')
+  ensureHome(guarded)
+  const nested = join(guarded, 'nested-workspace')
+  mkdirSync(nested, { recursive: true })
+  const guardedHost = makeHost({
+    home: guarded,
+    runtime: makeRuntime({ running: true }),
+    schedule: makeSchedule(),
+    workspacePaths: [nested],
+  })
+  await assert.rejects(destroy(guardedHost, { confirm: '销毁' }), error => {
     assert.equal(error.status, 400)
-    assert.equal(error.code, 'HOME_PROTECTED')
+    assert.equal(error.code, 'HOME_CONTAINS_PROTECTED')
     return true
   })
-  assert.equal(existsSync(home), true)
-  assert.equal(runtime.stops, 0)
+  assert.equal(existsSync(guarded), true)
 })
 
 test('reviewScheduleEnabled=false 时转生只清旧回顾任务，不创建新任务', async t => {
