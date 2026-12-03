@@ -2195,11 +2195,14 @@ window.__ModuleLoader__.load({
             return h(Card, { title: '花销', description: 'DSH agent 估算；ReMe 自己的调用不在范围内。' },
               h('p', { className: 'ta-muted', role: 'status', 'aria-busy': 'true' }, '正在读取花销…'))
           }
-          const money = value => value == null
-            ? '—'
-            : `${report.currency === 'CNY' || report.currency == null ? '¥' : `${report.currency} `}${Number(value).toFixed(3)}`
-          const tokens = value => Number(value || 0).toLocaleString('zh-CN')
           const total = report.total || { tokens: {}, costCny: null }
+          const noTurns = Number(total.turns) === 0
+          const currency = report.currency === 'CNY' || report.currency == null ? '¥' : `${report.currency} `
+          // 零记录显示 0；有记录但完全未定价时才是未知（—）。
+          const money = value => value == null
+            ? (noTurns ? `${currency}0.000` : '—')
+            : `${currency}${Number(value).toFixed(3)}`
+          const tokens = value => Number(value || 0).toLocaleString('zh-CN')
           const allTokens = (total.tokens.uncachedInput || 0)
             + (total.tokens.cacheRead || 0)
             + (total.tokens.cacheWrite || 0)
