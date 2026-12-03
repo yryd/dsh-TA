@@ -610,6 +610,8 @@ window.__ModuleLoader__.load({
 .ta-usage-meta{font-size:11px;color:var(--dsw-alias-label-tertiary,inherit)}
 .ta-usage-links{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:11px;color:var(--dsw-alias-label-tertiary,inherit)}
 .ta-link{color:inherit;text-decoration:underline}
+.ta-link--danger{background:none;border:0;padding:0;font:inherit;cursor:pointer;color:var(--dsw-alias-state-error-primary,inherit)}
+.ta-usage-reset{display:grid;gap:8px;margin-top:10px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2,transparent);border-radius:10px;background:var(--dsw-alias-bg-layer-2,transparent)}
 .ta-usage-rows{display:grid;gap:4px;margin-top:10px;font-size:11px;color:var(--dsw-alias-label-secondary,inherit)}
 .ta-usage-row{display:flex;justify-content:space-between;gap:12px;min-width:0}
 
@@ -1909,7 +1911,7 @@ window.__ModuleLoader__.load({
             h(PageHeader, {
               overline: 'STATUS',
               title: '状态',
-              description: '只读统计：生命周期、本地档案、人设、生成物和连接情况。这里不会修改任何内容。',
+              description: '生命周期、本地档案、人设、生成物和连接情况；除花销清零外，这里不改动任何内容。',
             }),
             h(UsageCard, null),
             h('div', { className: 'ta-status-hero' },
@@ -2134,10 +2136,16 @@ window.__ModuleLoader__.load({
         function UsageCard() {
           const [report, setReport] = React.useState(null)
           const [error, setError] = React.useState('')
+          const [reloadKey, setReloadKey] = React.useState(0)
+          const [resetOpen, setResetOpen] = React.useState(false)
+          const [resetting, setResetting] = React.useState(false)
+          const [resetError, setResetError] = React.useState('')
+          const [resetNotice, setResetNotice] = React.useState('')
           React.useEffect(() => {
             let alive = true
             const controller = new AbortController()
             const timeout = setTimeout(() => controller.abort(), 8000)
+            setError('')
             fetch('/api/dsh-ta/usage', { cache: 'no-store', signal: controller.signal })
               .then(response => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
               .then(value => { if (alive) setReport(value) })
@@ -2148,7 +2156,37 @@ window.__ModuleLoader__.load({
               clearTimeout(timeout)
               controller.abort()
             }
-          }, [])
+          }, [reloadKey])
+
+          async function clearUsage() {
+            if (resetting) return
+            setResetting(true)
+            setResetError('')
+            try {
+              const response = await fetch('/api/dsh-ta/usage/reset', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ confirm: '清零' }),
+              })
+              let payload = null
+              try { payload = await response.json() } catch { /* 非 JSON 错误按 HTTP 状态处理 */ }
+              if (!response.ok || !payload || payload.ok !== true) {
+                throw new Error(payload?.error?.message || `清零失败（HTTP ${response.status}）`)
+              }
+              const count = Number(payload.data && payload.data.records) || 0
+              setResetOpen(false)
+              setResetNotice(count > 0
+                ? `已清零 ${count} 条记录。之后的对话会重新累计。`
+                : '花销已经清零。之后的对话会重新累计。')
+              setReport(null)
+              setReloadKey(value => value + 1)
+            } catch (cause) {
+              setResetError(cause instanceof Error ? cause.message : String(cause))
+            } finally {
+              setResetting(false)
+            }
+          }
+
           if (error) {
             return h(Card, { title: '花销', description: 'DSH agent 估算；ReMe 自己的调用不在范围内。' },
               h(Notice, { tone: 'warn' }, `花销接口暂不可用：${error}`))
@@ -2176,7 +2214,33 @@ window.__ModuleLoader__.load({
               `${tokens(allTokens)} tokens · ${total.turns || 0} 轮${total.unpricedTurns ? ` · ${total.unpricedTurns} 轮未定价` : ''}`)),
           h('div', { className: 'ta-usage-links' },
             h('a', { href: '/api/dsh-ta/usage/export.csv', className: 'ta-link' }, '导出 CSV'),
-            h('a', { href: '/api/dsh-ta/usage/export.json', className: 'ta-link' }, '导出 JSON')),
+            h('a', { href: '/api/dsh-ta/usage/export.json', className: 'ta-link' }, '导出 JSON'),
+            h('button', {
+              type: 'button',
+              className: 'ta-link ta-link--danger',
+              'aria-expanded': resetOpen,
+              onClick: () => {
+                setResetOpen(value => !value)
+                setResetError('')
+              },
+            }, resetOpen ? '收起' : '清零')),
+          resetOpen
+            ? h('div', { className: 'ta-usage-reset' },
+                h(Notice, { tone: 'warn' },
+                  '只删除本地花销记录（state/usage/*.jsonl），不会删除 ReMe 记忆、聊天记录或配置。清零后不可恢复。'),
+                h('div', { className: 'ta-actions' },
+                  h(ActionButton, {
+                    variant: 'danger',
+                    busy: resetting,
+                    onClick: clearUsage,
+                  }, resetting ? '正在清零…' : '确认清零'),
+                  h(ActionButton, {
+                    disabled: resetting,
+                    onClick: () => { setResetOpen(false); setResetError('') },
+                  }, '取消')),
+                resetError ? h(Notice, { tone: 'error' }, resetError) : null)
+            : null,
+          resetNotice ? h(Notice, { tone: 'success' }, resetNotice) : null,
           h('div', { className: 'ta-usage-rows' },
             ...Object.entries(report.byCategory || {}).map(([name, value]) => h('div', {
               key: name,

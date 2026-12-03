@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { UsageLedger } from '../usage/ledger.js'
+import { UsageLedger, resetUsage } from '../usage/ledger.js'
 import { aggregateUsage, usageCsv } from '../usage/aggregate.js'
 
 function fixture() {
@@ -67,4 +67,28 @@ test('usage aggregation leaves an unpriced total unknown', () => {
   assert.equal(report.total.costCny, null)
   assert.equal(report.total.unpricedTurns, 1)
   assert.equal(report.total.pricedTurns, 0)
+})
+
+test('resetUsage 只删除日期 JSONL 并返回记录数', () => {
+  const { dir, config } = fixture()
+  const usageDir = join(dir, 'state/usage')
+  mkdirSync(usageDir, { recursive: true })
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  writeFileSync(join(usageDir, `${date}.jsonl`), '{"sessionId":"a","turn":1}\n{"sessionId":"a","turn":2}\n')
+  writeFileSync(join(usageDir, 'notes.txt'), 'keep me')
+
+  const result = resetUsage(config)
+  assert.equal(result.files, 1)
+  assert.equal(result.records, 2)
+  assert.deepEqual(result.warnings, [])
+  assert.equal(existsSync(join(usageDir, `${date}.jsonl`)), false)
+  assert.equal(readFileSync(join(usageDir, 'notes.txt'), 'utf8'), 'keep me')
+  assert.equal(aggregateUsage(config).total.turns, 0)
+})
+
+test('resetUsage 未配置家时不做任何事', () => {
+  const result = resetUsage({ taHome: '' })
+  assert.equal(result.files, 0)
+  assert.equal(result.records, 0)
+  assert.ok(result.warnings.length > 0)
 })

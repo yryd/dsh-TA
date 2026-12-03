@@ -141,6 +141,14 @@ test('注册 settings.section 与图标槽位，ID/order/label 与契约一致',
   assert.match(source, /ctx\.slots\.inject\('settings\.section\.icon'/)
 })
 
+test('花销卡提供受控的本地清零按钮', () => {
+  assert.match(source, /\/api\/dsh-ta\/usage\/reset/)
+  assert.match(source, /confirm: '清零'/)
+  assert.match(source, /只删除本地花销记录/)
+  assert.match(source, /确认清零/)
+  assert.match(source, /state\/usage\/\*\.jsonl/)
+})
+
 test('路径锁使用内联 SVG 锁，不再使用 emoji', () => {
   assert.match(source, /function LockIcon\(/)
   assert.match(source, /h\(LockIcon, \{ size: 14 \}\)/)

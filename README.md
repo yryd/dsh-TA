@@ -22,7 +22,7 @@ Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日�
 - 夜间回顾写日记，辖区查看为回顾提供当天材料
 - 支持 Web 入口和飞书私聊
 - 最小表情能力：Ta 偶尔发一张本地表情
-- DSH agent 花销账本与导出
+- DSH agent 花销账本、导出与本地清零
 
 ## 环境要求
 
@@ -330,7 +330,7 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 
 ### 花销
 
-「TA 的家」顶部显示 DSH agent 的 token、估算 CNY、轮数和类别汇总。账本与价格表说明见 [docs/USAGE.md](docs/USAGE.md)。
+「状态」页的花销卡片显示 DSH agent 的 token、估算 CNY、轮数和类别汇总；可以导出，也可以在二次确认后清零本地花销记录。账本与价格表说明见 [docs/USAGE.md](docs/USAGE.md)。
 
 只统计 DSH 内的 Ta 会话；ReMe 自己的 LLM 调用、余额和充值不在范围内。
 

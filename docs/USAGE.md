@@ -24,7 +24,7 @@ dsh-TA 记录 **DSH 内的 Ta agent 花销**，用于查看累计用量、估算
 
 ```text
 $TA_HOME/state/usage/
-├── 2026-12.jsonl
+├── 2026-12-04.jsonl
 └── pricing.json
 ```
 
@@ -70,7 +70,7 @@ $TA_HOME/state/usage/pricing.json
 
 ## 查看
 
-打开 **设置 → TA 的家**，顶部「花销」卡片显示：
+打开 **设置 → TA 的家 → 状态**，顶部「花销」卡片显示：
 
 - 累计 tokens
 - 估算 CNY
@@ -82,6 +82,23 @@ $TA_HOME/state/usage/pricing.json
 ```text
 /api/dsh-ta/usage/export.csv
 /api/dsh-ta/usage/export.json
+```
+
+## 清零
+
+花销卡片里点 **清零**，再确认一次即可删除本地账本：
+
+```text
+$TA_HOME/state/usage/*.jsonl
+```
+
+只会删除日期命名的账本文件，不会删除 `pricing.json`、TA 家、ReMe 记忆、聊天记录或配置。清零不可恢复；正在进行的 turn 结束后仍可能写入新记录。
+
+对应的受认证接口：
+
+```text
+POST /api/dsh-ta/usage/reset
+{ "confirm": "清零" }
 ```
 
 ## 历史

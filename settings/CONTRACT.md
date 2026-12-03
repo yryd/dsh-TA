@@ -199,6 +199,10 @@ GET  /integrations
 
 API 基线 `/api/dsh-ta`：
 
+花销账本另有独立前缀 `/api/dsh-ta/usage`（同样要求认证）：
+`GET /`、`GET /export.csv`、`GET /export.json`、`POST /reset`（body `{ confirm:'清零' }`）。
+
+
 ```text
 GET  /status       -> data 同 settings/status.js
 GET  /persona      -> data 同 readPersona

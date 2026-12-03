@@ -1,5 +1,5 @@
 /** Durable per-turn usage ledger for Ta sessions. */
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { isTaSession } from '../gates.js'
 import { readInternalSessions, todayText } from '../storage.js'
@@ -123,4 +123,38 @@ export function readUsageRecords(config, date) {
   } catch {
     return []
   }
+}
+
+
+/**
+ * 清零本地花销账本：只删除 state/usage 下的日期 JSONL，不碰目录和其他文件。
+ * 返回删除的文件数、记录数和警告；TA 家未配置时什么都不做。
+ */
+export function resetUsage(config) {
+  const home = config?.taHome
+  if (typeof home !== 'string' || home.length === 0) {
+    return { files: 0, records: 0, warnings: ['TA 的家尚未配置'] }
+  }
+  const directory = resolve(home, 'state/usage')
+  let entries
+  try {
+    entries = readdirSync(directory, { withFileTypes: true })
+  } catch {
+    return { files: 0, records: 0, warnings: [] }
+  }
+  let files = 0
+  let records = 0
+  const warnings = []
+  for (const entry of entries) {
+    if (!entry.isFile() || !/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(entry.name)) continue
+    const path = resolve(directory, entry.name)
+    try {
+      records += readFileSync(path, 'utf8').split(/\r?\n/).filter(Boolean).length
+      unlinkSync(path)
+      files += 1
+    } catch (cause) {
+      warnings.push(`删除 ${entry.name} 失败：${cause instanceof Error ? cause.message : String(cause)}`)
+    }
+  }
+  return { files, records, warnings }
 }
