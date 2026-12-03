@@ -550,11 +550,18 @@ window.__ModuleLoader__.load({
           const [error, setError] = React.useState('')
           React.useEffect(() => {
             let alive = true
-            fetch('/api/dsh-ta/usage', { cache: 'no-store' })
+            const controller = new AbortController()
+            const timeout = setTimeout(() => controller.abort(), 8000)
+            fetch('/api/dsh-ta/usage', { cache: 'no-store', signal: controller.signal })
               .then(response => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
               .then(value => { if (alive) setReport(value) })
               .catch(cause => { if (alive) setError(cause instanceof Error ? cause.message : String(cause)) })
-            return () => { alive = false }
+              .finally(() => clearTimeout(timeout))
+            return () => {
+              alive = false
+              clearTimeout(timeout)
+              controller.abort()
+            }
           }, [])
           if (error) return h('div', { role: 'alert', style: { padding: '8px 0', fontSize: 12, opacity: 0.65 } }, `花销接口暂不可用：${error}`)
           if (!report) return h('div', { style: { padding: '8px 0', fontSize: 12, opacity: 0.6 } }, '正在读取花销…')
