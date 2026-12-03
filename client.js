@@ -2275,24 +2275,19 @@ window.__ModuleLoader__.load({
           wide ? h('span', null, error || '去找Ta') : null)
         }
 
-        function TaIcon({ size, active }) {
+        function TaIcon({ size = 16 }) {
           return h('svg', {
             'aria-hidden': true,
-            viewBox: '0 0 24 24',
+            focusable: 'false',
+            viewBox: '0 0 16 16',
             width: size,
             height: size,
-            fill: 'none',
-            stroke: 'currentColor',
-            strokeWidth: 1.9,
-            strokeLinecap: 'round',
-            strokeLinejoin: 'round',
-            style: { opacity: active ? 1 : 0.82, display: 'block' },
+            fill: 'currentColor',
+            style: { display: 'block', flex: 'none' },
           },
-          h('path', { d: 'M4.5 20.5h15' }),
-          h('path', { d: 'M6 20.5V9.5L12 4.5l6 5v11' }),
           h('path', {
-            d: 'M12 9.2l.65 1.8 1.8.65-1.8.65-.65 1.8-.65-1.8-1.8-.65 1.8-.65z',
-            strokeWidth: 1.4,
+            // 实心房子：屋顶覆盖 1.25–14.75，底部留出门洞，和导航栏的实心字形同族。
+            d: 'M8 1.25 14.75 7.35v1.2H13.25V14.75H9.05V10.2H6.95V14.75H2.75V8.55H1.25V7.35L8 1.25Z',
           }))
         }
 
