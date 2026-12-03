@@ -2293,8 +2293,8 @@ window.__ModuleLoader__.load({
             vectorEffect: 'non-scaling-stroke',
           }),
           h('path', {
-            // 右上角小实心星，给“TA 的家”一点辨识度。
-            d: 'M12.35 2.6l.5 1.25 1.25.5-1.25.5-.5 1.25-.5-1.25-1.25-.5 1.25-.5.5-1.25Z',
+            // 右上角小实心星，给“TA 的家”一点辨识度；16px 下约 3.4px 宽。
+            d: 'M12.6 1.5l.7 1 1 .7-1 .7-.7 1-.7-1-1-.7 1-.7.7-1Z',
             fill: 'currentColor',
             stroke: 'none',
           }))
