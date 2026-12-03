@@ -72,16 +72,25 @@ test('sticker tool presents the image for an IM session', async () => {
     id: 'dsh-im-session-test',
     append: (...args) => appended.push(args),
   }
-  const ctx = { agents: { turnBoundaryOf: () => ({ lastTurn: 4 }) } }
+  let onResult
+  const ctx = {
+    agents: { turnBoundaryOf: () => ({ openTurnStartSeq: 10, lastTurn: 4 }) },
+    on: (name, listener) => { if (name === 'tools/result') onResult = listener },
+  }
   const tool = stickerTool(ctx, config)
-  const result = await tool.execute({ emotion: '开心' }, { agent: { session }, callId: 'call-sticker' })
+  const exec = { agent: { session }, callId: 'call-sticker' }
+  const result = await tool.execute({ emotion: '开心' }, exec)
+  assert.equal(appended.length, 0)
+  assert.equal(result.image.startsWith('/api/dsh-ta/stickers/'), true)
+  assert.equal(result.markdown, undefined)
+  const rendered = tool.output.render({}, result)[0].text
+  assert.doesNotMatch(rendered, /imagePath|\/home\//)
+  onResult(exec, { isError: false })
   assert.equal(appended.length, 1)
   assert.equal(appended[0][0], 'deliverables/presented')
   assert.equal(appended[0][1].turn, 4)
   assert.equal(appended[0][1].callId, 'call-sticker')
   assert.match(appended[0][1].files[0].path, /outbox\/stickers/)
-  assert.equal(result.image.startsWith('/api/dsh-ta/stickers/'), true)
-  assert.equal(result.markdown, undefined)
 })
 
 test('apply registers ta_sticker when a pack is installed', () => {

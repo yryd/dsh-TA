@@ -7,6 +7,27 @@ import { todayText, writeAtomic } from '../storage.js'
 
 const MAX_PER_DAY = 12
 const MIN_GAP_MS = 30 * 60 * 1000
+const pendingDeliveries = new WeakMap()
+const deliveryListeners = new WeakSet()
+
+function ensureDeliveryListener(ctx) {
+  if (deliveryListeners.has(ctx) || typeof ctx.on !== 'function') return
+  deliveryListeners.add(ctx)
+  ctx.on('tools/result', (exec, result) => {
+    const delivery = pendingDeliveries.get(exec)
+    pendingDeliveries.delete(exec)
+    if (delivery === undefined || result?.isError) return
+    try {
+      delivery.session.append('deliverables/presented', {
+        turn: delivery.turn,
+        callId: exec.callId,
+        files: delivery.files,
+      })
+    } catch (error) {
+      try { ctx.logger?.warn?.(error) } catch { /* logger optional */ }
+    }
+  })
+}
 
 function sessionCooldown(config, state, sessionId) {
   const today = todayText(config)
@@ -20,6 +41,7 @@ function sessionCooldown(config, state, sessionId) {
 }
 
 export function stickerTool(ctx, config) {
+  ensureDeliveryListener(ctx)
   const pack = activePack(config)
   if (!pack) return null
   const emotions = stickerEmotions(config)
@@ -51,9 +73,19 @@ export function stickerTool(ctx, config) {
         },
         required: ['ok', 'emotion', 'text', 'image', 'imagePath', 'pack', 'version'],
       },
-      render: (_args, value) => [{ type: 'text', text: value.markdown
-        ? `表情已准备。最终回复必须原样包含这行 Markdown：\n${value.markdown}\nSTICKER:${JSON.stringify(value)}`
-        : `表情已发送。\nSTICKER:${JSON.stringify(value)}` }],
+      render: (_args, value) => {
+        const visible = {
+          ok: value.ok,
+          emotion: value.emotion,
+          text: value.text,
+          image: value.image,
+          pack: value.pack,
+          version: value.version,
+        }
+        return [{ type: 'text', text: value.markdown
+          ? `表情已准备。最终回复必须原样包含这行 Markdown：\n${value.markdown}\nSTICKER:${JSON.stringify(value)}`
+          : `表情已发送。\nSTICKER:${JSON.stringify(visible)}` }]
+      },
     },
     async execute(args, exec) {
       const emotion = String(args?.emotion ?? '').trim()
@@ -80,11 +112,11 @@ export function stickerTool(ctx, config) {
       const isIm = sessionId.startsWith('dsh-im-session-')
       if (isIm) {
         try {
-          const turn = ctx.agents?.turnBoundaryOf?.(session)?.lastTurn
-          if (turn !== undefined && turn !== null) {
-            session.append('deliverables/presented', {
-              turn,
-              callId: exec.callId,
+          const boundary = ctx.agents?.turnBoundaryOf?.(session)
+          if (boundary?.openTurnStartSeq !== null && boundary?.lastTurn !== undefined) {
+            pendingDeliveries.set(exec, {
+              session,
+              turn: boundary.lastTurn,
               files: [{ path: destination, description: selected.text }],
             })
           }
