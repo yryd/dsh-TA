@@ -30,8 +30,8 @@ test('四个页签与配置页信息架构', () => {
     previous = index
   }
 
-  // 配置页内部顺序：就绪条 → ReMe/IM 两列 → 家 → 完成设置。
-  const order = ['h(ReadyStrip', 'h(RemeCard', 'h(ImCard', 'h(HomeCard', 'h(CompletionCard']
+  // 配置页内部顺序：家置顶 → ReMe/IM 两列 → 服务就绪条置底。
+  const order = ['h(HomeCard', 'h(RemeCard', 'h(ImCard', 'h(ReadyStrip']
   previous = -1
   for (const needle of order) {
     const index = indexOfOrFail(needle)
@@ -47,6 +47,13 @@ test('四个页签与配置页信息架构', () => {
   assert.match(source, /h\(Panel, \{ id: 'ta-panel-persona'/)
   assert.match(source, /h\(Panel, \{ id: 'ta-panel-status'/)
   assert.match(source, /h\(Panel, \{ id: 'ta-panel-advanced'/)
+  assert.equal(source.includes('CompletionCard'), false)
+  assert.equal(source.includes('完成设置'), false)
+
+  // 状态页花销卡在状态信息之前。
+  const usage = indexOfOrFail('h(UsageCard, null)')
+  const hero = indexOfOrFail("className: 'ta-status-hero'")
+  assert.ok(usage < hero, '状态页花销卡应排在状态信息之前')
 })
 
 test('生命周期请求都显式带超时：init 30s、转生 120s，且不再有销毁', () => {

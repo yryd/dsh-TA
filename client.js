@@ -6,7 +6,7 @@
  *
  * 信息架构：
  *   - 配置：服务就绪条、长期记忆（ReMe）与 IM 检测两列卡片、
- *     折叠的“TA 的家”（初始化 / 转生）、底部完成设置清单。
+ *     折叠的“TA 的家”（初始化 / 转生）置顶，外部服务卡居中，服务就绪条置底。
  *   - 人设：SOUL 与 USER 两个独立编辑器，各自预览、保存、409 冲突与重新加载。
  *   - 状态：纯只读统计，复用花销卡。
  *   - 高级：configForms 捕获、夜间回顾、心跳、辖区、时区、表情频率。
@@ -600,14 +600,6 @@ window.__ModuleLoader__.load({
 .ta-account{display:grid;gap:5px;min-width:0;padding:9px 10px;border:1px solid var(--dsw-alias-border-l1,var(--dsw-alias-border-l2,transparent));border-radius:10px;background:var(--dsw-alias-bg-layer-2,transparent)}
 .ta-account-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
 .ta-reasons{margin:0;padding-left:16px;font-size:11px;line-height:1.6;color:var(--dsw-alias-state-warn-primary,inherit)}
-
-/* 完成设置 */
-.ta-checklist{list-style:none;margin:0;padding:0;display:grid;gap:7px}
-.ta-check-item{display:flex;align-items:flex-start;gap:9px;font-size:12px;line-height:1.5}
-.ta-check-mark{display:grid;place-items:center;flex:none;width:17px;height:17px;border:1px solid var(--dsw-alias-border-l2,transparent);border-radius:50%;font-size:10px;color:var(--dsw-alias-label-tertiary,inherit)}
-.ta-check-item.is-ok .ta-check-mark{border-color:var(--dsw-alias-state-success-secondary,var(--dsw-alias-border-l2,transparent));color:var(--dsw-alias-state-success-primary,inherit)}
-.ta-check-item.is-missing .ta-check-mark{border-color:var(--dsw-alias-state-warn-secondary,var(--dsw-alias-border-l2,transparent));color:var(--dsw-alias-state-warn-primary,inherit)}
-.ta-complete-box{display:grid;gap:10px;padding:12px;border:1px solid var(--dsw-alias-state-success-secondary,var(--dsw-alias-border-l2,transparent));border-radius:12px;background:var(--dsw-alias-bg-layer-2,transparent)}
 
 /* 花销卡 */
 .ta-usage-top{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
@@ -1458,7 +1450,7 @@ window.__ModuleLoader__.load({
             }
             setWarnings(nextWarnings)
             setNotice(kind === 'init'
-              ? 'TA 的家已创建。接下来到「人设」页写 SOUL 和 USER。'
+              ? 'TA 的家已创建，可以从侧栏「去找Ta」进入；人设可以稍后在「人设」页继续完善。'
               : result && result.oldHomeDeleted
                 ? '转生完成。新家已就绪，旧家已删除；ReMe 长期记忆保留。'
                 : '转生完成。新家已就绪，旧家保留；ReMe 长期记忆保留。')
@@ -1495,7 +1487,7 @@ window.__ModuleLoader__.load({
                   : null,
                 hasHome && !initialized
                   ? h(Notice, { tone: 'info' },
-                      'TA 的家已经创建，但 SOUL 或 USER 还是空的。请到「人设」页补全人设，就可以完成设置。')
+                      'TA 的家已经创建，可以去侧栏「去找Ta」；SOUL 或 USER 还是空的，可以稍后在「人设」页完善。')
                   : null,
                 initialized
                   ? h(ReincarnatePanel, {
@@ -1516,102 +1508,13 @@ window.__ModuleLoader__.load({
         }
 
         /* -------------------------------------------------------------- *
-         * 配置页 · 完成设置
-         * -------------------------------------------------------------- */
-
-        function CompletionCard({ status, integrations, onClose, blocked, personaDirty }) {
-          const alive = useAlive()
-          const [revealed, setRevealed] = React.useState(false)
-          const [busy, setBusy] = React.useState(false)
-          const [error, setError] = React.useState('')
-          const busyRef = React.useRef(false)
-
-          const initialized = Boolean(status && status.initialized)
-          const hasHome = Boolean(status && (status.existing || status.initialized))
-          const persona = (status && status.persona) || {}
-          const reme = (integrations && integrations.reme) || (status && status.reme) || null
-          const im = (integrations && integrations.im) || (status && status.im) || null
-          const checks = [
-            { key: 'home', ok: hasHome && status.writable !== false, label: 'TA 的家已创建且可写' },
-            { key: 'soul', ok: Boolean(persona.soul), label: 'SOUL.md 非空' },
-            { key: 'user', ok: Boolean(persona.user), label: 'USER.md 非空' },
-          ]
-          const missing = checks.filter(item => !item.ok)
-          const canComplete = checks.every(item => item.ok) && !blocked && !personaDirty
-
-          async function findTa() {
-            if (busyRef.current) return
-            busyRef.current = true
-            setBusy(true)
-            setError('')
-            try {
-              await openTaWorkspace(status && status.home)
-              if (!alive.current) return
-              if (typeof onClose === 'function') onClose()
-            } catch (cause) {
-              if (alive.current && !(cause && cause.cancelled)) setError(errorMessage(cause))
-            } finally {
-              busyRef.current = false
-              if (alive.current) setBusy(false)
-            }
-          }
-
-          return h(Card, {
-            title: '完成设置',
-            description: '家、SOUL 和 USER 都准备好，就可以去找 TA。ReMe 和 IM 不阻塞完成。',
-            badge: h(Badge, { tone: canComplete ? 'success' : 'idle' }, canComplete ? '可以完成' : '还差几步'),
-          },
-          h('ul', { className: 'ta-checklist' },
-            checks.map(item => h('li', {
-              key: item.key,
-              className: `ta-check-item ${item.ok ? 'is-ok' : 'is-missing'}`,
-            },
-            h('span', { className: 'ta-check-mark', 'aria-hidden': true }, item.ok ? '✓' : '·'),
-            h('span', null, item.label)))),
-          missing.length > 0
-            ? h('p', { className: 'ta-hint' },
-                `还差：${missing.map(item => item.label).join('、')}。${initialized ? '补齐后即可完成设置。' : '先展开「TA 的家」创建本地档案。'}`)
-            : h('p', { className: 'ta-hint' }, 'ReMe 和 IM 可以稍后再接，不会阻塞完成设置。'),
-          personaDirty
-            ? h(Notice, { tone: 'warn' }, '人设有未保存的修改：先到「人设」页保存，再完成设置。')
-            : null,
-          h('div', { className: 'ta-actions' },
-            h(ActionButton, {
-              variant: 'primary',
-              disabled: !canComplete || revealed,
-              onClick: () => setRevealed(true),
-            }, revealed ? '已完成设置' : '完成设置')),
-          revealed && canComplete
-            ? h('div', { className: 'ta-complete-box' },
-                h('h4', { className: 'ta-subtitle' }, 'TA 已经可以入住了'),
-                h('dl', { className: 'ta-facts' },
-                  h(Fact, { label: '本地档案', value: (status && status.home) || '（未知路径）' }),
-                  h(Fact, {
-                    label: 'SOUL',
-                    value: `${Number(persona.soulChars) || 0} / ${Number(persona.soulBudget) || DEFAULT_PERSONA_BUDGETS.soul} 字`,
-                  }),
-                  h(Fact, {
-                    label: 'USER',
-                    value: `${Number(persona.userChars) || 0} / ${Number(persona.userBudget) || DEFAULT_PERSONA_BUDGETS.user} 字`,
-                  }),
-                  h(Fact, { label: 'ReMe', value: describeReme(reme) }),
-                  h(Fact, { label: 'IM', value: describeIm(im) })),
-                h('p', { className: 'ta-hint' }, '打开 TA 的工作区开始聊天。ReMe 或 IM 还没接好也不影响现在使用。'),
-                h('div', { className: 'ta-actions' },
-                  h(ActionButton, { variant: 'primary', busy, onClick: findTa }, busy ? '正在打开…' : '去找 TA'),
-                  h(ActionButton, { disabled: busy, onClick: () => setRevealed(false) }, '稍后再说')),
-                error ? h(Notice, { tone: 'error' }, error) : null)
-            : null)
-        }
-
-        /* -------------------------------------------------------------- *
          * 配置页
          * -------------------------------------------------------------- */
 
         function ConfigPage({
           status, statusState, integrations, integrationsState,
           call, alive, refreshAll, refreshConnections,
-          config, blocked, personaDirty, onBusyChange, onClose, onRetryStatus,
+          config, blocked, personaDirty, onBusyChange, onRetryStatus,
         }) {
           if (!status) {
             return h(LoadPlaceholder, {
@@ -1630,10 +1533,6 @@ window.__ModuleLoader__.load({
               title: '配置',
               description: '本地档案保存 TA 的人格和文件，长期记忆保存在 ReMe。ReMe 和 IM 都可以稍后再接，不影响聊天。',
             }),
-            h(ReadyStrip, { status, reme, im }),
-            h('div', { className: 'ta-grid ta-grid--2' },
-              h(RemeCard, { reme, config, refreshConnections, alive }),
-              h(ImCard, { status, im, integrationsState, refreshConnections, alive })),
             h(HomeCard, {
               status,
               call,
@@ -1643,13 +1542,10 @@ window.__ModuleLoader__.load({
               personaDirty,
               onBusyChange,
             }),
-            h(CompletionCard, {
-              status,
-              integrations,
-              onClose,
-              blocked,
-              personaDirty,
-            }))
+            h('div', { className: 'ta-grid ta-grid--2' },
+              h(RemeCard, { reme, config, refreshConnections, alive }),
+              h(ImCard, { status, im, integrationsState, refreshConnections, alive })),
+            h(ReadyStrip, { status, reme, im }))
         }
 
         /* -------------------------------------------------------------- *
@@ -1843,7 +1739,7 @@ window.__ModuleLoader__.load({
                   `超出预算 ${draft.length - effectiveBudget} 字，实际注入时只使用前 ${effectiveBudget} 字`)
               : null,
             !draft.length && data && hasHome
-              ? h('span', { className: 'ta-counter-warn' }, '必填：完成设置前需要填写')
+              ? h('span', { className: 'ta-muted' }, '尚未填写（可选）')
               : null,
             overMax
               ? h('span', { className: 'ta-counter-error' }, `超过 ${PERSONA_MAX_CHARS} 字上限，无法保存`)
@@ -2012,6 +1908,7 @@ window.__ModuleLoader__.load({
               title: '状态',
               description: '只读统计：生命周期、本地档案、人设、生成物和连接情况。这里不会修改任何内容。',
             }),
+            h(UsageCard, null),
             h('div', { className: 'ta-status-hero' },
               h(Badge, { tone: overall.tone }, overall.label),
               h('span', { className: 'ta-muted' }, overall.hint)),
@@ -2037,8 +1934,7 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'ta-status-line' },
                   h(Badge, { tone: imTone(im) }, describeImShort(im)),
                   h('span', { className: 'ta-muted' }, describeImSummary(im))),
-                h('p', { className: 'ta-hint' }, 'ReMe 和 IM 不阻塞聊天与完成设置。'))),
-            h(UsageCard, null))
+                h('p', { className: 'ta-hint' }, 'ReMe 和 IM 不阻塞聊天。'))))
         }
 
         /* -------------------------------------------------------------- *
@@ -2454,7 +2350,6 @@ window.__ModuleLoader__.load({
           const lifecycleBusy = Boolean(status && status.lifecycle === 'reincarnating')
           const blocked = operationBusy || lifecycleBusy
           const personaDirty = Boolean(dirtyMap.soul || dirtyMap.user)
-          const onClose = props && typeof props.close === 'function' ? props.close : undefined
 
           function changeTab(next) {
             remeConfig.clearNotices()
@@ -2490,7 +2385,6 @@ window.__ModuleLoader__.load({
                 blocked,
                 personaDirty,
                 onBusyChange: setOperationBusy,
-                onClose,
                 onRetryStatus: () => { void reloadStatus() },
               })),
             h(Panel, { id: 'ta-panel-persona', labelledBy: 'ta-tab-persona', active: tab === 'persona' },
