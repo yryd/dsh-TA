@@ -49,8 +49,15 @@ function validPackDir(root, entry) {
     if (typeof manifest.id !== 'string' || !SAFE_ID.test(manifest.id)) return null
     if (typeof manifest.version !== 'string' || !SAFE_ID.test(manifest.version)) return null
     if (!Array.isArray(manifest.stickers)) return null
-    if (manifest.variants !== undefined && (typeof manifest.variants !== 'object' || manifest.variants === null || Array.isArray(manifest.variants))) return null
-    const variants = manifest.variants ?? {}
+    const declared = manifest.variants
+    let variants = {}
+    if (Array.isArray(declared)) {
+      // Legacy local packs declare variant names only; per-sticker variants carry the files.
+      if (!declared.every(variant => typeof variant === 'string' && SAFE_ID.test(variant))) return null
+    } else if (declared !== undefined) {
+      if (typeof declared !== 'object' || declared === null) return null
+      variants = { ...declared }
+    }
     const pack = { ...manifest, dir: target, name: entry.name, variants }
     for (const [variant, file] of Object.entries(variants)) {
       if (!SAFE_ID.test(variant) || resolveStickerFile(pack, file) === null) return null
