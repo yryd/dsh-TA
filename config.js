@@ -5,6 +5,8 @@ const DEFAULT_TA_HOME = '~/TATA/home'
 const DEFAULT_REME = 'http://127.0.0.1:2333'
 const DEFAULT_PRESETS = ['ta', 'ta-review']
 const DEFAULT_PERMISSION = 'read-only'
+const DEFAULT_STICKER_MIN_GAP_MINUTES = 30
+const DEFAULT_STICKER_MAX_PER_DAY = 12
 
 /**
  * Host configuration schema. Its entry id is also the settings namespace
@@ -27,6 +29,8 @@ export const Config = z.object({
   outingCleanupEnabled: z.boolean().default(true).volatile(),
   jurisdictionOutingEnabled: z.boolean().default(true).volatile(),
   jurisdictionOutingTime: z.string().default('22:45').volatile(),
+  stickerMinGapMinutes: z.number().step(1).min(0).max(1440).default(DEFAULT_STICKER_MIN_GAP_MINUTES),
+  stickerMaxPerDay: z.number().step(1).min(1).max(100).default(DEFAULT_STICKER_MAX_PER_DAY),
 })
 
 const DEFAULT_UNTRUSTED_TOOLS = [
@@ -129,6 +133,14 @@ export function normalizeConfig(input = {}) {
   define('jurisdictionOutingTime', () => {
     const value = read('jurisdictionOutingTime')
     return typeof value === 'string' && value ? value : '22:45'
+  })
+  define('stickerMinGapMinutes', () => {
+    const value = read('stickerMinGapMinutes')
+    return Number.isFinite(value) && value >= 0 ? value : DEFAULT_STICKER_MIN_GAP_MINUTES
+  })
+  define('stickerMaxPerDay', () => {
+    const value = read('stickerMaxPerDay')
+    return Number.isSafeInteger(value) && value >= 1 ? value : DEFAULT_STICKER_MAX_PER_DAY
   })
   define('jurisdictions', () => {
     const value = read('jurisdictions')

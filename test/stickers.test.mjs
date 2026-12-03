@@ -123,3 +123,15 @@ test('sticker cooldown is isolated per session', async () => {
   assert.ok(state.sessions['web-b'])
   assert.equal(state.lastAt, undefined)
 })
+
+test('sticker frequency config controls gap and daily cap', async () => {
+  const first = fixture()
+  const open = stickerTool({}, { ...first.config, stickerMinGapMinutes: 0, stickerMaxPerDay: 2 })
+  await open.execute({ emotion: '开心' }, { agent: { session: { id: 'web-a' } } })
+  await open.execute({ emotion: '开心' }, { agent: { session: { id: 'web-a' } } })
+
+  const second = fixture()
+  const capped = stickerTool({}, { ...second.config, stickerMinGapMinutes: 0, stickerMaxPerDay: 1 })
+  await capped.execute({ emotion: '开心' }, { agent: { session: { id: 'web-b' } } })
+  await assert.rejects(() => capped.execute({ emotion: '开心' }, { agent: { session: { id: 'web-b' } } }), /够多/)
+})

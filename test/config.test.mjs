@@ -19,3 +19,12 @@ test('normalizeConfig reads volatile fields live', () => {
   assert.equal(config.captureEnabled, false)
   assert.deepEqual(config.jurisdictions, ['~/dsh'])
 })
+
+test('normalizeConfig provides sticker frequency defaults and overrides', () => {
+  const defaults = normalizeConfig({})
+  assert.equal(defaults.stickerMinGapMinutes, 30)
+  assert.equal(defaults.stickerMaxPerDay, 12)
+  const custom = normalizeConfig({ stickerMinGapMinutes: 0, stickerMaxPerDay: 3 })
+  assert.equal(custom.stickerMinGapMinutes, 0)
+  assert.equal(custom.stickerMaxPerDay, 3)
+})

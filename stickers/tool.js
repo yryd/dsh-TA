@@ -5,8 +5,8 @@ import { activePack, readStickerState, resolveStickerFile, stickerStatePath } fr
 import { selectSticker, stickerEmotions } from './select.js'
 import { todayText, writeAtomic } from '../storage.js'
 
-const MAX_PER_DAY = 12
-const MIN_GAP_MS = 30 * 60 * 1000
+const DEFAULT_MAX_PER_DAY = 12
+const DEFAULT_MIN_GAP_MINUTES = 30
 const pendingDeliveries = new WeakMap()
 const deliveryListeners = new WeakSet()
 
@@ -94,8 +94,11 @@ export function stickerTool(ctx, config) {
       const session = exec?.agent?.session
       const sessionId = String(session?.id ?? 'unknown')
       const cooldown = sessionCooldown(config, state, sessionId)
-      if (cooldown.count >= MAX_PER_DAY) throw new Error('今天表情已经够多了')
-      if (Number.isFinite(cooldown.previous.lastAt) && Date.now() - cooldown.previous.lastAt < MIN_GAP_MS) {
+      const maxPerDay = Number.isSafeInteger(config.stickerMaxPerDay) ? config.stickerMaxPerDay : DEFAULT_MAX_PER_DAY
+      const minGapMinutes = Number.isFinite(config.stickerMinGapMinutes) ? config.stickerMinGapMinutes : DEFAULT_MIN_GAP_MINUTES
+      const minGapMs = minGapMinutes * 60 * 1000
+      if (cooldown.count >= maxPerDay) throw new Error('今天表情已经够多了')
+      if (minGapMs > 0 && Number.isFinite(cooldown.previous.lastAt) && Date.now() - cooldown.previous.lastAt < minGapMs) {
         throw new Error('刚刚已经发过表情，先缓一缓')
       }
       const selected = selectSticker(config, emotion, args?.variant)

@@ -267,6 +267,8 @@ $TA_HOME/state/capture/outbox/
 | `outingCleanupEnabled` | `true` | 是否在 02:00 清理 outing |
 | `jurisdictionOutingEnabled` | `true` | 是否在 22:45 创建辖区 life 外出 |
 | `jurisdictionOutingTime` | `22:45` | 辖区外出时间 |
+| `stickerMinGapMinutes` | `30` | 同一会话表情最小间隔分钟；`0` 关闭间隔限制 |
+| `stickerMaxPerDay` | `12` | 同一会话每天最多表情数 |
 | `autoMemoryTimeoutMs` | `120000` | 写入 ReMe 的超时 |
 | `requestTimeoutMs` | `10000` | 搜索等请求超时 |
 

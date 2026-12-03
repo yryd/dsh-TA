@@ -50,6 +50,10 @@ $TA_HOME/stickers/packs/<id>@<version>/
 
 Pack 只在 host 加载时扫描。安装或修改 Pack 后，需要重载/重启 host；已经存在的 Ta 会话还需要新会话或重新注册工具后才会看到 `ta_sticker`。
 
+## 发送频率
+
+默认同一会话 30 分钟内最多一张，每天最多 12 张。Host 配置项 `stickerMinGapMinutes` / `stickerMaxPerDay` 可调；`stickerMinGapMinutes: 0` 关闭间隔限制。这两项暂不显示在设置面板。
+
 ## 启用
 
 ```json
