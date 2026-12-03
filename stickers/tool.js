@@ -39,12 +39,16 @@ export function stickerTool(ctx, config) {
           emotion: { type: 'string' },
           text: { type: 'string' },
           image: { type: 'string' },
+          imagePath: { type: 'string' },
+          markdown: { type: 'string' },
           pack: { type: 'string' },
           version: { type: 'string' },
         },
-        required: ['ok', 'emotion', 'text', 'image', 'pack', 'version'],
+        required: ['ok', 'emotion', 'text', 'image', 'imagePath', 'pack', 'version'],
       },
-      render: (_args, value) => [{ type: 'text', text: `STICKER:${JSON.stringify(value)}` }],
+      render: (_args, value) => [{ type: 'text', text: value.markdown
+        ? `表情已准备。最终回复必须原样包含这行 Markdown：\n${value.markdown}\nSTICKER:${JSON.stringify(value)}`
+        : `表情已发送。\nSTICKER:${JSON.stringify(value)}` }],
     },
     async execute(args, exec) {
       const emotion = String(args?.emotion ?? '').trim()
@@ -67,7 +71,8 @@ export function stickerTool(ctx, config) {
       copyFileSync(source, destination)
       const image = `/api/dsh-ta/stickers/${encodeURIComponent(selected.pack)}/${encodeURIComponent(selected.version)}/${encodeURIComponent(selected.variant)}/${selected.file.split('/').map(encodeURIComponent).join('/')}`
       const session = exec?.agent?.session
-      if (String(session?.id ?? '').startsWith('dsh-im-session-')) {
+      const isIm = String(session?.id ?? '').startsWith('dsh-im-session-')
+      if (isIm) {
         try {
           const turn = ctx.agents?.turnBoundaryOf?.(session)?.lastTurn
           if (turn !== undefined && turn !== null) {
@@ -89,7 +94,16 @@ export function stickerTool(ctx, config) {
         count: count + 1,
         lastAt: Date.now(),
       }, null, 2) + '\n')
-      return { ok: true, emotion, text: selected.text, image, pack: selected.pack, version: selected.version }
+      return {
+        ok: true,
+        emotion,
+        text: selected.text,
+        image,
+        imagePath: destination,
+        ...(isIm ? {} : { markdown: `![表情](<${destination}>)` }),
+        pack: selected.pack,
+        version: selected.version,
+      }
     },
   }
 }

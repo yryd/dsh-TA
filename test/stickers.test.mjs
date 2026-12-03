@@ -41,11 +41,12 @@ test('sticker tool returns a host image URL and enforces cooldown', async () => 
   const { config } = fixture()
   const tool = stickerTool({}, config)
   assert.ok(tool)
-  assert.deepEqual(tool.output.schema.required, ['ok', 'emotion', 'text', 'image', 'pack', 'version'])
+  assert.deepEqual(tool.output.schema.required, ['ok', 'emotion', 'text', 'image', 'imagePath', 'pack', 'version'])
   assert.equal('required' in tool.output.schema.properties.ok, false)
   const result = await tool.execute({ emotion: '开心' }, { agent: { session: { id: 'web-session' } } })
   assert.equal(result.ok, true)
   assert.match(result.image, /^\/api\/dsh-ta\/stickers\/demo\/1\.0\.0\/default\//)
+  assert.match(result.markdown, /^!\[表情\]\(<\/.*outbox\/stickers\/.*\.png>\)$/)
   await assert.rejects(() => tool.execute({ emotion: '开心' }, { agent: { session: { id: 'web-session' } } }), /缓一缓/)
 })
 
@@ -80,6 +81,7 @@ test('sticker tool presents the image for an IM session', async () => {
   assert.equal(appended[0][1].callId, 'call-sticker')
   assert.match(appended[0][1].files[0].path, /outbox\/stickers/)
   assert.equal(result.image.startsWith('/api/dsh-ta/stickers/'), true)
+  assert.equal(result.markdown, undefined)
 })
 
 test('apply registers ta_sticker when a pack is installed', () => {

@@ -503,15 +503,13 @@ window.__ModuleLoader__.load({
         }
 
         function TaStickerCard({ block, phase }) {
-          const [broken, setBroken] = React.useState(false)
           const text = Array.isArray(block?.content)
             ? block.content.find(part => part?.type === 'text')?.text
             : undefined
           let value
           try {
-            value = typeof text === 'string' && text.startsWith('STICKER:')
-              ? JSON.parse(text.slice('STICKER:'.length))
-              : undefined
+            const marker = typeof text === 'string' ? text.indexOf('STICKER:') : -1
+            value = marker >= 0 ? JSON.parse(text.slice(marker + 'STICKER:'.length)) : undefined
           } catch {
             value = undefined
           }
@@ -520,29 +518,9 @@ window.__ModuleLoader__.load({
           }
           if (block?.isError) {
             return h('span', { role: 'alert', style: { fontSize: 12, color: 'var(--dsw-alias-state-error-primary, #d9534f)' } },
-              block?.error?.message || text || '表情发送失败')
+              block?.error?.message || '表情发送失败')
           }
-          if (!value?.image || broken) {
-            return h('span', { style: { fontSize: 12, opacity: 0.65 } }, value?.text || '表情图片不可用')
-          }
-          return h('figure', {
-            style: {
-              margin: 0,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              padding: '8px 0',
-              minWidth: 0,
-            },
-          },
-          h('img', {
-            src: value.image,
-            alt: value.text || 'Ta 的表情',
-            loading: 'lazy',
-            onError: () => setBroken(true),
-            style: { width: 128, height: 128, objectFit: 'contain', borderRadius: 10, flex: '0 0 auto' },
-          }),
-          h('figcaption', { style: { fontSize: 12, opacity: 0.7, minWidth: 0, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' } }, value.text || ''))
+          return h('span', { style: { fontSize: 12, opacity: 0.7 } }, value?.text ? `表情已发送 · ${value.text}` : '表情已发送')
         }
 
         function UsageCard() {
