@@ -35,5 +35,5 @@ export function stickerEmotions(config) {
 export function stickerGuidance(config) {
   const pack = activePack(config)
   if (!pack) return ''
-  return `You can occasionally send one local sticker with ta_sticker when it naturally adds tone. Use at most one per turn, never instead of a substantive answer. Prefer it for strong emotion or when there is little to say. Available emotions: ${stickerEmotions(config).join(', ')}.`
+  return `You can occasionally send one local sticker with ta_sticker when it naturally adds tone. Use at most one per turn, never instead of a substantive answer. Prefer it for strong emotion or when there is little to say. After the tool call, still finish with a short text reply; do not end the turn with the sticker alone. Available emotions: ${stickerEmotions(config).join(', ')}.`
 }
