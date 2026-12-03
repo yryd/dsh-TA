@@ -13,7 +13,7 @@ import {
 import { readPersona, writePersona } from './persona.js'
 import { readStatus } from './status.js'
 import { readImState } from './im.js'
-import { initializeHome, reincarnate, destroy } from './lifecycle.js'
+import { initializeHome, reincarnate } from './lifecycle.js'
 
 export const ROOT = '/api/dsh-ta'
 
@@ -40,10 +40,6 @@ const ROUTES = new Map([
     allow: ['POST'],
     run: (host, { body }) => reincarnate(host, body),
   }],
-  ['/lifecycle/destroy', {
-    allow: ['POST'],
-    run: (host, { body }) => destroy(host, body),
-  }],
   ['/integrations', {
     allow: ['GET'],
     run: async host => {
@@ -53,19 +49,10 @@ const ROUTES = new Map([
       return {
         reme: status?.reme,
         im,
-        remeDataDir: remeDataDirInfo(host.config),
       }
     },
   }],
 ])
-
-function remeDataDirInfo(config) {
-  const value = config?.remeDataDir
-  return {
-    configured: Boolean(value),
-    path: value || undefined,
-  }
-}
 
 function notFoundError() {
   return new SettingsError(404, 'NOT_FOUND', '未知的设置接口')
@@ -142,9 +129,9 @@ export async function dispatch(host, { method, path, body } = {}) {
   const route = findRoute(routePath)
   assertAllowed(route, verb)
   assertBodyObject(verb, body)
-  // 转生/销毁期间暂停其他写入，避免删除中的家被重新创建。
+  // 转生期间暂停其他写入，避免切换中的家被并发修改。
   if (host?.lifecycle?.operation && (verb === 'PUT' || verb === 'POST')) {
-    throw conflict('LIFECYCLE_BUSY', 'TA 正在转生或销毁中，请稍候再试')
+    throw conflict('LIFECYCLE_BUSY', 'TA 正在转生中，请稍候再试')
   }
   const data = await route.run(host, { method: verb, body })
   return { status: 200, payload: { ok: true, data } }

@@ -133,7 +133,7 @@ function imState(config) {
 
 /**
  * host = { ctx, config, lifecycle }；也接受直接传 config，便于内部复用。
- * lifecycle.operation 非空时（reincarnating / destroying）优先生效。
+ * lifecycle.operation 非空时（reincarnating）优先生效。
  */
 export async function readStatus(host) {
   const config = host?.config ?? host ?? {}

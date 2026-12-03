@@ -24,7 +24,6 @@ window.__ModuleLoader__.load({
 
     const ADVANCED_DEFAULTS = {
       remeEndpoint: 'http://127.0.0.1:2333',
-      remeDataDir: '',
       jurisdictions: ['~/dsh'],
       captureEnabled: true,
       captureInterval: 5,
@@ -40,10 +39,9 @@ window.__ModuleLoader__.load({
       stickerMaxPerDay: 12,
     }
 
-    // 明确排除 taHome：家路径只走初始化 / 转生 / 销毁，普通设置不显示也不提交。
+    // 明确排除 taHome：家路径只走初始化 / 转生，普通设置不显示也不提交。
     const ADVANCED_FIELDS = [
       'remeEndpoint',
-      'remeDataDir',
       'jurisdictions',
       'captureEnabled',
       'captureInterval',
@@ -354,9 +352,10 @@ window.__ModuleLoader__.load({
       subTitle: { margin: 0, fontSize: 13, fontWeight: 600 },
       progressBox: { display: 'grid', gap: 6, padding: '10px 12px', border: '1px solid var(--dsw-alias-border-l2, transparent)', borderRadius: 8 },
       progress: { width: '100%', height: 6, accentColor: 'var(--dsw-alias-brand-primary, currentColor)' },
+      checkRow: { display: 'grid', gridTemplateColumns: 'auto 1fr', gap: 9, alignItems: 'start', padding: '8px 0', cursor: 'pointer' },
       radioRow: { display: 'grid', gridTemplateColumns: 'auto 1fr', gap: 9, alignItems: 'start', padding: '5px 0', cursor: 'pointer' },
       radioLabel: { display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 2 },
-      memoryConfirmBox: { display: 'grid', gap: 8, padding: '10px 12px', marginTop: 4, border: '1px solid var(--dsw-alias-border-l2, transparent)', borderRadius: 8 },
+      deleteConfirmBox: { display: 'grid', gap: 8, padding: '10px 12px', marginTop: 4, border: '1px solid var(--dsw-alias-border-l2, transparent)', borderRadius: 8 },
       dangerBox: {
         marginTop: 4,
         padding: '9px 11px',
@@ -558,9 +557,6 @@ window.__ModuleLoader__.load({
       const lifecycle = status && status.lifecycle
       if (lifecycle === 'reincarnating') {
         return { label: '转生中', tone: 'business', hint: '正在准备新的家；完成后会自动刷新。' }
-      }
-      if (lifecycle === 'destroying') {
-        return { label: '销毁中', tone: 'error', hint: '正在删除当前 TA 的家和记忆。' }
       }
       if (!status || !status.initialized) {
         return { label: '未初始化', tone: 'idle', hint: '先创建 TA 的家，再写 SOUL 和 USER。' }
@@ -839,7 +835,7 @@ window.__ModuleLoader__.load({
          * -------------------------------------------------------------- */
 
         function HomeSection({
-          status, integrationsState, call, alive, refreshAll, blocked = false, personaDirty = false, onBusyChange,
+          status, call, alive, refreshAll, blocked = false, personaDirty = false, onBusyChange,
         }) {
           const [homePath, setHomePath] = React.useState(DEFAULT_HOME_PATH)
           const [creating, setCreating] = React.useState(false)
@@ -903,18 +899,9 @@ window.__ModuleLoader__.load({
             setError('')
             const nextWarnings = Array.isArray(result?.warnings) ? result.warnings : []
             setWarnings(nextWarnings)
-            let text = '转生完成。新的 TA 家已经就绪。'
-            if (kind === 'destroy') {
-              const action = result && result.reme && result.reme.action
-              if (action === 'cleared') {
-                text = '已删除 TA 的本地档案，并清空长期记忆。当前没有 TA 的家，可以重新初始化。'
-              } else if (action === 'kept') {
-                text = '已删除 TA 的本地档案；长期记忆保留。当前没有 TA 的家，可以重新初始化。'
-              } else {
-                text = '已删除 TA 的本地档案；长期记忆未能清空，请查看上面的提示。'
-              }
-            }
-            setNotice(text)
+            setNotice(result && result.oldHomeDeleted
+              ? '转生完成。新家已就绪，旧家已删除；ReMe 长期记忆保留。'
+              : '转生完成。新家已就绪，旧家保留；ReMe 长期记忆保留。')
             refreshAll()
           }
 
@@ -939,13 +926,10 @@ window.__ModuleLoader__.load({
               title: 'TA 的家',
               description: 'TA 需要一个本地住处来保存人格、日记和文件。长期记忆不在这里，而在 ReMe。第一次创建后路径会锁定。',
             },
-            lifecycle === 'destroying'
-              ? h(MessageBox, { tone: 'warn' }, 'TA 正在销毁中，完成后会自动刷新。')
-              : null,
             status && status.existing
               ? h(MessageBox, { tone: 'info' }, '检测到这个位置已有内容。创建时不会覆盖已有的 SOUL.md、USER.md 和其他文件。')
               : null,
-            h(Field, { label: '家的位置', hint: '默认 ~/TATA/home。创建后锁定；之后只能通过转生或高级销毁更换。' },
+            h(Field, { label: '家的位置', hint: '默认 ~/TATA/home。创建后锁定；之后只能通过转生更换。' },
               h('input', {
                 style: styles.input,
                 value: homePath,
@@ -979,7 +963,7 @@ window.__ModuleLoader__.load({
 
           return h(Section, {
             title: 'TA 的家',
-            description: '这里是 TA 的人格、日记和本地文件，位置已经锁定。更换只能通过转生；删除本地档案是不可恢复的高级操作。',
+            description: '这里是 TA 的人格、日记和本地文件，位置已经锁定。更换只能通过转生；转生时可以选择是否删除旧家。',
           },
           h('button', {
             type: 'button',
@@ -991,11 +975,10 @@ window.__ModuleLoader__.load({
           h('span', { style: styles.lockPath }, status.home || '（未知路径）'),
           h('span', { style: styles.muted }, '家已锁定'),
           h('span', { style: styles.lockAction }, showLifecycle ? '收起' : '管理')),
-          h('p', { style: styles.hint }, '点击路径可以查看转生和高级销毁。这里不会出现普通路径编辑框。'),
+          h('p', { style: styles.hint }, '点击路径可以查看转生。这里不会出现普通路径编辑框。'),
           showLifecycle
             ? h(LifecyclePanel, {
                 status,
-                integrationsState,
                 call,
                 alive,
                 onDone: handleLifecycleDone,
@@ -1009,91 +992,65 @@ window.__ModuleLoader__.load({
         }
 
         function LifecyclePanel({
-          status, integrationsState, call, alive, onDone,
+          status, call, alive, onDone,
           blocked: hostBlocked = false, personaDirty = false, onBusyChange,
         }) {
           const [newHome, setNewHome] = React.useState('')
           const [reincarnateWord, setReincarnateWord] = React.useState('')
-          const [destroyWord, setDestroyWord] = React.useState('')
-          const [removeMemory, setRemoveMemory] = React.useState(false)
-          const [memoryWord, setMemoryWord] = React.useState('')
-          const [busy, setBusy] = React.useState('')
+          const [deleteOldHome, setDeleteOldHome] = React.useState(false)
+          const [deleteWord, setDeleteWord] = React.useState('')
+          const [busy, setBusy] = React.useState(false)
           const busyRef = React.useRef(false)
           const [error, setError] = React.useState('')
 
           const lifecycle = status && status.lifecycle
-          const externalBusy = lifecycle === 'reincarnating' || lifecycle === 'destroying'
-          const blocked = Boolean(busy) || externalBusy || hostBlocked
-          const integrations = integrationsState && integrationsState.data
-          const remeDataDir = integrations && integrations.remeDataDir
-          const remeConfigured = Boolean(remeDataDir && remeDataDir.configured)
-          const memoryReady = !removeMemory || (remeConfigured && memoryWord.trim() === '清空记忆')
+          const externalBusy = lifecycle === 'reincarnating'
+          const blocked = busy || externalBusy || hostBlocked
+          const deleteReady = !deleteOldHome || deleteWord.trim() === '删除旧家'
           const reincarnateReady = String(newHome).trim().length > 0
             && reincarnateWord.trim() === '转生'
+            && deleteReady
             && !blocked
-          const destroyReady = destroyWord.trim() === '销毁' && !blocked && memoryReady
 
-          async function run(kind) {
+          async function run() {
             if (busyRef.current || externalBusy || hostBlocked) return
             if (personaDirty) {
-              setError('人设有未保存修改：请先在上方保存或撤销，再转生/销毁。')
+              setError('人设有未保存修改：请先在上方保存或撤销，再转生。')
               return
             }
-            if (kind === 'reincarnate') {
-              if (!String(newHome).trim()) {
-                setError('请填写新家的路径')
-                return
-              }
-              if (reincarnateWord.trim() !== '转生') {
-                setError('请输入“转生”两个字确认')
-                return
-              }
-            } else {
-              if (destroyWord.trim() !== '销毁') {
-                setError('请输入“销毁”两个字确认')
-                return
-              }
-              if (removeMemory && !remeConfigured) {
-                setError('要清空长期记忆，请先在高级配置里填写 ReMe 数据目录')
-                return
-              }
-              if (removeMemory && memoryWord.trim() !== '清空记忆') {
-                setError('请输入“清空记忆”确认清空长期记忆')
-                return
-              }
+            if (!String(newHome).trim()) {
+              setError('请填写新家的路径')
+              return
+            }
+            if (reincarnateWord.trim() !== '转生') {
+              setError('请输入“转生”两个字确认')
+              return
+            }
+            if (deleteOldHome && deleteWord.trim() !== '删除旧家') {
+              setError('要删除旧家，请输入“删除旧家”确认')
+              return
             }
             busyRef.current = true
-            setBusy(kind)
+            setBusy(true)
             setError('')
             if (typeof onBusyChange === 'function') onBusyChange(true)
-            let result
             try {
-              if (kind === 'reincarnate') {
-                result = await call('/lifecycle/reincarnate', {
-                  method: 'POST',
-                  body: { newHome: String(newHome).trim(), confirm: '转生' },
-                  timeoutMs: 120000,
-                })
-              } else {
-                result = await call('/lifecycle/destroy', {
-                  method: 'POST',
-                  body: {
-                    confirm: '销毁',
-                    removeRemeMemory: removeMemory,
-                    ...(removeMemory ? { memoryConfirm: '清空记忆' } : {}),
-                  },
-                  timeoutMs: 180000,
-                })
-              }
+              const body = { newHome: String(newHome).trim(), confirm: '转生', deleteOldHome }
+              if (deleteOldHome) body.deleteConfirm = '删除旧家'
+              const result = await call('/lifecycle/reincarnate', {
+                method: 'POST',
+                body,
+                timeoutMs: 120000,
+              })
               if (!alive.current) return
               busyRef.current = false
-              setBusy('')
-              if (typeof onDone === 'function') onDone(kind, result)
+              setBusy(false)
+              if (typeof onDone === 'function') onDone('reincarnate', result)
             } catch (cause) {
               if (alive.current) {
                 if (!(cause && cause.cancelled)) setError(errorMessage(cause))
                 busyRef.current = false
-                setBusy('')
+                setBusy(false)
               }
             } finally {
               if (typeof onBusyChange === 'function') onBusyChange(false)
@@ -1102,21 +1059,21 @@ window.__ModuleLoader__.load({
 
           return h('div', {
             style: styles.lifecyclePanel,
-            'aria-busy': Boolean(busy) || externalBusy,
+            'aria-busy': busy || externalBusy,
           },
             externalBusy || busy
               ? h('div', { role: 'status', 'aria-live': 'polite', style: styles.progressBox },
                   h('progress', { style: styles.progress }),
                   h('p', { style: styles.hint },
-                    busy === 'destroy' || lifecycle === 'destroying'
-                      ? (removeMemory
-                          ? '正在删除本地档案并清空长期记忆；ReMe 服务需要停止、重建和健康检查，请保持页面打开。'
-                          : '正在删除 TA 的本地档案；长期记忆会保留。')
-                      : '正在准备新的 TA 家并切换运行期；请保持页面打开。'))
+                    deleteOldHome
+                      ? '正在创建新家、切换运行期并删除旧家；请保持页面打开。'
+                      : '正在创建新家并切换运行期；旧家会保留。'))
               : null,
             h('h4', { style: styles.subTitle }, '转生'),
             h('p', { style: styles.bodyText },
-              '转生只保留 ReMe 记忆：不会复制旧文件；旧家、旧 DSH 会话、旧 IM 聊天记录都会保留。新 TA 从空的人设、日记和状态开始。'),
+              '转生会换一个全新的空家；ReMe 长期记忆保留，旧 DSH 会话和旧 IM 聊天记录不受影响。'),
+            h('p', { style: styles.hint },
+              '旧家的人设、日记、笔记、表情包和待发送记忆默认保留；勾选后才会随转生一起删除。'),
             h(Field, { label: '新家的路径', hint: '必须是空目录或尚不存在的路径；不能是旧家，也不能在旧家内部。' },
               h('input', {
                 style: styles.input,
@@ -1128,6 +1085,37 @@ window.__ModuleLoader__.load({
                   setError('')
                 },
               })),
+            h('label', { style: styles.checkRow },
+              h('input', {
+                type: 'checkbox',
+                checked: deleteOldHome,
+                disabled: blocked,
+                onChange: event => {
+                  setDeleteOldHome(event.target.checked)
+                  setDeleteWord('')
+                  setError('')
+                },
+              }),
+              h('span', null,
+                h('span', { style: styles.radioLabel }, '同时删除旧家（本地档案）'),
+                h('span', { style: styles.hint },
+                  '会删除旧家的人设、日记、笔记、认识、出门记录、本地表情包、待发送记忆和插件状态。不可恢复，默认不勾选。'))),
+            deleteOldHome
+              ? h('div', { style: styles.deleteConfirmBox },
+                  h(MessageBox, { tone: 'warn' },
+                    `删除旧家：${status.home || '（未知路径）'}。ReMe 长期记忆、旧 DSH 会话和旧 IM 聊天记录不会删除。`),
+                  h(Field, { label: '输入“删除旧家”确认' },
+                    h('input', {
+                      style: styles.input,
+                      value: deleteWord,
+                      placeholder: '删除旧家',
+                      disabled: blocked,
+                      onChange: event => {
+                        setDeleteWord(event.target.value)
+                        setError('')
+                      },
+                    })))
+              : null,
             h(Field, { label: '输入“转生”确认' },
               h('input', {
                 style: styles.input,
@@ -1143,87 +1131,9 @@ window.__ModuleLoader__.load({
               h(ActionButton, {
                 variant: 'primary',
                 disabled: !reincarnateReady,
-                busy: busy === 'reincarnate',
-                onClick: () => run('reincarnate'),
-              }, busy === 'reincarnate' ? '正在转生…' : '转生到新家')),
-            h('p', { style: styles.hint },
-              '人设还有未保存修改时请先在上方保存：草稿不会带进新家。转生完成后，旧家的回顾任务会停止，新家会自动创建新的回顾任务。'),
-            h('details', { style: styles.dangerBox },
-              h('summary', { style: styles.dangerSummary }, '高级危险操作：删除 TA 的本地档案'),
-              h('p', { style: styles.bodyText },
-                '本地档案包括：人格（SOUL）、用户档案（USER）、日记、笔记、认识、出门记录、本地表情包、待发送记忆和插件状态。删除后不可恢复，默认不备份。'),
-              h('ul', { style: styles.list },
-                h('li', null, `本地档案位置：${status.home || '（未知路径）'}`),
-                h('li', null, '本地表情 Pack、待发送记忆（outbox）和插件状态也在其中'),
-                h('li', null, '旧 DSH 会话记录、旧 IM 聊天记录不会删除')),
-              h('p', { style: styles.fieldLabel }, '长期记忆（ReMe）'),
-              h('p', { style: styles.bodyText },
-                '长期记忆不在本地档案里，由 ReMe 单独保存；销毁时你可以选择保留或清空。'),
-              h('label', {
-                style: styles.radioRow,
-              },
-              h('input', {
-                type: 'radio',
-                name: 'destroy-memory',
-                checked: !removeMemory,
-                disabled: blocked,
-                onChange: () => { setRemoveMemory(false); setMemoryWord(''); setError('') },
-              }),
-              h('span', null,
-                h('span', { style: styles.radioLabel }, '保留长期记忆'),
-                h('span', { style: styles.hint }, '下次重新初始化 TA 时，ReMe 记忆仍然在。'))),
-              h('label', {
-                style: { ...styles.radioRow, opacity: remeConfigured ? 1 : 0.55 },
-              },
-              h('input', {
-                type: 'radio',
-                name: 'destroy-memory',
-                checked: removeMemory,
-                disabled: blocked || !remeConfigured,
-                onChange: () => { setRemoveMemory(true); setError('') },
-              }),
-              h('span', null,
-                h('span', { style: styles.radioLabel }, '同时清空长期记忆（ReMe）'),
-                h('span', { style: styles.hint },
-                  remeConfigured
-                    ? `会停止 ReMe、删除并重建 ${remeDataDir.path || '已配置的数据目录'}，再启动并健康检查。`
-                    : '未配置 ReMe 数据目录；要清空记忆，先在页面底部“高级配置”里填写。'))),
-              removeMemory && remeConfigured
-                ? h('div', { style: styles.memoryConfirmBox },
-                    h(MessageBox, { tone: 'warn' },
-                      '清空长期记忆会删除所有 TA 家共用的 ReMe 记忆，且不可恢复。'),
-                    h(Field, { label: '输入“清空记忆”确认' },
-                      h('input', {
-                        style: styles.input,
-                        value: memoryWord,
-                        placeholder: '清空记忆',
-                        disabled: blocked,
-                        onChange: event => {
-                          setMemoryWord(event.target.value)
-                          setError('')
-                        },
-                      })))
-                : null,
-              h(Field, { label: '输入“销毁”确认' },
-                h('input', {
-                  style: styles.input,
-                  value: destroyWord,
-                  placeholder: '销毁',
-                  disabled: blocked,
-                  onChange: event => {
-                    setDestroyWord(event.target.value)
-                    setError('')
-                  },
-                })),
-              h('div', { style: styles.actionRow },
-                h(ActionButton, {
-                  variant: 'danger',
-                  disabled: !destroyReady,
-                  busy: busy === 'destroy',
-                  onClick: () => run('destroy'),
-                }, busy === 'destroy'
-                  ? '正在销毁…'
-                  : removeMemory ? '删除本地档案并清空记忆' : '删除 TA 的本地档案'))),
+                busy,
+                onClick: run,
+              }, busy ? '正在转生…' : '转生到新家')),
             error ? h(MessageBox, { tone: 'error' }, error) : null)
         }
 
@@ -1449,7 +1359,7 @@ window.__ModuleLoader__.load({
             h('p', { style: styles.hint },
               '保存前会先显示实际注入内容的预览。超预算的部分不会被注入；空白内容允许保存，但完成设置要求两节都非空。'),
             blocked
-              ? h(MessageBox, { tone: 'info' }, 'TA 正在转生或销毁中，人设暂时不能保存；操作完成后会自动恢复。')
+              ? h(MessageBox, { tone: 'info' }, 'TA 正在转生中，人设暂时不能保存；操作完成后会自动恢复。')
               : null,
             conflict
               ? h(MessageBox, {
@@ -1534,6 +1444,8 @@ window.__ModuleLoader__.load({
               h('p', { style: styles.muted }, reme && reme.endpoint ? reme.endpoint : '地址未配置'),
               reme && reme.message ? h('p', { style: styles.hint }, reme.message) : null,
               h('p', { style: styles.hint }, '地址可以在页面底部“高级配置”里修改；未连接时 TA 仍然可以使用。'),
+              h('p', { style: styles.hint },
+                '这是长期记忆。要重置记忆，请在你部署的 ReMe 服务里停止服务、备份或删除 workspace 后重启；远程部署请在对应服务器操作。设置页不会删除 ReMe 数据。'),
               h('div', { style: styles.actionRow },
                 h(ActionButton, { busy: testing, onClick: testConnections }, testing ? '检测中…' : '测试连接'))),
             h('div', { style: styles.connectionCard },
@@ -1786,12 +1698,6 @@ window.__ModuleLoader__.load({
               setError('ReMe 地址必须是 http(s) URL。')
               return
             }
-            const remeDataDir = String(target.remeDataDir == null ? '' : target.remeDataDir).trim()
-            if (remeDataDir && !(remeDataDir === '~' || remeDataDir.startsWith('~/') || remeDataDir.startsWith('/'))) {
-              setError('ReMe 数据目录必须是绝对路径，或以 ~ 开头。')
-              return
-            }
-            target.remeDataDir = remeDataDir
             for (const clock of [target.heartbeatActiveStart, target.heartbeatActiveEnd, target.jurisdictionOutingTime]) {
               if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(clock))) {
                 setError(`时间格式应为 HH:MM，当前是 ${clock}。`)
@@ -1899,11 +1805,9 @@ window.__ModuleLoader__.load({
               phase === 'ready' && draft
                 ? h(React.Fragment, null,
                     h('p', { style: styles.hint },
-                      '身份文件请在“TA 是谁 / 关于你”里编辑。这里的修改会写入当前 profile，并即时生效。'),
-                    h(Field, { label: 'ReMe 地址', hint: '建议只指向本机回环地址；capture 会把对话写入这里。' },
+                      '身份文件请在“TA 是谁 / 关于你”里编辑；ReMe 保存长期记忆，与本地档案分开。这里的修改会写入当前 profile，并即时生效。'),
+                    h(Field, { label: 'ReMe 地址（长期记忆）', hint: '长期记忆服务地址；设置页只连接，不会删除 ReMe 数据。' },
                       textInput('remeEndpoint', 'http://127.0.0.1:2333')),
-                    h(Field, { label: 'ReMe 数据目录', hint: '只有销毁时选择“同时清空长期记忆”才会使用；留空表示不允许清空。只接受绝对路径或 ~ 开头的路径，例如本机部署是 ~/TATA/memory。' },
-                      textInput('remeDataDir', '~/TATA/memory')),
                     h(Toggle, {
                       label: '启用对话捕获',
                       hint: '关闭后不把日常对话送入长期记忆。',
@@ -2175,7 +2079,7 @@ window.__ModuleLoader__.load({
           }, [statusState.phase, statusState.data, call, alive, refreshAll])
 
           const status = statusState.data
-          const lifecycleBusy = Boolean(status && (status.lifecycle === 'reincarnating' || status.lifecycle === 'destroying'))
+          const lifecycleBusy = Boolean(status && status.lifecycle === 'reincarnating')
           const blocked = operationBusy || lifecycleBusy
           const onClose = props && typeof props.close === 'function' ? props.close : undefined
 
@@ -2197,7 +2101,6 @@ window.__ModuleLoader__.load({
               h(StatusCard, { status }),
               h(HomeSection, {
                 status,
-                integrationsState,
                 call,
                 alive,
                 refreshAll,

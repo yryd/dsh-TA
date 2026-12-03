@@ -147,7 +147,7 @@ test('空人设或家不存在时派生为 uninitialized', async t => {
 test('lifecycle.operation 覆盖派生的 lifecycle 字段', async t => {
   const { config } = fixture(t)
   assert.equal((await readStatus({ config, lifecycle: { operation: 'reincarnating' } })).lifecycle, 'reincarnating')
-  assert.equal((await readStatus({ config, lifecycle: { operation: 'destroying' } })).lifecycle, 'destroying')
+  assert.equal((await readStatus({ config, lifecycle: { operation: 'reincarnating' } })).lifecycle, 'reincarnating')
   assert.equal((await readStatus({ config, lifecycle: { operation: null } })).lifecycle, 'initialized')
 })
 

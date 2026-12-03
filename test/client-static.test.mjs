@@ -55,22 +55,21 @@ test('主区块顺序：TA 状态 → TA 的家 → TA 是谁 → 关于你 → 
   }
 })
 
-test('生命周期请求都显式带超时：init 30s、转生 120s、销毁 180s', () => {
+test('生命周期请求都显式带超时：init 30s、转生 120s，且不再有销毁', () => {
   const expectations = [
     ["call('/home/init'", /timeoutMs:\s*30000/],
     ["call('/lifecycle/reincarnate'", /timeoutMs:\s*120000/],
-    ["call('/lifecycle/destroy'", /timeoutMs:\s*180000/],
   ]
   for (const [needle, pattern] of expectations) {
     const index = indexOfOrFail(needle)
-    assert.match(source.slice(index, index + 400), pattern, `${needle} 缺少预期的 timeoutMs`)
+    assert.match(source.slice(index, index + 700), pattern, `${needle} 缺少预期的 timeoutMs`)
   }
 
-  // 不允许出现没有 timeoutMs 的生命周期 call。
   const lifecycleCalls = [...source.matchAll(/call\('\/lifecycle\/[a-z-]+'/g)].length
-  const lifecycleCallsWithTimeout = [...source.matchAll(/call\('\/lifecycle\/[a-z-]+',\s*\{[\s\S]{0,300}?timeoutMs:/g)].length
-  assert.equal(lifecycleCalls, 2)
-  assert.equal(lifecycleCallsWithTimeout, 2, '每个生命周期请求都必须带 timeoutMs')
+  const lifecycleCallsWithTimeout = [...source.matchAll(/call\('\/lifecycle\/[a-z-]+',\s*\{[\s\S]{0,400}?timeoutMs:/g)].length
+  assert.equal(lifecycleCalls, 1)
+  assert.equal(lifecycleCallsWithTimeout, 1, '生命周期请求必须带 timeoutMs')
+  assert.equal(source.includes('/lifecycle/destroy'), false, '销毁路由不应再出现在 client.js')
 })
 
 test('普通设置不显示、不提交 taHome；ADVANCED_FIELDS 明确排除它', () => {
@@ -102,24 +101,24 @@ test('人设冲突文案与 revision 提交契约', () => {
   assert.match(source, /cause\.status === 409|code === 'PERSONA_CONFLICT'/)
 })
 
-test('销毁必须输入“销毁”确认，转生必须输入“转生”确认', () => {
-  assert.match(source, /destroyWord\.trim\(\) === '销毁'/)
+test('转生必须输入“转生”确认，删除旧家需要额外确认', () => {
   assert.match(source, /reincarnateWord\.trim\(\) === '转生'/)
-  assert.match(source, /confirm: '销毁'/)
+  assert.match(source, /deleteWord\.trim\(\) === '删除旧家'/)
   assert.match(source, /confirm: '转生'/)
-  // 危险按钮在确认文字之前必须保持禁用。
-  assert.match(source, /disabled:\s*!destroyReady/)
+  assert.match(source, /deleteConfirm = '删除旧家'/)
+  assert.match(source, /deleteOldHome, setDeleteOldHome\] = React\.useState\(false\)/)
   assert.match(source, /disabled:\s*!reincarnateReady/)
+  assert.equal(source.includes('/lifecycle/destroy'), false)
+  assert.equal(source.includes('清空记忆'), false)
+  assert.equal(source.includes('销毁'), false)
 })
 
-test('销毁页把本地档案与长期记忆分开选择', () => {
-  assert.match(source, /保留长期记忆/)
-  assert.match(source, /同时清空长期记忆/)
-  assert.match(source, /removeRemeMemory:\s*removeMemory/)
-  assert.match(source, /memoryConfirm:\s*'清空记忆'/)
-  assert.match(source, /memoryWord\.trim\(\) === '清空记忆'/)
-  assert.match(source, /本地档案/)
-  assert.match(source, /长期记忆不在本地档案里/)
+test('ReMe 区明确标注长期记忆，并提示由用户自行重置', () => {
+  assert.match(source, /ReMe · 长期记忆/)
+  assert.match(source, /这是长期记忆/)
+  assert.match(source, /设置页不会删除 ReMe 数据/)
+  assert.match(source, /停止服务、备份或删除 workspace 后重启/)
+  assert.match(source, /ReMe 地址（长期记忆）/)
 })
 
 test('IM 只做只读检测，不写 im-connect 配置', () => {

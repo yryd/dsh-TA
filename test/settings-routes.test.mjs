@@ -16,7 +16,6 @@ function makeWorld({ createHome = true } = {}) {
   const raw = {
     taHome: home,
     remeEndpoint: 'http://127.0.0.1:9',
-    remeDataDir: join(root, 'reme-data'),
     imConnectDir: join(root, 'im-connect'),
     timezone: 'Asia/Shanghai',
   }
@@ -131,7 +130,6 @@ function fakeResponse() {
     body: '',
     headersSent: false,
     writableEnded: false,
-    destroyed: false,
     writeHead(status, headers) {
       this.status = status
       this.headers = headers ?? {}
@@ -367,7 +365,7 @@ test('路径末尾斜杠被忽略', async t => {
   assert.equal(result.json.ok, true)
 })
 
-test('GET /integrations 汇总 reme/im/remeDataDir', async t => {
+test('GET /integrations 汇总 reme/im', async t => {
   const world = withWorld(t)
   const route = mountedRoute(world.host)
   const result = await call(route.handler, { method: 'GET', url: `${ROOT}/integrations` })
@@ -375,10 +373,7 @@ test('GET /integrations 汇总 reme/im/remeDataDir', async t => {
   assert.equal(result.json.ok, true)
   assert.ok('reme' in result.json.data)
   assert.ok('im' in result.json.data)
-  assert.deepEqual(result.json.data.remeDataDir, {
-    configured: true,
-    path: world.config.remeDataDir,
-  })
+  assert.equal('remeDataDir' in result.json.data, false)
 })
 
 test('POST /lifecycle/reincarnate 确认文字错误返回 400', async t => {
@@ -450,7 +445,7 @@ test('dispatch 对未知路径/方法抛 SettingsError', async t => {
 
 test('生命周期进行中拒绝 persona 写入并返回 409', async t => {
   const world = withWorld(t)
-  world.host.lifecycle.operation = 'destroying'
+  world.host.lifecycle.operation = 'reincarnating'
   await assert.rejects(
     dispatch(world.host, {
       method: 'PUT',
@@ -466,4 +461,15 @@ test('生命周期进行中拒绝 persona 写入并返回 409', async t => {
   world.host.lifecycle.operation = null
   const status = await dispatch(world.host, { method: 'GET', path: '/status' })
   assert.equal(status.payload.ok, true)
+})
+
+test('销毁路由已移除：POST /lifecycle/destroy 返回 404', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+  const result = await call(route.handler, jsonCall('POST', '/lifecycle/destroy', {
+    confirm: '销毁',
+  }))
+  assert.equal(result.status, 404)
+  assert.equal(result.json.ok, false)
+  assert.equal(result.json.error.code, 'NOT_FOUND')
 })

@@ -32,7 +32,7 @@ export { ensureHome, readHomeMarker } from './settings/home.js'
 export { readPersona, writePersona } from './settings/persona.js'
 export { readStatus } from './settings/status.js'
 export { readImState } from './settings/im.js'
-export { initializeHome, reincarnate, destroy } from './settings/lifecycle.js'
+export { initializeHome, reincarnate } from './settings/lifecycle.js'
 export { RuntimeManager } from './runtime-manager.js'
 
 export const name = 'dsh-ta'

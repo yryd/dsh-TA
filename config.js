@@ -15,7 +15,6 @@ const DEFAULT_STICKER_MAX_PER_DAY = 12
 export const Config = z.object({
   taHome: z.string().default(DEFAULT_TA_HOME).volatile(),
   remeEndpoint: z.string().default(DEFAULT_REME).volatile(),
-  remeDataDir: z.string().default(''),
   presets: z.array(z.string()).default(DEFAULT_PRESETS),
   permissionPreset: z.string().default(DEFAULT_PERMISSION),
   captureEnabled: z.boolean().default(true).volatile(),
@@ -71,7 +70,6 @@ export function normalizeConfig(input = {}) {
 
   define('taHome', () => expandHome(read('taHome') || process.env.TA_HOME || DEFAULT_TA_HOME))
   define('remeEndpoint', () => String(read('remeEndpoint') || process.env.REME_URL || DEFAULT_REME).replace(/\/+$/, ''))
-  define('remeDataDir', () => expandHome(read('remeDataDir') || ''))
   define('presets', () => {
     const value = read('presets')
     return Array.isArray(value) && value.length > 0 ? value.map(String) : DEFAULT_PRESETS

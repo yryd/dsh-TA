@@ -151,7 +151,6 @@ function createWorld(t, { initialSchedule = [], reviewScheduleEnabled = true } =
   const raw = {
     taHome: join(root, 'configured-home'),
     remeEndpoint: 'http://127.0.0.1:1', // 不可达回环地址：不触碰真实 ReMe
-    remeDataDir: '',
     imConnectDir: join(root, 'im-connect'),
     timezone: 'Asia/Shanghai',
     reviewScheduleEnabled,
@@ -234,7 +233,7 @@ function assertReviewTask(entry, cwd) {
 // 主流程
 // ---------------------------------------------------------------------------
 
-test('完整生命周期：未初始化 → 初始化 → 人设 revision → 转生 → 销毁', async t => {
+test('完整生命周期：未初始化 → 初始化 → 人设 revision → 转生', async t => {
   const world = createWorld(t, { initialSchedule: [clone(USER_TASK)] })
   const { host, config, runtime, schedule, editor, root } = world
   const home = join(root, 'ta-home')
@@ -384,35 +383,9 @@ test('完整生命周期：未初始化 → 初始化 → 人设 revision → �
   assert.equal(statusAfterReincarnate.home, newHome)
   assert.equal(statusAfterReincarnate.initialized, true)
 
-  // 5. 销毁：删新家、清回顾任务、保留用户任务、停 runtime、回到未初始化。
-  const callsBeforeDestroy = runtime.calls.length
-  const destroyed = await callOk(host, 'POST', '/lifecycle/destroy', { confirm: '销毁' })
-  assert.equal(destroyed.home, newHome)
-  assert.equal(destroyed.removed, true)
-  assert.deepEqual(destroyed.warnings, []) // 默认保留长期记忆：只销毁 TA 家
-  assert.equal(destroyed.reme.action, 'kept')
-  assert.equal(existsSync(newHome), false)
-  assert.equal(existsSync(home), true, '销毁当前家不能删除旧家')
+  // 5. 转生后没有销毁动作；旧家、旧会话都保留。
+  assert.equal(existsSync(home), true)
   assert.equal(readHomeFile(home, 'SOUL.md'), nextSoul)
-
-  const destroyCalls = runtime.calls.slice(callsBeforeDestroy)
-  assert.ok(destroyCalls.some(item => item.op === 'stop' && item.home === newHome))
-  assert.equal(runtime.running, false)
-  assert.equal(schedule.items.some(item => item.id === USER_TASK.id), true)
-  assert.equal(schedule.items.some(item => item.id === otherReview.id), true)
-  assert.deepEqual(
-    reviewTasks(schedule).map(item => item.target.create.cwd),
-    [join(root, 'other-home')],
-    '只应保留其他家的回顾任务',
-  )
-  assert.equal(host.lifecycle.operation, null)
-
-  const uninitialized = await callOk(host, 'GET', '/status')
-  assert.equal(uninitialized.initialized, false)
-  assert.equal(uninitialized.lifecycle, 'uninitialized')
-  assert.equal(uninitialized.existing, false)
-  assert.equal(uninitialized.home, newHome) // config 仍指向已删除的家，状态派生为未初始化
-  assert.equal(uninitialized.persona.soul, false)
 
   // 6. 没有任何代码创建 ~/.dsh（HOME 已被隔离到临时沙箱）。
   assert.equal(existsSync(join(SANDBOX_HOME, '.dsh')), false, '测试期间不得写入 ~/.dsh')
@@ -495,7 +468,7 @@ test('生命周期写操作串行：两次转生按调用顺序执行，不交�
   assert.equal(reviews[0].target.create.cwd, homeC)
 })
 
-test('configEditor 抛错时转生失败并恢复旧 runtime，队列仍可继续销毁', async t => {
+test('configEditor 抛错时转生失败并恢复旧 runtime，队列仍可继续转生', async t => {
   const world = createWorld(t)
   const { host, config, runtime, editor, root } = world
   const home = join(root, 'home')
@@ -521,13 +494,23 @@ test('configEditor 抛错时转生失败并恢复旧 runtime，队列仍可继�
   // 本次新建的空家在配置切换前失败时会被清理，避免留下半成品。
   assert.equal(existsSync(failedHome), false)
 
-  // 队列没有被失败污染：随后的销毁可以正常执行。
-  const destroyed = await callOk(host, 'POST', '/lifecycle/destroy', { confirm: '销毁' })
-  assert.equal(destroyed.removed, true)
+  // 队列没有被失败污染：恢复配置写入后，随后的转生仍然可以执行。
+  editor.fail = false
+  const secondHome = join(root, 'home-second')
+  const retried = await callOk(host, 'POST', '/lifecycle/reincarnate', {
+    newHome: secondHome,
+    confirm: '转生',
+    deleteOldHome: true,
+    deleteConfirm: '删除旧家',
+  })
+  assert.equal(retried.home, secondHome)
+  assert.equal(retried.oldHomeDeleted, true)
+  assert.equal(config.taHome, secondHome)
   assert.equal(existsSync(home), false)
+  assert.equal(existsSync(secondHome), true)
   const status = await callOk(host, 'GET', '/status')
-  assert.equal(status.initialized, false)
-  assert.equal(status.lifecycle, 'uninitialized')
+  assert.equal(status.initialized, true)
+  assert.equal(status.home, secondHome)
 })
 
 test('生命周期进行中新的写请求返回 409 LIFECYCLE_BUSY', async t => {
@@ -539,51 +522,34 @@ test('生命周期进行中新的写请求返回 409 LIFECYCLE_BUSY', async t =>
   await expectSettingsError(call(host, 'PUT', '/persona', {
     soul: 'a', user: 'b', soulRevision: 'r1', userRevision: 'r2',
   }), 409, 'LIFECYCLE_BUSY')
+  host.lifecycle.operation = null
+  // 销毁路由已移除：请求应直接 404。
   await expectSettingsError(
     call(host, 'POST', '/lifecycle/destroy', { confirm: '销毁' }),
-    409,
-    'LIFECYCLE_BUSY',
+    404,
+    'NOT_FOUND',
   )
-  host.lifecycle.operation = null
   assert.equal(existsSync(home), true)
 })
 
-test('销毁时可以选择清空长期记忆', async t => {
+test('转生勾选删除旧家：旧家删除，新家保留，ReMe 地址不变', async t => {
   const world = createWorld(t)
-  const { host, raw, root, runtime } = world
-  const home = join(root, 'home')
+  const { host, config, root } = world
+  const home = join(root, 'old-home')
+  const newHome = join(root, 'new-home')
   await callOk(host, 'POST', '/home/init', { path: home })
-  raw.remeDataDir = join(root, 'memory')
-  const resetCalls = []
-  host.resetReme = async options => {
-    resetCalls.push(options)
-    return { skipped: false, reset: true, health: 'healthy', warnings: [] }
-  }
 
-  const destroyed = await callOk(host, 'POST', '/lifecycle/destroy', {
-    confirm: '销毁',
-    removeRemeMemory: true,
-    memoryConfirm: '清空记忆',
+  const result = await callOk(host, 'POST', '/lifecycle/reincarnate', {
+    newHome,
+    confirm: '转生',
+    deleteOldHome: true,
+    deleteConfirm: '删除旧家',
   })
-  assert.equal(destroyed.removed, true)
-  assert.equal(destroyed.reme.action, 'cleared')
-  assert.equal(resetCalls.length, 1)
-  assert.equal(resetCalls[0].taHome, home)
+  assert.equal(result.oldHomeDeleted, true)
   assert.equal(existsSync(home), false)
-  assert.ok(runtime.calls.some(item => item.op === 'stop' && item.home === home))
-})
-
-test('销毁要清空记忆但未配置目录时返回 400 且不删家', async t => {
-  const world = createWorld(t)
-  const { host, root } = world
-  const home = join(root, 'home')
-  await callOk(host, 'POST', '/home/init', { path: home })
-  await expectSettingsError(call(host, 'POST', '/lifecycle/destroy', {
-    confirm: '销毁',
-    removeRemeMemory: true,
-    memoryConfirm: '清空记忆',
-  }), 400, 'REME_DIR_NOT_CONFIGURED')
-  assert.equal(existsSync(home), true)
+  assert.equal(existsSync(newHome), true)
+  assert.equal(config.taHome, newHome)
+  assert.equal(config.remeEndpoint, 'http://127.0.0.1:1')
 })
 
 // ---------------------------------------------------------------------------
@@ -605,7 +571,7 @@ test('确认文字错误返回 400，且不改变家、runtime、回顾任务', 
   }), 400, 'CONFIRM_REQUIRED')
   await expectSettingsError(call(host, 'POST', '/lifecycle/destroy', {
     confirm: '删掉',
-  }), 400, 'CONFIRM_REQUIRED')
+  }), 404, 'NOT_FOUND')
 
   assert.equal(config.taHome, home)
   assert.equal(existsSync(home), true)
@@ -626,51 +592,6 @@ test('未初始化时转生返回 400 NOT_INITIALIZED，且不创建新家、不
   assert.equal(existsSync(target), false)
   assert.deepEqual(runtime.calls, [])
   assert.equal(config.taHome, join(root, 'configured-home'))
-})
-
-test('家本身注册为工作区时仍可销毁', async t => {
-  const world = createWorld(t)
-  const { host, state, root } = world
-  const home = join(root, 'home')
-  await callOk(host, 'POST', '/home/init', { path: home })
-
-  // “去找 TA”会把家本身注册为工作区；这不能阻止有标记家的销毁。
-  state.workspacePaths.push(home)
-  const result = await callOk(host, 'POST', '/lifecycle/destroy', { confirm: '销毁' })
-  assert.equal(result.removed, true)
-  assert.equal(existsSync(home), false)
-  state.workspacePaths.length = 0
-})
-
-test('销毁拒绝包含工作区根的目录和无标记目录，且不动 runtime', async t => {
-  const world = createWorld(t)
-  const { host, runtime, state, root } = world
-  const home = join(root, 'home')
-  await callOk(host, 'POST', '/home/init', { path: home })
-  const callsAfterInit = runtime.calls.length
-
-  // 家内部包含另一个工作区根 → 删除家会连带删掉工作区，拒绝。
-  const nested = join(home, 'nested-workspace')
-  mkdirSync(nested, { recursive: true })
-  state.workspacePaths.push(nested)
-  await expectSettingsError(call(host, 'POST', '/lifecycle/destroy', {
-    confirm: '销毁',
-  }), 400, 'HOME_CONTAINS_PROTECTED')
-  assert.equal(existsSync(home), true)
-  assert.equal(runtime.calls.length, callsAfterInit)
-  state.workspacePaths.length = 0
-
-  // 有人设文件但没有 .ta-home 标记 → HOME_NOT_MARKED。
-  const unmarked = join(root, 'unmarked-home')
-  mkdirSync(unmarked, { recursive: true })
-  writeFileSync(join(unmarked, 'SOUL.md'), '别人写的灵魂\n')
-  writeFileSync(join(unmarked, 'USER.md'), '别人写的档案\n')
-  world.raw.taHome = unmarked
-  await expectSettingsError(call(host, 'POST', '/lifecycle/destroy', {
-    confirm: '销毁',
-  }), 400, 'HOME_NOT_MARKED')
-  assert.equal(readHomeFile(unmarked, 'SOUL.md'), '别人写的灵魂\n')
-  assert.equal(readHomeFile(unmarked, 'USER.md'), '别人写的档案\n')
 })
 
 // ---------------------------------------------------------------------------

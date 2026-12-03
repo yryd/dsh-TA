@@ -1,15 +1,15 @@
 /**
- * TA 生命周期：初始化、转生、销毁。
+ * TA 生命周期：初始化、转生。
  *
- * 三个入口都从 host 读取运行时依赖，并统一放进同一个串行队列里执行：
+ * 两个入口都从 host 读取运行时依赖，并统一放进同一个串行队列里执行：
  *   host = { ctx, config, runtime, lifecycle, queue, logger, configEditor }
  *
- * lifecycle 是可变对象 { operation: null | 'reincarnating' | 'destroying' }，
- * 供状态接口展示“正在转生/销毁”。所有写操作串行，失败不能把后续操作卡死。
+ * lifecycle 是可变对象 { operation: null | 'reincarnating' }，
+ * 供状态接口展示“正在转生”。所有写操作串行，失败不能把后续操作卡死。
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { SettingsError, badRequest, conflict } from './errors.js'
 import {
@@ -17,7 +17,6 @@ import {
   validateNewHome,
 } from './home.js'
 import { reconcileReviewSchedule, removeReviewSchedule } from './schedule.js'
-import { resetRemeWorkspace } from './reme-maintenance.js'
 
 const PERSONA_FILES = ['SOUL.md', 'USER.md']
 const QUIESCE_TIMEOUT_MS = 10_000
@@ -169,7 +168,7 @@ function rebindRuntime(host) {
   return startRuntime(host)
 }
 
-/** 销毁前尽力停止/等待运行中的 TA 会话；超时只记录 warning。 */
+/** 删除旧家前尽力停止/等待运行中的 TA 会话；超时只记录 warning。 */
 async function quiesceHomeSessions(host, home) {
   let agents
   try {
@@ -183,7 +182,7 @@ async function quiesceHomeSessions(host, home) {
     const cwd = agent?.session?.header?.cwd
     if (typeof cwd !== 'string' || !samePath(cwd, home)) continue
     try {
-      agent.cancel?.({ kind: 'hook', reason: 'ta-destroy' })
+      agent.cancel?.({ kind: 'hook', reason: 'ta-reincarnate-cleanup' })
     } catch {
       /* 取消失败仍尽量等待 */
     }
@@ -202,7 +201,7 @@ async function quiesceHomeSessions(host, home) {
 }
 
 function busyError() {
-  return conflict('LIFECYCLE_BUSY', 'TA 正在转生或销毁中，请稍候再试')
+  return conflict('LIFECYCLE_BUSY', 'TA 正在转生中，请稍候再试')
 }
 
 function assertLifecycleIdle(host) {
@@ -303,7 +302,8 @@ export async function initializeHome(host, input) {
 }
 
 /**
- * 转生：保留 ReMe 与旧家，换一个全新的空家。
+ * 转生：保留 ReMe 记忆，换一个全新的空家。
+ * 默认保留旧家；用户显式勾选并确认时，切换成功后删除旧家。
  * 失败时尽量恢复旧 runtime（配置尚未改）或对新家 rebind；已创建的新家不删除。
  */
 export async function reincarnate(host, input) {
@@ -316,12 +316,21 @@ export async function reincarnate(host, input) {
   if (!isInitializedHome(oldHome)) {
     throw badRequest('NOT_INITIALIZED', 'TA 还没有家，请先初始化 TA 的家')
   }
+  const deleteOldHome = input?.deleteOldHome === true
+  if (deleteOldHome) {
+    if (input?.deleteConfirm !== '删除旧家') {
+      throw badRequest('DELETE_CONFIRM_REQUIRED', '要删除旧家，请输入“删除旧家”确认')
+    }
+    // 在动任何东西之前先验证旧家可以安全删除。
+    assertDestroyableHome(oldHome, { ctx: host?.ctx })
+  }
   const target = validateNewHome(oldHome, input?.newHome)
   const lifecycle = lifecycleOf(host)
   lifecycle.operation = 'reincarnating'
 
   return runQueued(host, async () => {
     let configChanged = false
+    let oldHomeDeleted = false
     let ensured
     const warnings = []
     try {
@@ -332,8 +341,19 @@ export async function reincarnate(host, input) {
       rebindRuntime(host)
       const schedule = await syncReviewSchedule(host, oldHome)
       warnings.push(...(schedule.warnings ?? []))
-      info(host, `TA 已转生：${oldHome} -> ${target.path}`)
-      return { previousHome: oldHome, home: target.path, warnings }
+      if (deleteOldHome) {
+        try {
+          await quiesceHomeSessions(host, oldHome)
+          rmSync(physicalPath(oldHome), { recursive: true, force: true })
+          oldHomeDeleted = true
+          info(host, `旧家已删除：${oldHome}`)
+        } catch (cleanupCause) {
+          warnings.push(`旧家删除失败，旧家仍保留：${describe(cleanupCause)}`)
+          warn(host, warnings[warnings.length - 1])
+        }
+      }
+      info(host, `TA 已转生：${oldHome} -> ${target.path}${oldHomeDeleted ? '（旧家已删除）' : '（旧家保留）'}`)
+      return { previousHome: oldHome, home: target.path, oldHomeDeleted, warnings }
     } catch (cause) {
       // 恢复：配置没改成 → 旧家继续可用；配置已指到新家 → 对新家 rebind。
       if (!configChanged) {
@@ -364,96 +384,4 @@ export async function reincarnate(host, input) {
       lifecycle.operation = null
     }
   })
-}
-
-/**
- * 销毁：只删当前带有效 .ta-home 标记的家，再交给 ReMe 维护逻辑。
- * ReMe 维护失败只记 warning，不影响“家已删除”的结果。
- */
-export async function destroy(host, input) {
-  assertLifecycleIdle(host)
-  if (input?.confirm !== '销毁') {
-    throw badRequest('CONFIRM_REQUIRED', '请输入“销毁”以确认销毁')
-  }
-  const config = host?.config ?? {}
-  const home = config.taHome
-  const removeRemeMemory = input?.removeRemeMemory === true
-  if (removeRemeMemory) {
-    if (input?.memoryConfirm !== '清空记忆') {
-      throw badRequest('MEMORY_CONFIRM_REQUIRED', '要清空长期记忆，请输入“清空记忆”确认')
-    }
-    if (typeof config.remeDataDir !== 'string' || config.remeDataDir.length === 0) {
-      throw badRequest(
-        'REME_DIR_NOT_CONFIGURED',
-        '要清空长期记忆，请先在高级配置里填写 ReMe 数据目录',
-      )
-    }
-  }
-  // 路径与标记校验必须在停 runtime 之前，避免非法请求打断正在工作的 TA。
-  const target = assertDestroyableHome(home, { ctx: host?.ctx })
-  const lifecycle = lifecycleOf(host)
-  lifecycle.operation = 'destroying'
-
-  return runQueued(host, async () => {
-    try {
-      stopRuntime(host)
-      await quiesceHomeSessions(host, home)
-      const removedSchedule = await removeReviewSchedule(host?.ctx, home, loggerOf(host))
-      const warnings = [...(removedSchedule.warnings ?? [])]
-      try {
-        rmHome(target)
-      } catch (cause) {
-        for (const message of warnings) warn(host, message)
-        if (fileExists(target)) {
-          try {
-            startRuntime(host)
-          } catch (recoverCause) {
-            warn(host, `删除失败后恢复 runtime 也失败：${describe(recoverCause)}`)
-          }
-        }
-        throw new SettingsError(500, 'DESTROY_FAILED', `删除 TA 的家失败：${describe(cause)}`)
-      }
-      let reme = { skipped: true, reset: false, reason: 'kept', health: null, warnings: [] }
-      if (removeRemeMemory) {
-        const resetReme = typeof host?.resetReme === 'function' ? host.resetReme : resetRemeWorkspace
-        try {
-          reme = await resetReme({
-            config,
-            ctx: host?.ctx,
-            logger: loggerOf(host),
-            taHome: home,
-          })
-        } catch (cause) {
-          reme = { skipped: true, reset: false, reason: 'error', warnings: [`ReMe 数据目录维护失败：${describe(cause)}`] }
-        }
-      }
-      warnings.push(...(reme?.warnings ?? []))
-      info(host, `TA 的本地档案已删除：${home}${removeRemeMemory ? '（含长期记忆）' : '（保留长期记忆）'}`)
-      const memoryAction = !removeRemeMemory
-        ? 'kept'
-        : (reme?.reset === true ? 'cleared' : 'skipped')
-      return {
-        home,
-        removed: true,
-        reme: {
-          action: memoryAction,
-          skipped: reme?.skipped === true,
-          reset: reme?.reset === true,
-          reason: reme?.reason ?? null,
-          health: reme?.health ?? null,
-        },
-        warnings,
-      }
-    } finally {
-      lifecycle.operation = null
-    }
-  })
-}
-
-function rmHome(path) {
-  rmSync(path, { recursive: true, force: true })
-}
-
-function fileExists(path) {
-  return existsSync(path)
 }

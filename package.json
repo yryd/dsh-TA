@@ -54,8 +54,7 @@
     "settings/im.js",
     "settings/routes.js",
     "settings/lifecycle.js",
-    "settings/schedule.js",
-    "settings/reme-maintenance.js"
+    "settings/schedule.js"
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",

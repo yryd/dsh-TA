@@ -85,7 +85,7 @@ test('rebind switches to the new home after config changes', () => {
   }
 })
 
-test('a destroyed home leaves an idle runtime that can start again', () => {
+test('a removed home leaves an idle runtime that can start again', () => {
   const base = mkdtempSync(join(tmpdir(), 'dsh-ta-runtime-'))
   try {
     const home = join(base, 'home')

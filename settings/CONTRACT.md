@@ -55,7 +55,7 @@ export function assertDestroyableHome(home, options) // 标记/受保护路径�
   `process.cwd()`、`process.env.DSH_PROFILE_DIR`、`workspaceRegistry.list()` 的路径；
   目标等于保护路径、或是保护路径的祖先目录时拒绝。目标位于 `process.cwd()` 或
   DSH profile 目录内部也拒绝；位于用户主目录内部允许（默认家就是这种）。
-- 销毁必须存在 `.ta-home` 且内容可解析。
+- 删除旧家必须存在 `.ta-home` 且内容可解析。
 
 ## 人设
 
@@ -85,7 +85,7 @@ export async function readStatus(host) // host = { ctx, config, lifecycle }
 
 ```js
 {
-  initialized, lifecycle,      // 'initialized' | 'uninitialized' | 'reincarnating' | 'destroying'
+  initialized, lifecycle,      // 'initialized' | 'uninitialized' | 'reincarnating'
   home, homeMarked, writable, existing,
   persona: { soul, user, soulChars, userChars, soulBudget, userBudget },
   generated: { memory, self, diaryCount, latestDiary },
@@ -155,21 +155,15 @@ export class RuntimeManager {
 
 ```js
 export function createLifecycleQueue() // (fn) => Promise，串行执行
-export async function reincarnate(host, input) // input { newHome, confirm:'转生' }
-export async function destroy(host, input)     // input { confirm:'销毁', removeRemeMemory?:boolean, memoryConfirm?:'清空记忆' }
+export async function reincarnate(host, input) // input { newHome, confirm:'转生', deleteOldHome?:boolean, deleteConfirm?:'删除旧家' }
 export async function initializeHome(host, input) // input { path }
 ```
 
 `host = { ctx, config, runtime, lifecycle, queue, logger, configEditor }`。
-销毁输入：`{ confirm:'销毁', removeRemeMemory?:boolean, memoryConfirm?:'清空记忆' }`；
-响应：`{ home, removed, reme:{ action:'kept'|'cleared'|'skipped', ... }, warnings }`。
-`lifecycle` 是可变对象：`{ operation: null | 'reincarnating' | 'destroying' }`。
-所有写操作在同一 queue 中串行。转生/销毁失败要恢复到可用 runtime（转生）或返回明确错误（销毁）。
+转生响应：`{ previousHome, home, oldHomeDeleted, warnings }`。默认保留旧家；`deleteOldHome:true` 时必须同时提供 `deleteConfirm:'删除旧家'`。
+`lifecycle` 是可变对象：`{ operation: null | 'reincarnating' }`。
+所有写操作在同一 queue 中串行。转生失败要恢复到可用 runtime。
 `initializeHome` 同时承担“已有 TA 缺标记补写”：家已存在且有人设时只补标记、不覆盖。
-
-ReMe 数据目录维护见 `settings/reme-maintenance.js`：只接受配置中的绝对 `remeDataDir`，
-删除前要求目录看起来像 ReMe workspace（含 `session/`、`daily/`、`metadata/`、`resource/` 之一）；
-优先 docker compose down/up；任何失败返回 warning，不把任意路径交给 shell。
 
 ## 路由
 
@@ -189,7 +183,6 @@ GET  /persona
 PUT  /persona
 POST /home/init
 POST /lifecycle/reincarnate
-POST /lifecycle/destroy
 GET  /integrations
 ```
 
@@ -210,11 +203,10 @@ GET  /status       -> data 同 settings/status.js
 GET  /persona      -> data 同 readPersona
 PUT  /persona      -> body { soul, user, soulRevision, userRevision }
 POST /home/init    -> body { path }
-POST /lifecycle/reincarnate -> body { newHome, confirm:'转生' }
-POST /lifecycle/destroy     -> body { confirm:'销毁' }
-GET  /integrations -> { reme, im, remeDataDir:{configured,path?} }
+POST /lifecycle/reincarnate -> body { newHome, confirm:'转生', deleteOldHome?, deleteConfirm? }
+GET  /integrations -> { reme, im }
 ```
 
 页面顺序固定：`TA 状态`、`TA 的家`、`TA 是谁`、`关于你`、`连接`、
 `TA 写的东西`、`完成设置`。高级配置（ReMe 地址、捕获、夜间回顾、心跳、表情频率、
-`remeDataDir`）默认折叠，继续走 `configForms`，但**不显示/不提交 taHome**。
+`remeEndpoint` 等）默认折叠，继续走 `configForms`，但**不显示/不提交 taHome**，也不再提供 ReMe 数据目录。

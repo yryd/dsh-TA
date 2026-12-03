@@ -255,7 +255,7 @@ function protectedPaths(ctx, extra) {
     for (const workspace of Array.isArray(workspaces) ? workspaces : []) {
       if (typeof workspace?.path === 'string' && workspace.path) {
         // TA 的家本来就会被注册成工作区（“去找TA”/自动注册），所以
-        // 工作区根只在它是 TA 家的上级目录时保护；与家本身相等时允许销毁。
+        // 工作区根只在它是 TA 家的上级目录时保护；与旧家本身相等时允许删除。
         values.push({
           raw: workspace.path,
           physical: physicalPath(workspace.path),
