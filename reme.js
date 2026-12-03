@@ -2,7 +2,9 @@ export async function sendAutoMemory(config, batch) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), config.autoMemoryTimeoutMs)
   try {
-    const response = await fetch(`${config.remeEndpoint}/auto_memory`, {
+    // 批次属于入队时的 ReMe 地址：改地址后，旧批次仍应回到旧服务。
+    const endpoint = String(batch?.endpoint || config.remeEndpoint || '').replace(/\/+$/, '')
+    const response = await fetch(`${endpoint}/auto_memory`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({

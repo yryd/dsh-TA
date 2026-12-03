@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { Capture } from '../memory/capture.js'
 import { captureMessage, messagesDay } from '../memory/messages.js'
 import { Outbox } from '../memory/outbox.js'
+import { sendAutoMemory } from '../reme.js'
 
 function userEvent(seq, text) {
   return {
@@ -154,4 +155,26 @@ test('Capture skips a turn that used ta_visit', async () => {
   await new Promise(resolve => setTimeout(resolve, 20))
   assert.equal(sent.length, 0)
   assert.equal(outbox.stats().batches, 0)
+})
+
+
+test('sendAutoMemory 使用批次入队时的 ReMe 地址', async t => {
+  const original = globalThis.fetch
+  let requested = ''
+  t.after(() => { globalThis.fetch = original })
+  globalThis.fetch = async input => {
+    requested = String(input)
+    return { ok: true, async json() { return { success: true } } }
+  }
+  await sendAutoMemory(
+    { remeEndpoint: 'http://new-reme:2333', autoMemoryTimeoutMs: 1000 },
+    {
+      endpoint: 'http://old-reme:2333/',
+      id: 'batch-1',
+      sessionId: 's-1',
+      date: '2026-12-04',
+      turns: [['hello']],
+    },
+  )
+  assert.equal(requested, 'http://old-reme:2333/auto_memory')
 })
