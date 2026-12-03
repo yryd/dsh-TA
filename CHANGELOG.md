@@ -1,14 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-03
 
 - Host 拆分：config、storage、identity、gates、jurisdiction、tools、life、runtime、reme、prompts、im
 - `ta_say` 绑定读取与发送拆到 `im/bindings.js` + `im/say.js`
-- 最小表情：`ta_sticker`、本地 Pack loader、图片路由、Web tool card、飞书 deliverables
+- 最小表情：`ta_sticker`、本地 Pack loader、图片路由、Web 正文内联图片与 tool receipt、飞书 deliverables
 - 表情 Pack 路径校验与图片流错误处理
 - DSH agent 花销账本：逐轮 usage、价格表、聚合、CSV/JSON、`TA 的家` 花销卡片
 - 无价格记录只显示 token，不再伪显 `¥0`
 - 文档：`docs/PACKS.md`、`docs/USAGE.md`
+- 表情频率配置：`stickerMinGapMinutes`（默认 30）、`stickerMaxPerDay`（默认 12），按会话计算
+- 飞书表情改为标准 `deliverables/presented` 交付，Web 侧保留文件卡片
 
 ## 0.1.0 — 2026-12-03
 

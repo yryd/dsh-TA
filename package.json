@@ -1,6 +1,6 @@
 {
   "name": "dsh-ta",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "A persistent, read-only-by-default personal assistant adapter for DeepSeek Harness.",
   "repository": {
