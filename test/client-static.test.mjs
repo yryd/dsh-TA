@@ -112,6 +112,16 @@ test('销毁必须输入“销毁”确认，转生必须输入“转生”确�
   assert.match(source, /disabled:\s*!reincarnateReady/)
 })
 
+test('销毁页把本地档案与长期记忆分开选择', () => {
+  assert.match(source, /保留长期记忆/)
+  assert.match(source, /同时清空长期记忆/)
+  assert.match(source, /removeRemeMemory:\s*removeMemory/)
+  assert.match(source, /memoryConfirm:\s*'清空记忆'/)
+  assert.match(source, /memoryWord\.trim\(\) === '清空记忆'/)
+  assert.match(source, /本地档案/)
+  assert.match(source, /长期记忆不在本地档案里/)
+})
+
 test('IM 只做只读检测，不写 im-connect 配置', () => {
   assert.match(source, /不会修改 IM Connect 的配置/)
   assert.equal(/channels\.json/.test(source), false)

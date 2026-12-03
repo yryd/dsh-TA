@@ -389,7 +389,8 @@ test('完整生命周期：未初始化 → 初始化 → 人设 revision → �
   const destroyed = await callOk(host, 'POST', '/lifecycle/destroy', { confirm: '销毁' })
   assert.equal(destroyed.home, newHome)
   assert.equal(destroyed.removed, true)
-  assert.deepEqual(destroyed.warnings, []) // ReMe 未配置：只销毁 TA 家
+  assert.deepEqual(destroyed.warnings, []) // 默认保留长期记忆：只销毁 TA 家
+  assert.equal(destroyed.reme.action, 'kept')
   assert.equal(existsSync(newHome), false)
   assert.equal(existsSync(home), true, '销毁当前家不能删除旧家')
   assert.equal(readHomeFile(home, 'SOUL.md'), nextSoul)
@@ -544,6 +545,44 @@ test('生命周期进行中新的写请求返回 409 LIFECYCLE_BUSY', async t =>
     'LIFECYCLE_BUSY',
   )
   host.lifecycle.operation = null
+  assert.equal(existsSync(home), true)
+})
+
+test('销毁时可以选择清空长期记忆', async t => {
+  const world = createWorld(t)
+  const { host, raw, root, runtime } = world
+  const home = join(root, 'home')
+  await callOk(host, 'POST', '/home/init', { path: home })
+  raw.remeDataDir = join(root, 'memory')
+  const resetCalls = []
+  host.resetReme = async options => {
+    resetCalls.push(options)
+    return { skipped: false, reset: true, health: 'healthy', warnings: [] }
+  }
+
+  const destroyed = await callOk(host, 'POST', '/lifecycle/destroy', {
+    confirm: '销毁',
+    removeRemeMemory: true,
+    memoryConfirm: '清空记忆',
+  })
+  assert.equal(destroyed.removed, true)
+  assert.equal(destroyed.reme.action, 'cleared')
+  assert.equal(resetCalls.length, 1)
+  assert.equal(resetCalls[0].taHome, home)
+  assert.equal(existsSync(home), false)
+  assert.ok(runtime.calls.some(item => item.op === 'stop' && item.home === home))
+})
+
+test('销毁要清空记忆但未配置目录时返回 400 且不删家', async t => {
+  const world = createWorld(t)
+  const { host, root } = world
+  const home = join(root, 'home')
+  await callOk(host, 'POST', '/home/init', { path: home })
+  await expectSettingsError(call(host, 'POST', '/lifecycle/destroy', {
+    confirm: '销毁',
+    removeRemeMemory: true,
+    memoryConfirm: '清空记忆',
+  }), 400, 'REME_DIR_NOT_CONFIGURED')
   assert.equal(existsSync(home), true)
 })
 

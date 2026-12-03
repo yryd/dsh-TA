@@ -377,6 +377,18 @@ export async function destroy(host, input) {
   }
   const config = host?.config ?? {}
   const home = config.taHome
+  const removeRemeMemory = input?.removeRemeMemory === true
+  if (removeRemeMemory) {
+    if (input?.memoryConfirm !== '清空记忆') {
+      throw badRequest('MEMORY_CONFIRM_REQUIRED', '要清空长期记忆，请输入“清空记忆”确认')
+    }
+    if (typeof config.remeDataDir !== 'string' || config.remeDataDir.length === 0) {
+      throw badRequest(
+        'REME_DIR_NOT_CONFIGURED',
+        '要清空长期记忆，请先在高级配置里填写 ReMe 数据目录',
+      )
+    }
+  }
   // 路径与标记校验必须在停 runtime 之前，避免非法请求打断正在工作的 TA。
   const target = assertDestroyableHome(home, { ctx: host?.ctx })
   const lifecycle = lifecycleOf(host)
@@ -401,27 +413,34 @@ export async function destroy(host, input) {
         }
         throw new SettingsError(500, 'DESTROY_FAILED', `删除 TA 的家失败：${describe(cause)}`)
       }
-      let reme
-      try {
-        reme = await resetRemeWorkspace({
-          config,
-          ctx: host?.ctx,
-          logger: loggerOf(host),
-          taHome: home,
-        })
-      } catch (cause) {
-        reme = { warnings: [`ReMe 数据目录维护失败：${describe(cause)}`] }
+      let reme = { skipped: true, reset: false, reason: 'kept', health: null, warnings: [] }
+      if (removeRemeMemory) {
+        const resetReme = typeof host?.resetReme === 'function' ? host.resetReme : resetRemeWorkspace
+        try {
+          reme = await resetReme({
+            config,
+            ctx: host?.ctx,
+            logger: loggerOf(host),
+            taHome: home,
+          })
+        } catch (cause) {
+          reme = { skipped: true, reset: false, reason: 'error', warnings: [`ReMe 数据目录维护失败：${describe(cause)}`] }
+        }
       }
       warnings.push(...(reme?.warnings ?? []))
-      info(host, `TA 的家已销毁：${home}`)
+      info(host, `TA 的本地档案已删除：${home}${removeRemeMemory ? '（含长期记忆）' : '（保留长期记忆）'}`)
+      const memoryAction = !removeRemeMemory
+        ? 'kept'
+        : (reme?.reset === true ? 'cleared' : 'skipped')
       return {
         home,
         removed: true,
-        reme: reme && {
-          skipped: reme.skipped === true,
-          reset: reme.reset === true,
-          reason: reme.reason ?? null,
-          health: reme.health ?? null,
+        reme: {
+          action: memoryAction,
+          skipped: reme?.skipped === true,
+          reset: reme?.reset === true,
+          reason: reme?.reason ?? null,
+          health: reme?.health ?? null,
         },
         warnings,
       }

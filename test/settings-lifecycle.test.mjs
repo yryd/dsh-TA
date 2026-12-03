@@ -387,6 +387,7 @@ test('destroy 成功：删家、清回顾任务、保留用户任务，ReMe 未�
   assert.equal(host.lifecycle.operation, null)
   assert.deepEqual(schedule.items.map(item => item.id).sort(), ['other-review', 'user-task'])
   assert.deepEqual(result.warnings, [])
+  assert.equal(result.reme.action, 'kept')
 })
 
 test('destroy 允许家本身是工作区根，但拒绝包含其他工作区根的家', async t => {
@@ -721,4 +722,64 @@ test('destroy 前取消并等待当前家的运行中会话', async t => {
   assert.equal(canceled[0].kind, 'hook')
   assert.equal(waited.length, 1)
   assert.equal(existsSync(home), false)
+})
+
+test('destroy 默认保留长期记忆：即使配置了 ReMe 目录也不调用重置', async t => {
+  const dir = tempDir(t)
+  const home = join(dir, 'home')
+  ensureHome(home)
+  const host = makeHost({ home, extraConfig: { remeDataDir: join(dir, 'memory') } })
+  let called = 0
+  host.resetReme = async () => { called += 1; return { reset: true, warnings: [] } }
+
+  const result = await destroy(host, { confirm: '销毁' })
+  assert.equal(result.removed, true)
+  assert.equal(result.reme.action, 'kept')
+  assert.equal(called, 0)
+})
+
+test('destroy 选择清空长期记忆时调用 ReMe 维护并返回 cleared', async t => {
+  const dir = tempDir(t)
+  const home = join(dir, 'home')
+  ensureHome(home)
+  const host = makeHost({ home, extraConfig: { remeDataDir: join(dir, 'memory') } })
+  const calls = []
+  host.resetReme = async options => {
+    calls.push(options)
+    return { skipped: false, reset: true, reason: null, health: 'healthy', warnings: [] }
+  }
+
+  const result = await destroy(host, {
+    confirm: '销毁',
+    removeRemeMemory: true,
+    memoryConfirm: '清空记忆',
+  })
+  assert.equal(result.removed, true)
+  assert.equal(result.reme.action, 'cleared')
+  assert.equal(result.reme.health, 'healthy')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].taHome, home)
+})
+
+test('destroy 要清空记忆但未配置目录或确认词错误时拒绝，且不动 runtime', async t => {
+  const dir = tempDir(t)
+  const home = join(dir, 'home')
+  ensureHome(home)
+  const runtime = makeRuntime({ running: true })
+  const host = makeHost({ home, runtime })
+
+  await assert.rejects(
+    destroy(host, { confirm: '销毁', removeRemeMemory: true, memoryConfirm: '清空记忆' }),
+    error => error.status === 400 && error.code === 'REME_DIR_NOT_CONFIGURED',
+  )
+  assert.equal(existsSync(home), true)
+  assert.equal(runtime.stops, 0)
+
+  const configured = makeHost({ home, runtime: makeRuntime({ running: true }), extraConfig: { remeDataDir: join(dir, 'memory') } })
+  await assert.rejects(
+    destroy(configured, { confirm: '销毁', removeRemeMemory: true, memoryConfirm: '删掉' }),
+    error => error.status === 400 && error.code === 'MEMORY_CONFIRM_REQUIRED',
+  )
+  assert.equal(existsSync(home), true)
+  assert.equal(configured.runtime.stops, 0)
 })

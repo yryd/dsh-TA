@@ -156,11 +156,13 @@ export class RuntimeManager {
 ```js
 export function createLifecycleQueue() // (fn) => Promise，串行执行
 export async function reincarnate(host, input) // input { newHome, confirm:'转生' }
-export async function destroy(host, input)     // input { confirm:'销毁' }
+export async function destroy(host, input)     // input { confirm:'销毁', removeRemeMemory?:boolean, memoryConfirm?:'清空记忆' }
 export async function initializeHome(host, input) // input { path }
 ```
 
 `host = { ctx, config, runtime, lifecycle, queue, logger, configEditor }`。
+销毁输入：`{ confirm:'销毁', removeRemeMemory?:boolean, memoryConfirm?:'清空记忆' }`；
+响应：`{ home, removed, reme:{ action:'kept'|'cleared'|'skipped', ... }, warnings }`。
 `lifecycle` 是可变对象：`{ operation: null | 'reincarnating' | 'destroying' }`。
 所有写操作在同一 queue 中串行。转生/销毁失败要恢复到可用 runtime（转生）或返回明确错误（销毁）。
 `initializeHome` 同时承担“已有 TA 缺标记补写”：家已存在且有人设时只补标记、不覆盖。
