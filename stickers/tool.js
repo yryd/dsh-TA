@@ -8,10 +8,15 @@ import { todayText, writeAtomic } from '../storage.js'
 const MAX_PER_DAY = 12
 const MIN_GAP_MS = 30 * 60 * 1000
 
-function cooldown(config, state) {
+function sessionCooldown(config, state, sessionId) {
   const today = todayText(config)
-  if (state.day !== today) return { count: 0 }
-  return { count: Number(state.count) || 0 }
+  const sessions = state && typeof state.sessions === 'object' && state.sessions !== null ? state.sessions : {}
+  const previous = sessions[String(sessionId)] ?? {}
+  return {
+    sessions,
+    previous,
+    count: previous.day === today ? Number(previous.count) || 0 : 0,
+  }
 }
 
 export function stickerTool(ctx, config) {
@@ -55,9 +60,11 @@ export function stickerTool(ctx, config) {
       if (!emotion) throw new Error('emotion is required')
       const state = readStickerState(config)
       const today = todayText(config)
-      const count = cooldown(config, state).count
-      if (count >= MAX_PER_DAY) throw new Error('今天表情已经够多了')
-      if (Number.isFinite(state.lastAt) && Date.now() - state.lastAt < MIN_GAP_MS) {
+      const session = exec?.agent?.session
+      const sessionId = String(session?.id ?? 'unknown')
+      const cooldown = sessionCooldown(config, state, sessionId)
+      if (cooldown.count >= MAX_PER_DAY) throw new Error('今天表情已经够多了')
+      if (Number.isFinite(cooldown.previous.lastAt) && Date.now() - cooldown.previous.lastAt < MIN_GAP_MS) {
         throw new Error('刚刚已经发过表情，先缓一缓')
       }
       const selected = selectSticker(config, emotion, args?.variant)
@@ -70,8 +77,7 @@ export function stickerTool(ctx, config) {
       if (!source) throw new Error('表情文件不可用')
       copyFileSync(source, destination)
       const image = `/api/dsh-ta/stickers/${encodeURIComponent(selected.pack)}/${encodeURIComponent(selected.version)}/${encodeURIComponent(selected.variant)}/${selected.file.split('/').map(encodeURIComponent).join('/')}`
-      const session = exec?.agent?.session
-      const isIm = String(session?.id ?? '').startsWith('dsh-im-session-')
+      const isIm = sessionId.startsWith('dsh-im-session-')
       if (isIm) {
         try {
           const turn = ctx.agents?.turnBoundaryOf?.(session)?.lastTurn
@@ -90,9 +96,10 @@ export function stickerTool(ctx, config) {
         ...state,
         activePack: `${selected.pack}@${selected.version}`,
         activeVariant: selected.variant,
-        day: today,
-        count: count + 1,
-        lastAt: Date.now(),
+        sessions: {
+          ...cooldown.sessions,
+          [sessionId]: { day: today, count: cooldown.count + 1, lastAt: Date.now() },
+        },
       }, null, 2) + '\n')
       return {
         ok: true,

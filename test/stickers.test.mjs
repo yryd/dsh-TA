@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { activePack, listPacks } from '../stickers/load.js'
@@ -101,4 +101,16 @@ test('apply registers ta_sticker when a pack is installed', () => {
   }
   apply(ctx, { taHome: dir, presets: ['ta'], captureEnabled: false })
   assert.ok(registered.includes('ta_sticker'))
+})
+
+test('sticker cooldown is isolated per session', async () => {
+  const { config } = fixture()
+  const tool = stickerTool({}, config)
+  await tool.execute({ emotion: '开心' }, { agent: { session: { id: 'web-a' } } })
+  await tool.execute({ emotion: '开心' }, { agent: { session: { id: 'web-b' } } })
+  await assert.rejects(() => tool.execute({ emotion: '开心' }, { agent: { session: { id: 'web-a' } } }), /缓一缓/)
+  const state = JSON.parse(readFileSync(join(config.taHome, 'state/stickers.json'), 'utf8'))
+  assert.ok(state.sessions['web-a'])
+  assert.ok(state.sessions['web-b'])
+  assert.equal(state.lastAt, undefined)
 })
