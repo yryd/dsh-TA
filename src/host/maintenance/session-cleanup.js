@@ -249,21 +249,40 @@ export async function processCleanupQueue({ ctx, config, logger } = {}) {
 /** 启动恢复：找出已成功完成但没被删掉的维护会话并清理。 */
 export async function recoverMaintenanceSessions({ ctx, config, logger } = {}) {
   const results = []
-  let records = []
+  const headers = []
+  // 优先直接读持久化列表，避免启动早期 sessionQuery 还没就绪。
   try {
-    records = await ctx.get?.('sessionQuery')?.filterSessions?.([{ kind: 'cwd', values: [config.taHome] }]) ?? []
+    const persistence = ctx.get?.('sessionPersistence')
+    if (persistence?.list) {
+      const entries = await persistence.list()
+      for (const entry of entries ?? []) {
+        const header = entry?.header ?? entry
+        if (header?.id) headers.push(header)
+      }
+    }
   } catch {
-    return results
+    /* fall through to query */
   }
-  for (const record of records) {
-    const header = record?.header
-    if (!maintenanceHeader(header, config)) continue
-    if (latestCompletion(config, header.id)?.success !== true) continue
-    if (ctx.get?.('sessions')?.get?.(header.id) !== undefined) continue
+  if (headers.length === 0) {
     try {
-      results.push(await cleanupSession({ ctx, config, sessionId: header.id, logger }))
+      const records = await ctx.get?.('sessionQuery')?.filterSessions?.([{ kind: 'cwd', values: [config.taHome] }]) ?? []
+      for (const record of records) headers.push(record?.header)
+    } catch {
+      return results
+    }
+  }
+  const seen = new Set()
+  for (const header of headers) {
+    const id = header?.id
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    if (!maintenanceHeader(header, config)) continue
+    if (latestCompletion(config, id)?.success !== true) continue
+    if (ctx.get?.('sessions')?.get?.(id) !== undefined) continue
+    try {
+      results.push(await cleanupSession({ ctx, config, sessionId: id, logger }))
     } catch (error) {
-      results.push({ status: 'pending', sessionId: header.id, reason: error instanceof Error ? error.message : String(error) })
+      results.push({ status: 'pending', sessionId: id, reason: error instanceof Error ? error.message : String(error) })
     }
   }
   return results
