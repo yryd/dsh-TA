@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalizeConfig } from '../src/host/config.js'
 import { ensureHome } from '../src/host/settings/home.js'
-import { ROOT, dispatch, mountSettingsRoutes } from '../src/host/settings/routes.js'
+import { ROOT, dispatch } from '../src/host/settings/routes.js'
+import { mountSettingsRoutes } from '../src/host/settings/http.js'
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8' }
 
