@@ -7,9 +7,8 @@
 # The dsh-ta bundle registers its own tools; this preset defines the host
 # tool surface that the adapter gates and extends.
 #
-# 0.4 起维护由插件内定时器直调模型，不再创建或调度 ta-review 回顾任务。
-# 旧回顾日程任务由升级迁移清理；本文件不再提供 ta-review 示例。
-# 如果你保留自己手写的 ta-review preset，它只作为旧会话兼容，不参与维护。
+# 0.4 的维护由插件内定时器在 23:00 直调模型，不创建会话，
+# 因此只需要 ta 这一个 preset。
 
 - insert:
     - id: preset-ta

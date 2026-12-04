@@ -1,8 +1,8 @@
 /**
  * dsh-ta: Ta's DSH adapter.
  *
- * Host half: identity, gates, capture, review, outings, jurisdiction reads,
- * settings/lifecycle API, and the settings surface shared with the client half.
+ * Host half wiring: persona/capability prompt sections, tools, capture/runtime,
+ * maintenance engine, and the settings/lifecycle API.
  */
 
 import { disposeAgent, syncAgent } from './tools/index.js'

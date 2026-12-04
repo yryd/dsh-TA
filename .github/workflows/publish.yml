@@ -56,7 +56,7 @@ jobs:
         if: steps.guard.outputs.skip == 'false'
         run: |
           node --check index.js
-          node --check client.js
+          node --check src/client/client.js
           npm test
           npm run check
 

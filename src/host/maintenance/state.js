@@ -89,7 +89,7 @@ export function runIdFor(config, nowMs = Date.now()) {
 
 /**
  * 判断当前是否应当启动一次主运行。
- * 返回 { due, reason, runDate, attemptsToday, weekly }；不修改传入的 state。
+ * 返回 { due, reason, runDate, attemptsToday }；不修改传入的 state。
  */
 export function evaluateMaintenance(state, config, nowMs = Date.now()) {
   const runDate = localDateText(config, nowMs)

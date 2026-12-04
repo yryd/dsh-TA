@@ -6,11 +6,10 @@ dsh-TA 记录 **DSH 内的 Ta agent 花销**，用于查看累计用量、估算
 
 ## 计入范围
 
-- 日常聊天（Web / 飞书）
-- 23:00 回顾
-- 22:45 辖区外出
-- 心跳 life 会话
-- 其他以 `ta` / `ta-review` 运行的 DSH 会话
+- 日常聊天（Web / 飞书，`category: chat`）
+- 插件内每日维护的直调模型调用（`category: maintenance`）
+- 22:45 辖区外出（`category: outing`）
+- 心跳 life 会话（`category: heartbeat`）
 
 ## 不计入
 
@@ -37,11 +36,11 @@ $TA_HOME/state/usage/
 - 价格表版本
 - 估算 CNY
 
-相同 `session:turn` 在汇总时只计一次；正常事件流不会重复写入。
+维护的同一 run 会发多次模型请求，用 `callId` 区分，不会被当成重复记录合并；没有 `callId` 的记录按 `session:turn` 去重。
 
 ## 价格
 
-默认价格表在 `usage/pricing.js`，单位是 **CNY / 百万 token**，只是估算。
+默认价格表在 `src/host/usage/pricing.js`，单位是 **CNY / 百万 token**，只是估算。
 
 用户可覆盖：
 

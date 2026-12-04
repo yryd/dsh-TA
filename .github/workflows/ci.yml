@@ -26,7 +26,7 @@ jobs:
         run: npm ci
 
       - name: Syntax check
-        run: node --check index.js && node --check client.js
+        run: node --check index.js && node --check src/client/client.js
 
       - name: Test
         run: npm test
@@ -42,7 +42,7 @@ jobs:
             const info = JSON.parse(fs.readFileSync("/tmp/dsh-ta-pack.json", "utf8"))[0];
             const files = info.files.map(f => f.path);
             const required = [
-              "package.json", "index.js", "client.js", "cordis.patch.yml",
+              "package.json", "index.js", "src/client/client.js", "src/host/index.js", "cordis.patch.yml",
               "README.md", "CHANGELOG.md", "LICENSE", "icon.svg", "docs/presets.example.yml",
               "locale/zh.json", "locale/en.json"
             ];

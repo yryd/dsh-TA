@@ -2,6 +2,8 @@
 
 本包是纯 JavaScript，发布就是版本化的 npm 包加对应的 Git tag。
 
+0.4 结构重整后，包入口是根 `index.js`（薄壳），Host 实现位于 `src/host/`，设置页客户端是单文件 `src/client/client.js`（`package.json` 的 `exports["./client"]` 指向它）。
+
 ## 1. 准备
 
 ```bash
@@ -17,7 +19,9 @@ npm pack --dry-run
 npm test && npm run check && npm pack --dry-run
 ```
 
-测试数量以 `npm test` 输出为准（2026-12-04 本机为 277 项通过）。不要直接把本文档里的数字抄进发布说明。
+测试数量以 `npm test` 输出为准（2026-12-04 本机为 244 项通过）。不要直接把本文档里的数字抄进发布说明。
+
+发布前还要确认 CI 工作流的语法检查路径已指向当前文件布局（`index.js`、`src/client/client.js`），不要继续检查已删除的根 `client.js`。
 
 `npm run check` 验证：
 
@@ -28,9 +32,10 @@ npm test && npm run check && npm pack --dry-run
 
 另外确认 `npm pack --dry-run` 的文件列表里包含：
 
-- `maintenance/`（维护引擎、状态机、素材收集、LLM 封装、锁与账本）
-- `records.js`（纠正与 SOUL 建议队列）
-- `settings/migration.js`（旧家迁移）
+- `index.js`（根入口薄壳：`export * from './src/host/index.js'`）
+- `src/host/`（Host 实现：storage/、state/、tools/、maintenance/、settings/、usage/ 等）
+- `src/client/client.js`（设置页客户端；DSH 客户端插件只加载这一个文件）
+- `cordis.patch.yml`（bundle patch：`dsh-ta` 插件行 + `ta` preset）
 
 ## 2. 版本与 changelog
 
@@ -85,9 +90,9 @@ dsh plugin --profile <profile> add dsh-ta
 - 配置能读写并即时生效；
 - 状态页能显示四件套状态、维护状态与最近运行；
 - 人设页只编辑 SOUL 与称呼；
-- 旧家迁移卡片和 SOUL 建议队列按预期出现。
+- SOUL 建议队列按预期出现。
 
-0.4 的维护不创建回顾会话；升级后还要确认旧回顾日程任务已被清理。
+0.4 的维护由插件内定时器直调模型，不创建会话；发布后确认 23:00 触发、`state/runs.jsonl` 与状态页显示一致。
 
 ## 回滚
 

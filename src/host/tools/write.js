@@ -39,7 +39,7 @@ export function createWriteTools(ctx, config) {
     ),
     stringTool(
       'ta_wiki_write',
-      'Write one topic page under 认识/. 认识/USER.md is maintained by Ta\'s weekly task and cannot be written here.',
+      'Write one topic page under 认识/. 认识/USER.md is maintained by Ta and cannot be written here.',
       {
         type: 'object',
         additionalProperties: false,
@@ -92,7 +92,7 @@ export function createWriteTools(ctx, config) {
     ),
     stringTool(
       'ta_correction_record',
-      'Record a correction the user made about their own preferences, facts, or rules. It is injected into later conversations until the weekly task integrates it.',
+      'Record a correction the user made about their own preferences, facts, or rules. It is injected into later conversations.',
       {
         type: 'object',
         additionalProperties: false,
