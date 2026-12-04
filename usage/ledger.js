@@ -121,7 +121,6 @@ export class UsageLedger {
     } catch {
       preset = undefined
     }
-    if (preset === 'ta-review') return 'review'
     const id = String(session.id ?? '')
     if (id.startsWith('dsh-im-session-')) return 'chat'
     const internal = readInternalSessions(this.config)
