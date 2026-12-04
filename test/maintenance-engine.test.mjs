@@ -297,3 +297,13 @@ test('手动运行在当天已成功后仍可触发', async () => {
   assert.equal(again.started, true)
   await engine.whenIdle()
 })
+
+test('旧家 USER.md 未确认迁移前不自动跑维护', async () => {
+  const { home, engine } = fixture()
+  writeFileSync(join(home, 'state/migration.json'), JSON.stringify({
+    version: 1, legacyUserPresent: true, legacyUserConfirmed: false, warnings: [],
+  }))
+  const result = await engine.tick(NOW)
+  assert.equal(result.skipped, 'legacy-confirm-pending')
+  assert.equal(readRuns({ taHome: home }).length, 0)
+})

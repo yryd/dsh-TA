@@ -502,3 +502,111 @@ test('销毁路由已移除：POST /lifecycle/destroy 返回 404', async t => {
   assert.equal(result.json.ok, false)
   assert.equal(result.json.error.code, 'NOT_FOUND')
 })
+
+// ---------------------------------------------------------------------------
+// 0.4 新增端点
+// ---------------------------------------------------------------------------
+
+test('GET/PUT /settings/address 读写称呼', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+  const initial = await call(route.handler, { method: 'GET', url: `${ROOT}/settings/address` })
+  assert.equal(initial.status, 200)
+  assert.equal(initial.json.data.addressAs, '')
+
+  const saved = await call(route.handler, jsonCall('PUT', '/settings/address', { addressAs: '  小禾  ' }))
+  assert.equal(saved.status, 200)
+  assert.equal(saved.json.data.addressAs, '小禾')
+  assert.equal(world.config.addressAs, '小禾')
+
+  const empty = await call(route.handler, jsonCall('PUT', '/settings/address', { addressAs: '' }))
+  assert.equal(empty.json.data.addressAs, '')
+  assert.equal(world.config.addressAs, '')
+})
+
+test('GET /soul-proposals 与 accept/reject', async t => {
+  const world = withWorld(t)
+  const { addSoulProposal } = await import('../records.js')
+  const proposal = addSoulProposal(world.config, { text: '先问再答', reason: '减少误解' })
+  const route = mountedRoute(world.host)
+
+  const list = await call(route.handler, { method: 'GET', url: `${ROOT}/soul-proposals` })
+  assert.equal(list.status, 200)
+  assert.equal(list.json.data.pending, 1)
+  assert.equal(list.json.data.proposals[0].id, proposal.id)
+
+  const stale = await call(route.handler, jsonCall('POST', `/soul-proposals/${encodeURIComponent(proposal.id)}/accept`, {
+    revision: `sha256:${'0'.repeat(64)}`,
+  }))
+  assert.equal(stale.status, 409)
+  assert.equal(stale.json.error.code, 'PROPOSAL_STALE')
+
+  const accepted = await call(route.handler, jsonCall('POST', `/soul-proposals/${encodeURIComponent(proposal.id)}/accept`, {
+    revision: proposal.baseRevision,
+  }))
+  assert.equal(accepted.status, 200)
+  assert.equal(accepted.json.data.accepted, true)
+  assert.match(readFileSync(join(world.home, 'SOUL.md'), 'utf8'), /先问再答/)
+
+  const second = addSoulProposal(world.config, { text: '不要熬夜', reason: '健康' })
+  const rejected = await call(route.handler, jsonCall('POST', `/soul-proposals/${encodeURIComponent(second.id)}/reject`, {}))
+  assert.equal(rejected.status, 200)
+  assert.equal(rejected.json.data.proposal.status, 'rejected')
+  assert.doesNotMatch(readFileSync(join(world.home, 'SOUL.md'), 'utf8'), /不要熬夜/)
+})
+
+test('GET/POST /migration/user 确认旧 USER.md 迁移', async t => {
+  const world = withWorld(t)
+  writeFileSync(join(world.home, 'USER.md'), '旧的用户设定全文')
+  mkdirSync(join(world.home, 'state'), { recursive: true })
+  writeFileSync(join(world.home, 'state/migration.json'), JSON.stringify({
+    version: 1, legacyUserPresent: true, legacyUserConfirmed: false, warnings: ['旧记录'],
+  }))
+  const route = mountedRoute(world.host)
+
+  const info = await call(route.handler, { method: 'GET', url: `${ROOT}/migration/user` })
+  assert.equal(info.status, 200)
+  assert.equal(info.json.data.present, true)
+  assert.equal(info.json.data.confirmed, false)
+  assert.equal(info.json.data.content, '旧的用户设定全文')
+
+  const result = await call(route.handler, jsonCall('POST', '/migration/user', {
+    confirmed: true, destination: 'recognize',
+  }))
+  assert.equal(result.status, 200)
+  assert.equal(result.json.data.confirmed, true)
+  assert.match(readFileSync(join(world.home, '认识/USER.md'), 'utf8'), /旧的用户设定全文/)
+
+  const status = await call(route.handler, { method: 'GET', url: `${ROOT}/status` })
+  assert.equal(status.json.data.migration.legacyUserConfirmed, true)
+})
+
+test('POST /maintenance/run 异步返回 202，运行中返回 409', async t => {
+  const world = withWorld(t)
+  let calls = 0
+  world.host.runtime.runMaintenanceNow = () => {
+    calls += 1
+    return calls === 1
+      ? { started: true, runId: 'run-manual', runDate: '2026-12-04' }
+      : { started: false, reason: 'running' }
+  }
+  const route = mountedRoute(world.host)
+  const started = await call(route.handler, jsonCall('POST', '/maintenance/run', {}))
+  assert.equal(started.status, 202)
+  assert.equal(started.json.data.started, true)
+  assert.equal(started.json.data.runId, 'run-manual')
+  const busy = await call(route.handler, jsonCall('POST', '/maintenance/run', {}))
+  assert.equal(busy.status, 409)
+  assert.equal(busy.json.error.code, 'MAINTENANCE_NOT_STARTED')
+})
+
+test('GET /runs/latest 返回最近运行与状态', async t => {
+  const world = withWorld(t)
+  const { appendRun } = await import('../maintenance/runs.js')
+  appendRun(world.config, { runId: 'run-1', runDate: '2026-12-04', status: 'ok', stages: [], artifacts: [] })
+  const route = mountedRoute(world.host)
+  const result = await call(route.handler, { method: 'GET', url: `${ROOT}/runs/latest` })
+  assert.equal(result.status, 200)
+  assert.equal(result.json.data.run.runId, 'run-1')
+  assert.equal(result.json.data.state.lastSuccessDate ?? null, null)
+})

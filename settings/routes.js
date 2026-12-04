@@ -102,7 +102,7 @@ const ROUTES = [
         const result = acceptSoulProposal(host.config, decodeURIComponent(params[0]), { revision: body?.revision })
         return { accepted: true, proposal: result.proposal, revision: result.revision }
       } catch (error) {
-        return mapRecordError(error)
+        throw mapRecordError(error)
       }
     },
   },
@@ -113,7 +113,7 @@ const ROUTES = [
       try {
         return { rejected: true, proposal: rejectSoulProposal(host.config, decodeURIComponent(params[0])) }
       } catch (error) {
-        return mapRecordError(error)
+        throw mapRecordError(error)
       }
     },
   },

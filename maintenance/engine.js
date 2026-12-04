@@ -16,6 +16,7 @@ import {
 } from '../life.js'
 import { calculateCost, loadPricing } from '../usage/pricing.js'
 import { imModeFor } from '../settings/im.js'
+import { readMigrationState } from '../settings/migration.js'
 import { collectAllMaterials, formatMaterialsForPrompt } from './collect.js'
 import { readConsumption, writeConsumption, markConsumed } from './consumption.js'
 import { readSessionCursors, writeSessionCursors } from './cursors.js'
@@ -142,6 +143,11 @@ export class MaintenanceEngine {
   async tick(nowMs = this.now()) {
     if (this.isRunning()) return { skipped: 'running' }
     if (this.config.maintenanceEnabled !== true) return { skipped: 'disabled' }
+    const migration = readMigrationState(this.config)
+    // 旧家升级：旧 USER.md 未确认迁移前不自动跑维护，避免按旧语义写四件套。
+    if (migration.legacyUserPresent === true && migration.legacyUserConfirmed !== true) {
+      return { skipped: 'legacy-confirm-pending' }
+    }
     const state = readMaintenanceState(this.config)
     const evaluation = evaluateMaintenance(state, this.config, nowMs)
     if (!evaluation.due) return { skipped: evaluation.reason, evaluation }
