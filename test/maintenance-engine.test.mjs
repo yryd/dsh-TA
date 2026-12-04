@@ -1,0 +1,299 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { normalizeConfig } from '../config.js'
+import { MaintenanceEngine } from '../maintenance/engine.js'
+import { readConsumption } from '../maintenance/consumption.js'
+import { readMaintenanceState } from '../maintenance/state.js'
+import { readRuns } from '../maintenance/runs.js'
+import { acquireMaintenanceLock } from '../maintenance/lock.js'
+import { readSessionCursors } from '../maintenance/cursors.js'
+
+const RUN_DATE = '2026-12-04'
+const NOW = Date.UTC(2026, 11, 4, 15, 5, 0) // 23:05 +08:00
+
+const RECENT_OK = [
+  '# 最近记着的事',
+  '> 截至 2026-12-04。只放还热着的。',
+  '',
+  '## 还热着',
+  '- 整理旧书时翻到高中笔记',
+  '',
+  '## 还没放下',
+  '- 旧书店要关门',
+  '',
+  '## 当前在意',
+  '- 想把纸箱里的东西分好类',
+  '',
+  '## 最近改变我的',
+  '- 发现自己还是会为旧东西停下来',
+  '',
+  '## 还带着的上下文',
+  '- 周末再去一趟旧书店',
+].join('\n')
+
+const SELF_OK = [
+  '# 我现在的样子',
+  '',
+  '## 我的性子',
+  '- 慢一点，但会做完',
+  '',
+  '## 我在意什么',
+  '- 连续性',
+  '',
+  '## 我怎么说话做事',
+  '- 直接',
+  '',
+  '## 我最近的变化',
+  '- 开始主动整理旧物',
+  '',
+  '## 我如何看待这段生活',
+  '- 日子在往前走',
+].join('\n')
+
+const USER_OK = [
+  '# 我认识的这个人',
+  '',
+  '## 对方告诉我的',
+  '- 喜欢青绿色',
+  '',
+  '## 我观察到的',
+  '- 晚上更有精神',
+  '',
+  '## 我们之间',
+  '- 说话不用太客气',
+  '',
+  '## 还不确定',
+  '- 对旧书的具体偏好',
+].join('\n')
+
+function fixture({ configExtra = {}, scripts = {} } = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'dsh-ta-engine-'))
+  const config = normalizeConfig({
+    taHome: home, timezone: 'Asia/Shanghai', maintenanceTime: '23:00', ...configExtra,
+  })
+  for (const dir of ['diary', 'outings', 'notes', 'state', 'self', '认识']) {
+    mkdirSync(join(home, dir), { recursive: true })
+  }
+  writeFileSync(join(home, 'SOUL.md'), '# 我是谁\n\n## 我在意的事\n- 连续性\n- 真实\n')
+  const calls = []
+  const handlers = {
+    'diary': () => ({ ok: true, text: '今天在家整理旧书，翻到高中时的笔记。', usage: { uncachedInput: 100, cacheRead: 0, cacheWrite: 0, output: 40 } }),
+    'recent:judgment': () => ({ ok: true, text: '{"decision":"UPDATE","reason":"出现新的事","changes":["整理旧书"],"decay":[]}', usage: null }),
+    'recent:writing': () => ({ ok: true, text: RECENT_OK, usage: null }),
+    'self:judgment': () => ({ ok: true, text: '{"decision":"UPDATE","reason":"自我理解有变化","changes":["主动整理"],"decay":[]}', usage: null }),
+    'self:writing': () => ({ ok: true, text: SELF_OK, usage: null }),
+    'user:judgment': () => ({ ok: true, text: '{"decision":"UPDATE","reason":"稳定模式","changes":["喜欢青绿色"],"decay":[]}', usage: null }),
+    'user:writing': () => ({ ok: true, text: USER_OK, usage: null }),
+    'emotion': () => ({ ok: true, text: '{"update":false}', usage: null }),
+    ...scripts,
+  }
+  const llm = {
+    selection: { provider: 'deepseek-official', model: 'deepseek-flash' },
+    available() { return this.selection },
+    async call(params) {
+      calls.push({ stage: params.stage, input: params.input?.slice(0, 200) })
+      const handler = handlers[params.stage]
+      if (!handler) throw new Error(`unexpected stage ${params.stage}`)
+      return handler(params)
+    },
+  }
+  const sessionQuery = {
+    async filterSessions() { return [{ header: { id: 's1', cwd: home, agentPreset: 'ta', createdAt: 1 } }] },
+    async listEvents() {
+      return [
+        { sessionId: 's1', seq: 1, type: 'user/message', time: Date.UTC(2026, 11, 4, 1, 0, 0), surface: 'model-context' },
+        { sessionId: 's1', seq: 2, type: 'assistant/message', time: Date.UTC(2026, 11, 4, 1, 1, 0), surface: 'model-context' },
+      ]
+    },
+    async readEvent({ seq }) {
+      const event = seq === 1
+        ? { type: 'user/message', seq: 1, time: Date.UTC(2026, 11, 4, 1, 0, 0), data: { role: 'user', id: 'u1', source: { kind: 'user' }, content: [{ type: 'text', text: '今天想整理旧书' }] } }
+        : { type: 'assistant/message', seq: 2, time: Date.UTC(2026, 11, 4, 1, 1, 0), data: { message: { role: 'assistant', id: 'a1', source: { kind: 'model' }, content: [{ type: 'text', text: '好啊' }] } } }
+      return { target: event }
+    },
+  }
+  const ctx = { get: name => (name === 'sessionQuery' ? sessionQuery : undefined) }
+  const engine = new MaintenanceEngine({
+    ctx, config, logger: { warn() {} }, llm,
+    tickIntervalMs: 1e9, outingWaitMs: 0, now: () => NOW,
+  })
+  return { home, config, engine, llm, calls }
+}
+
+test('完整日常运行：日记 + RECENT 落盘，写 runs/消费/状态/游标', async () => {
+  const { home, config, engine } = fixture()
+  const started = engine.runNow({ nowMs: NOW })
+  assert.equal(started.started, true)
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  assert.equal(readFileSync(join(home, 'diary/2026-12-04.md'), 'utf8').trim(), '今天在家整理旧书，翻到高中时的笔记。')
+  assert.match(readFileSync(join(home, 'RECENT-MEMORY.md'), 'utf8'), /整理旧书时翻到高中笔记/)
+
+  const runs = readRuns(config)
+  assert.equal(runs.length, 1)
+  assert.equal(runs[0].status, 'ok')
+  assert.equal(runs[0].runDate, '2026-12-04')
+  assert.deepEqual(runs[0].artifacts.sort(), ['RECENT-MEMORY.md', 'diary/2026-12-04.md'])
+  assert.ok(runs[0].stages.some(stage => stage.stage === 'emotion' && stage.status === 'skipped'))
+  assert.ok(runs[0].usage.uncachedInput >= 100)
+
+  const consumption = readConsumption(config)
+  const chatId = 'chat:s1:2026-12-04'
+  assert.ok(consumption.materials[chatId].artifacts['diary/2026-12-04.md'])
+  assert.ok(consumption.materials[chatId].artifacts['RECENT-MEMORY.md'])
+
+  const state = readMaintenanceState(config)
+  assert.equal(state.lastSuccessDate, '2026-12-04')
+  assert.equal(state.attemptsToday, 1)
+  assert.equal(state.currentRun, null)
+  assert.equal(readSessionCursors(config).sessions.s1.lastSeq, 2)
+  assert.equal(existsSync(join(home, 'state/maintenance.lock')), false)
+})
+
+test('判断为 NO_UPDATE 时不写文件、不消费该素材', async () => {
+  const { home, config, engine } = fixture({
+    scripts: {
+      'recent:judgment': () => ({ ok: true, text: '{"decision":"NO_UPDATE","reason":"没有新事实"}' }),
+    },
+  })
+  engine.runNow({ nowMs: NOW })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  assert.equal(existsSync(join(home, 'RECENT-MEMORY.md')), false)
+  const consumption = readConsumption(config)
+  assert.equal(consumption.materials['chat:s1:2026-12-04'].artifacts['RECENT-MEMORY.md'], undefined)
+  assert.ok(consumption.materials['chat:s1:2026-12-04'].artifacts['diary/2026-12-04.md'])
+  const run = readRuns(config)[0]
+  const recent = run.stages.find(stage => stage.stage === 'recent')
+  assert.equal(recent.decision, 'NO_UPDATE')
+  assert.equal(recent.artifact, null)
+})
+
+test('判断 JSON 连续失败：保留旧 RECENT、记 partial、不写 lastSuccessDate', async () => {
+  const { home, config, engine } = fixture({
+    scripts: {
+      'recent:judgment': () => ({ ok: true, text: '这不是 JSON' }),
+    },
+  })
+  writeFileSync(join(home, 'RECENT-MEMORY.md'), '# 旧的 RECENT\n## 还热着\n- 旧内容\n')
+  engine.runNow({ nowMs: NOW })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'partial')
+  assert.equal(result.success, false)
+  assert.match(readFileSync(join(home, 'RECENT-MEMORY.md'), 'utf8'), /旧内容/)
+  const state = readMaintenanceState(config)
+  assert.equal(state.lastSuccessDate, null)
+  assert.ok(state.nextRetryAt)
+  const run = readRuns(config)[0]
+  assert.equal(run.stages.find(stage => stage.stage === 'recent').status, 'failed')
+})
+
+test('日记写作不合格时保留旧文件，后续 RECENT 仍继续', async () => {
+  const { home, config, engine } = fixture({
+    scripts: {
+      'diary': () => ({ ok: true, text: '作为 AI 我不能写日记' }),
+    },
+  })
+  engine.runNow({ nowMs: NOW })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'partial')
+  assert.equal(existsSync(join(home, 'diary/2026-12-04.md')), false)
+  assert.ok(existsSync(join(home, 'RECENT-MEMORY.md')))
+})
+
+test('模型 max-tokens 视为阶段失败', async () => {
+  const { home, config, engine } = fixture({
+    scripts: {
+      'recent:judgment': () => ({ ok: false, code: 'MAX_TOKENS', message: 'max-tokens', usage: null }),
+    },
+  })
+  engine.runNow({ nowMs: NOW })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'partial')
+  assert.equal(existsSync(join(home, 'RECENT-MEMORY.md')), false)
+  const run = readRuns(config)[0]
+  assert.equal(run.stages.find(stage => stage.stage === 'recent').error, 'MAX_TOKENS')
+})
+
+test('已有当天日记时跳过而不是覆盖', async () => {
+  const { home, config, engine } = fixture()
+  writeFileSync(join(home, 'diary/2026-12-04.md'), '更早写下的日记。\n')
+  engine.runNow({ nowMs: NOW })
+  await engine.whenIdle()
+  assert.equal(readFileSync(join(home, 'diary/2026-12-04.md'), 'utf8').trim(), '更早写下的日记。')
+  const run = readRuns(config)[0]
+  assert.equal(run.stages.find(stage => stage.stage === 'diary').reason, 'diary-exists')
+})
+
+test('周更打开后写 self/认识，并归档旧 self', async () => {
+  const { home, config, engine } = fixture({
+    configExtra: { weeklyUpdateEnabled: true, weeklyDay: 5 }, // 2026-12-04 是周五
+  })
+  mkdirSync(join(home, 'self'), { recursive: true })
+  writeFileSync(join(home, 'self/ME.md'), '# 旧的我\n')
+  engine.runNow({ nowMs: NOW })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  assert.match(readFileSync(join(home, 'self/ME.md'), 'utf8'), /我现在的样子/)
+  assert.match(readFileSync(join(home, '认识/USER.md'), 'utf8'), /我认识的这个人/)
+  const history = readFileSync(join(home, 'self/history', readDirOf(join(home, 'self/history'))[0]), 'utf8')
+  assert.match(history, /旧的我/)
+  const state = readMaintenanceState(config)
+  assert.equal(state.weekly.lastSuccessAnchor, '2026-12-04')
+})
+
+function readDirOf(path) {
+  return readdirSync(path).sort()
+}
+
+test('锁被占用时跳过且不记一次运行', async () => {
+  const { config, engine } = fixture()
+  acquireMaintenanceLock(config, { runId: 'other', runDate: RUN_DATE })
+  const result = engine.runNow({ nowMs: NOW })
+  const finished = await engine.whenIdle()
+  assert.equal(result.started, true)
+  assert.equal(finished.skipped, 'locked')
+  assert.equal(readRuns(config).length, 0)
+})
+
+test('辖区 outing 未结束时记录 outing-active 但继续跑', async () => {
+  const { home, config, engine } = fixture()
+  writeFileSync(join(home, 'state/outing.json'), JSON.stringify({
+    day: '2026-12-04',
+    count: 1,
+    active: { id: 'x', destination: '辖区', startedAt: new Date(NOW).toISOString(), date: '2026-12-04' },
+  }))
+  engine.runNow({ nowMs: NOW })
+  await engine.whenIdle()
+  const run = readRuns(config)[0]
+  const collect = run.stages.find(stage => stage.stage === 'collect')
+  assert.equal(collect.decision, 'outing-active')
+  assert.ok(existsSync(join(home, 'diary/2026-12-04.md')))
+})
+
+test('tick 依据状态机触发，成功后当天不再触发', async () => {
+  const { engine, config } = fixture()
+  const before = await engine.tick(Date.UTC(2026, 11, 4, 10, 0, 0))
+  assert.equal(before.skipped, 'before-time')
+  const started = await engine.tick(NOW)
+  assert.equal(started.started, true)
+  await engine.whenIdle()
+  const after = await engine.tick(NOW + 60_000)
+  assert.equal(after.skipped, 'already-succeeded')
+  assert.equal(readMaintenanceState(config).lastSuccessDate, '2026-12-04')
+})
+
+test('手动运行在当天已成功后仍可触发', async () => {
+  const { engine, config } = fixture()
+  engine.runNow({ nowMs: NOW })
+  await engine.whenIdle()
+  const state = readMaintenanceState(config)
+  state.lastSuccessDate = '2026-12-04'
+  writeFileSync(join(config.taHome, 'state/maintenance-state.json'), JSON.stringify(state))
+  const again = engine.runNow({ nowMs: NOW + 60_000 })
+  assert.equal(again.started, true)
+  await engine.whenIdle()
+})

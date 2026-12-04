@@ -8,6 +8,7 @@ import { internalSessionIds, recordSessionMap } from './storage.js'
 import {
   startDreamClock, startHeartbeat, startJurisdictionOuting, startOutingCleanup,
 } from './runtime.js'
+import { MaintenanceEngine } from './maintenance/engine.js'
 
 function isExistingDirectory(path) {
   try {
@@ -32,6 +33,7 @@ class RuntimeHandle {
     this.logger = logger
     this.homeAtStart = config.taHome
     this.capture = undefined
+    this.engine = undefined
     this.cleanups = []
     this.disposed = false
 
@@ -68,6 +70,15 @@ class RuntimeHandle {
         this.logger?.warn?.(`[dsh-ta] timer unavailable: ${cause instanceof Error ? cause.message : String(cause)}`)
       }
     }
+    // 维护引擎与 Capture/心跳共用同一次 runtime 生命周期：换家前先停它并等待 idle。
+    try {
+      if (config.maintenanceEnabled !== false) {
+        this.engine = new MaintenanceEngine({ ctx, config, logger: this.logger })
+        this.engine.start()
+      }
+    } catch (cause) {
+      this.logger?.warn?.(`[dsh-ta] 维护引擎不可用：${cause instanceof Error ? cause.message : String(cause)}`)
+    }
   }
 
   handle(session, event) {
@@ -88,6 +99,11 @@ class RuntimeHandle {
       /* capture cleanup is best effort */
     }
     this.capture = undefined
+    try {
+      this.engine?.stop()
+    } catch {
+      /* 停止失败不阻塞换家 */
+    }
     for (const cleanup of this.cleanups.splice(0).reverse()) {
       try {
         cleanup()
@@ -95,6 +111,22 @@ class RuntimeHandle {
         /* each timer cleanup is independent */
       }
     }
+  }
+
+  whenIdle() {
+    try {
+      return this.engine?.whenIdle() ?? Promise.resolve(null)
+    } catch {
+      return Promise.resolve(null)
+    }
+  }
+
+  runMaintenanceNow(options) {
+    return this.engine?.runNow(options) ?? { started: false, reason: 'disabled' }
+  }
+
+  maintenanceStatus() {
+    return this.engine?.status() ?? null
   }
 }
 
@@ -116,6 +148,23 @@ export class RuntimeManager {
 
   get captureActive() {
     return Boolean(this.current?.capture)
+  }
+
+  get engine() {
+    return this.current?.engine
+  }
+
+  /** 当前维护运行结束的 promise；转生/删旧家前用。 */
+  whenIdle() {
+    return this.current?.whenIdle() ?? Promise.resolve(null)
+  }
+
+  runMaintenanceNow(options) {
+    return this.current?.runMaintenanceNow(options) ?? { started: false, reason: 'disabled' }
+  }
+
+  maintenanceStatus() {
+    return this.current?.maintenanceStatus() ?? null
   }
 
   start() {

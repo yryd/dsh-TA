@@ -202,10 +202,11 @@ export function ensureHome(home) {
     writeAtomic(soul, DEFAULT_SOUL_TEMPLATE)
     createdFiles.push('SOUL.md')
   }
-  const user = join(path, 'USER.md')
+  // 0.4：用户模型在 认识/USER.md，不再创建根 USER.md；RECENT 与 self/ME 由首次维护生成。
+  const user = join(path, '认识/USER.md')
   if (!existsSync(user)) {
     writeAtomic(user, DEFAULT_USER_TEMPLATE)
-    createdFiles.push('USER.md')
+    createdFiles.push('认识/USER.md')
   }
   const markerBefore = readHomeMarker(path)
   const marked = writeHomeMarker(path, {}, { repair: true })

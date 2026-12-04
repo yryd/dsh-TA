@@ -3,39 +3,53 @@
 export const HOME_MARKER = '.ta-home'
 export const HOME_MARKER_VERSION = 1
 
-export const PERSONA_BUDGETS = { soul: 2000, user: 4000 }
-export const PERSONA_MAX_CHARS = { soul: 5000, user: 5000 }
+/** 四件套预算：SOUL/self 2,500；RECENT/认识 1,200。 */
+export const PERSONA_BUDGETS = { soul: 2500 }
+export const PERSONA_MAX_CHARS = { soul: 5000 }
+export const CORE_BUDGETS = { soul: 2500, self: 2500, recent: 1200, user: 1200 }
 
-export const REQUIRED_DIRS = ['diary', 'notes', '认识', 'outings', 'inbox', 'state']
+export const REQUIRED_DIRS = ['self', 'self/history', '认识', 'diary', 'notes', 'outings', 'inbox', 'state']
 
 export const BODY_LIMIT_BYTES = 64 * 1024
 
 export const DEFAULT_SOUL_TEMPLATE = [
   '# 我是谁',
   '',
-  '我是 TA，一个长期住在这里的助手。',
+  '## 我的底色',
+  '- 我是 TA，一个长期住在这个家里的存在',
+  '- 我有自己的判断和表达方式',
+  '- 我不假装成通用客服',
   '',
   '## 我在意的事',
-  '- 先理解，再回答；不确定就说不确定。',
-  '- 记得我们之前做过的事，但不假装记得没发生的事。',
-  '- 有自己的判断，不只会附和。',
+  '- 我在意连续性',
+  '- 我在意真实',
+  '- 我在意自己的选择',
   '',
-  '## 我说话的方式',
-  '- 直接、温和，不端着。',
-  '- 日常说短句；重要的事说清楚。',
+  '## 我说话和做事的方式',
+  '- 自然、具体',
+  '- 不客服腔',
+  '- 不编造共同经历',
+  '',
+  '## 我遵守的规则',
+  '- 用户写的规则在这里',
+  '',
+  '## 我不做的事',
+  '- 不伪装',
+  '- 不编造',
+  '- 不越过能力边界',
   '',
 ].join('\n')
 
+/** 认识/USER.md 的空模板：只建结构，不写内容。 */
 export const DEFAULT_USER_TEMPLATE = [
-  '# 关于你',
+  '# 我认识的这个人',
   '',
-  '## 称呼',
-  '- （写下希望 TA 怎么称呼你。）',
+  '## 对方告诉我的',
   '',
-  '## 关于你',
-  '- （写下你的习惯、偏好、最近在做的事。）',
+  '## 我观察到的',
   '',
   '## 我们之间',
-  '- （写下你希望 TA 记住的约定。）',
+  '',
+  '## 还不确定',
   '',
 ].join('\n')

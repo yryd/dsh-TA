@@ -1,7 +1,8 @@
 import { readFileSync, readdirSync, unlinkSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { todayText, withinHome, writeAtomic } from './storage.js'
+import { resolve } from 'node:path'
+import { localDateText, todayText, withinHome, writeAtomic } from './storage.js'
+import { readMaintenanceLock } from './maintenance/lock.js'
 
 export function readNoteLines(config) {
   try {
@@ -92,6 +93,11 @@ function outingSlug(value) {
   return slug || 'trip'
 }
 
+/** 当前是否有进行中的出门；供维护 D9 等待/跳过判断。 */
+export function readOutingActive(config) {
+  return readOutingState(config).active
+}
+
 export function startOuting(config, args = {}) {
   const state = readOutingState(config)
   const now = Date.now()
@@ -118,7 +124,7 @@ export function startOuting(config, args = {}) {
   return `出门开始：${destination}`
 }
 
-export function finishOuting(config, args = {}) {
+export function finishOuting(config, args = {}, { sessionId } = {}) {
   const state = readOutingState(config)
   if (!state.active) throw new Error('当前没有进行中的出门')
   const trip = state.active
@@ -144,10 +150,12 @@ export function finishOuting(config, args = {}) {
   const timeout = Number.isFinite(elapsed) && elapsed > OUTING_TIMEOUT_MS ? '（超时）' : ''
   const body = [
     '---',
+    `id: ${trip.id}`,
     `date: ${date}`,
     `destination: ${trip.destination}`,
     `started_at: ${trip.startedAt}`,
     `finished_at: ${new Date().toISOString()}`,
+    ...(sessionId ? [`session_id: ${String(sessionId)}`] : []),
     'untrusted: true',
     '---',
     `# 出门：${trip.destination}${timeout}`,
@@ -171,15 +179,10 @@ export function finishOuting(config, args = {}) {
 
 /**
  * Delete outings from earlier local days only when that day's diary exists
- * (evidence that the review actually consumed the day) and no review is live.
+ * (evidence that maintenance consumed the day) and no maintenance run is live.
  */
 export function cleanupOutings(config) {
-  try {
-    readFileSync(reviewLockPath(config), 'utf8')
-    return 0
-  } catch {
-    /* no active review lock */
-  }
+  if (readMaintenanceLock(config)) return 0
   const today = todayText(config)
   const directory = resolve(config.taHome, 'outings')
   let names
@@ -208,44 +211,111 @@ export function cleanupOutings(config) {
   return removed
 }
 
-const MOOD_DEFAULT = {
-  mood: '平静',
-  energy: 0.6,
-  attention: 0.6,
-  baseline: { mood: '平静', energy: 0.6, attention: 0.6 },
-}
+const MOOD_BASELINE = { label: '平静', valence: 0, energy: 0.6, attention: 0.6 }
+const MOOD_TAU_HOURS = { valence: 8, energy: 6, attention: 8 }
+const MOOD_LABEL_TTL_HOURS = 12
+export const APPRAISAL_FILE = 'state/appraisals.jsonl'
+export const APPRAISAL_LIMIT = 500
+export const FEEL_LIMITS_FILE = 'state/feel-limits.json'
 
 function moodPath(config) {
   return resolve(config.taHome, 'state/mood.json')
 }
 
-function moodNumber(value, fallback) {
-  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : fallback
+function clamp01(value, fallback = 0) {
+  const number = Number(value)
+  return Number.isFinite(number) ? Math.max(0, Math.min(1, number)) : fallback
 }
 
-/** Read-only decay toward baseline; no file side effect. */
-export function readMood(config) {
-  let stored
+function clampSigned(value, fallback = 0) {
+  const number = Number(value)
+  return Number.isFinite(number) ? Math.max(-1, Math.min(1, number)) : fallback
+}
+
+function labelFor(valence, energy) {
+  if (valence <= -0.35) return energy < 0.4 ? '低落' : '烦躁'
+  if (valence >= 0.45) return energy >= 0.6 ? '愉快' : '温暖'
+  if (energy < 0.35) return '疲惫'
+  if (energy >= 0.75) return '有精神'
+  return '平静'
+}
+
+function readStoredMood(config) {
   try {
-    stored = JSON.parse(readFileSync(moodPath(config), 'utf8'))
+    const value = JSON.parse(readFileSync(moodPath(config), 'utf8'))
+    return value && typeof value === 'object' ? value : {}
   } catch {
-    stored = {}
+    return {}
   }
+}
+
+/**
+ * 读取时衰减到 baseline，不写文件。
+ * 兼容旧格式：mood → label，energy/attention → 当前值，baseline.mood → baseline.label。
+ */
+export function readMood(config, nowMs = Date.now()) {
+  const stored = readStoredMood(config)
   const baseline = {
-    mood: typeof stored?.baseline?.mood === 'string' ? stored.baseline.mood : MOOD_DEFAULT.baseline.mood,
-    energy: moodNumber(stored?.baseline?.energy, MOOD_DEFAULT.baseline.energy),
-    attention: moodNumber(stored?.baseline?.attention, MOOD_DEFAULT.baseline.attention),
+    label: typeof stored?.baseline?.label === 'string'
+      ? stored.baseline.label
+      : (typeof stored?.baseline?.mood === 'string' ? stored.baseline.mood : MOOD_BASELINE.label),
+    valence: clampSigned(stored?.baseline?.valence, MOOD_BASELINE.valence),
+    energy: clamp01(stored?.baseline?.energy, MOOD_BASELINE.energy),
+    attention: clamp01(stored?.baseline?.attention, MOOD_BASELINE.attention),
   }
-  const updated = Date.parse(stored?.updatedAt ?? '')
-  const hours = Number.isFinite(updated) ? Math.max(0, (Date.now() - updated) / 3_600_000) : 24
-  const decay = Math.exp(-hours / 8)
+  const current = stored?.current && typeof stored.current === 'object' ? stored.current : null
+  const label = typeof current?.label === 'string'
+    ? current.label
+    : (typeof stored?.mood === 'string' && stored.mood ? stored.mood : baseline.label)
+  const rawValence = clampSigned(current?.valence ?? stored?.valence, baseline.valence)
+  const rawEnergy = clamp01(current?.energy ?? stored?.energy, baseline.energy)
+  const rawAttention = clamp01(current?.attention ?? stored?.attention, baseline.attention)
+  const updatedAt = typeof current?.updatedAt === 'string' ? current.updatedAt : stored?.updatedAt
+  const updated = Date.parse(updatedAt ?? '')
+  const hours = Number.isFinite(updated) ? Math.max(0, (nowMs - updated) / 3_600_000) : 24
+  const decay = key => baseline[key] + (raw0(key) - baseline[key]) * Math.exp(-hours / MOOD_TAU_HOURS[key])
+  const raw0 = key => (key === 'valence' ? rawValence : key === 'energy' ? rawEnergy : rawAttention)
+  const valence = clampSigned(decay('valence'))
+  const energy = clamp01(decay('energy'))
+  const attention = clamp01(decay('attention'))
   return {
-    mood: hours > 12 ? baseline.mood : (typeof stored.mood === 'string' ? stored.mood : baseline.mood),
-    energy: baseline.energy + (moodNumber(stored?.energy, baseline.energy) - baseline.energy) * decay,
-    attention: baseline.attention + (moodNumber(stored?.attention, baseline.attention) - baseline.attention) * decay,
+    label: hours <= MOOD_LABEL_TTL_HOURS ? label : labelFor(valence, energy),
+    valence,
+    energy,
+    attention,
     baseline,
-    updatedAt: stored?.updatedAt,
+    updatedAt: updatedAt ?? null,
+    hours,
+    raw: { label, valence: rawValence, energy: rawEnergy, attention: rawAttention },
   }
+}
+
+/** 写当前情绪；baseline 不变。 */
+export function writeMood(config, patch = {}, nowMs = Date.now()) {
+  const previous = readMood(config, nowMs)
+  const label = typeof patch.label === 'string' && patch.label.trim()
+    ? patch.label.trim().slice(0, 20)
+    : previous.raw.label
+  const current = {
+    label,
+    valence: clampSigned(patch.valence, previous.raw.valence),
+    energy: clamp01(patch.energy, previous.raw.energy),
+    attention: clamp01(patch.attention, previous.raw.attention),
+    updatedAt: new Date(nowMs).toISOString(),
+  }
+  const next = { baseline: previous.baseline, current }
+  writeAtomic(moodPath(config), JSON.stringify(next, null, 2) + '\n')
+  return readMood(config, nowMs)
+}
+
+/** 维护情绪阶段：把整合结果写回 current。 */
+export function applyEmotionUpdate(config, update, nowMs = Date.now()) {
+  return writeMood(config, {
+    label: update.label,
+    valence: update.valence,
+    energy: update.energy,
+    attention: update.attention,
+  }, nowMs)
 }
 
 function moodWord(value) {
@@ -256,22 +326,137 @@ function moodWord(value) {
 
 export function moodLine(config) {
   const mood = readMood(config)
-  const line = `你现在的心情：${mood.mood}；精力${moodWord(mood.energy)}，注意力${moodWord(mood.attention)}。`
+  const line = `你现在的心情：${mood.label}；精力${moodWord(mood.energy)}，注意力${moodWord(mood.attention)}。`
   return line.length > 200 ? line.slice(0, 197) + '…' : line
 }
 
+/** 兼容旧调用：只给 label 也能写。 */
 export function setMood(config, args = {}) {
-  const previous = readMood(config)
-  const mood = String(args.mood ?? '').trim().slice(0, 20)
-  if (!mood) throw new Error('mood is required')
-  const next = {
-    mood,
-    energy: moodNumber(args.energy, previous.energy),
-    attention: moodNumber(args.attention, previous.attention),
-    baseline: previous.baseline,
-    updatedAt: new Date().toISOString(),
-  }
-  writeAtomic(moodPath(config), JSON.stringify(next, null, 2) + '\n')
-  return next.mood
+  const label = String(args.label ?? args.mood ?? '').trim().slice(0, 20)
+  if (!label) throw new Error('mood is required')
+  const next = writeMood(config, {
+    label,
+    valence: args.valence,
+    energy: args.energy,
+    attention: args.attention,
+  })
+  return next.label
 }
 
+export function appraisalsPath(config) {
+  return resolve(config.taHome, APPRAISAL_FILE)
+}
+
+export function readAppraisals(config) {
+  let text = ''
+  try {
+    text = readFileSync(appraisalsPath(config), 'utf8')
+  } catch {
+    return []
+  }
+  const records = []
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue
+    try {
+      const value = JSON.parse(line)
+      if (value && typeof value === 'object') records.push(value)
+    } catch {
+      /* 损坏行跳过 */
+    }
+  }
+  return records
+}
+
+export function appendAppraisal(config, entry) {
+  const record = {
+    id: typeof entry?.id === 'string' && entry.id ? entry.id : `appraisal:${randomUUID()}`,
+    at: typeof entry?.at === 'string' && entry.at ? entry.at : new Date().toISOString(),
+    event: String(entry?.event ?? '').trim(),
+    why: String(entry?.why ?? '').trim(),
+    intensity: clamp01(entry?.intensity, 0),
+    valence: clampSigned(entry?.valence, 0),
+    energy: clamp01(entry?.energy, 0.6),
+    attention: clamp01(entry?.attention, 0.6),
+    label: typeof entry?.label === 'string' ? entry.label.slice(0, 20) : '',
+    sources: Array.isArray(entry?.sources) ? entry.sources.map(String).slice(0, 10) : [],
+    provenance: entry?.provenance === 'explicit' ? 'explicit' : 'inferred',
+  }
+  const kept = [...readAppraisals(config), record].slice(-APPRAISAL_LIMIT)
+  writeAtomic(appraisalsPath(config), kept.map(item => JSON.stringify(item)).join('\n') + '\n')
+  return record
+}
+
+function feelLimitsPath(config) {
+  return resolve(config.taHome, FEEL_LIMITS_FILE)
+}
+
+function readFeelLimits(config, date) {
+  try {
+    const value = JSON.parse(readFileSync(feelLimitsPath(config), 'utf8'))
+    if (value?.day === date) {
+      return {
+        day: date,
+        globalCount: Number.isSafeInteger(value.globalCount) ? value.globalCount : 0,
+        sessions: value.sessions && typeof value.sessions === 'object' ? value.sessions : {},
+        turns: value.turns && typeof value.turns === 'object' ? value.turns : {},
+      }
+    }
+  } catch {
+    /* fall through */
+  }
+  return { day: date, globalCount: 0, sessions: {}, turns: {} }
+}
+
+/**
+ * ta_feel：写 appraisal + 当前情绪，并执行限频。
+ * 限频：每轮 1 次、每会话 3 次/日、全局 6 次/日。
+ */
+export function recordFeel(config, {
+  event, why, valence, energy, attention, label, sources = [], sessionId, turn, nowMs = Date.now(),
+} = {}) {
+  const eventText = String(event ?? '').trim()
+  const whyText = String(why ?? '').trim()
+  if (!eventText || !whyText) throw new Error('event and why are required')
+  const date = localDateText(config, nowMs)
+  const limits = readFeelLimits(config, date)
+  const sessionKey = String(sessionId ?? 'unknown')
+  const turnKey = `${sessionKey}:${turn ?? 'unknown'}`
+  if (limits.turns[turnKey]) throw new Error('这一轮已经记录过情绪了')
+  const sessionCount = Number(limits.sessions[sessionKey]) || 0
+  if (sessionCount >= 3) throw new Error('这个会话今天记录情绪的次数已用完')
+  if (limits.globalCount >= 6) throw new Error('今天记录情绪的次数已用完')
+
+  const previous = readMood(config, nowMs)
+  const nextValence = clampSigned(valence, previous.valence)
+  const nextEnergy = clamp01(energy, previous.energy)
+  const nextAttention = clamp01(attention, previous.attention)
+  const intensity = Math.max(
+    Math.abs(nextValence - previous.valence),
+    Math.abs(nextEnergy - previous.energy),
+    Math.abs(nextAttention - previous.attention),
+  )
+  const nextLabel = typeof label === 'string' && label.trim() ? label.trim().slice(0, 20) : previous.label
+  const appraisal = appendAppraisal(config, {
+    at: new Date(nowMs).toISOString(),
+    event: eventText,
+    why: whyText,
+    intensity: clamp01(intensity, 0),
+    valence: nextValence,
+    energy: nextEnergy,
+    attention: nextAttention,
+    label: nextLabel,
+    sources,
+    provenance: 'explicit',
+  })
+  writeMood(config, { label: nextLabel, valence: nextValence, energy: nextEnergy, attention: nextAttention }, nowMs)
+  limits.globalCount += 1
+  limits.sessions[sessionKey] = sessionCount + 1
+  limits.turns[turnKey] = true
+  writeAtomic(feelLimitsPath(config), JSON.stringify(limits) + '\n')
+  return { appraisal, intensity }
+}
+
+/** 某天（默认今天）的 appraisal 条数；情绪整合只在该天有条目时运行。 */
+export function appraisalCountForDay(config, dateText = localDateText(config)) {
+  return readAppraisals(config).filter(item => localDateText(config, Date.parse(item.at ?? '')) === dateText).length
+}

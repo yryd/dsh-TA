@@ -129,3 +129,20 @@ export function readImState(config) {
     ...(error ? { error } : {}),
   }
 }
+
+/**
+ * 派生的 IM 注入模式：
+ * - imOwnerOnly=false → reduced
+ * - 已绑定的 IM 账号 >1 → reduced（多绑定不是一个人）
+ * - 否则 owner
+ */
+export function imModeFor(config) {
+  if (config?.imOwnerOnly === false) return 'reduced'
+  try {
+    const state = readImState(config)
+    const bound = (state.accounts ?? []).filter(account => account.bound === true).length
+    return bound > 1 ? 'reduced' : 'owner'
+  } catch {
+    return 'owner'
+  }
+}

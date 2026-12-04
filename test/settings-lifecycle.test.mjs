@@ -125,7 +125,7 @@ function reviewTask(id, cwd) {
   }
 }
 
-test('initializeHome 为未初始化路径建家、rebind 并创建回顾任务', async t => {
+test('initializeHome 为未初始化路径建家、rebind，不再创建回顾任务', async t => {
   const dir = tempDir(t)
   const home = join(dir, 'home')
   const schedule = makeSchedule()
@@ -139,12 +139,13 @@ test('initializeHome 为未初始化路径建家、rebind 并创建回顾任务'
   assert.equal(result.configChanged, false)
   assert.equal(host.config.taHome, home)
   assert.equal(existsSync(join(home, 'SOUL.md')), true)
-  assert.equal(existsSync(join(home, 'USER.md')), true)
+  assert.equal(existsSync(join(home, '认识/USER.md')), true)
+  assert.equal(existsSync(join(home, 'USER.md')), false)
   assert.equal(readHomeMarker(home).valid, true)
   assert.equal(runtime.rebinds, 1)
-  assert.equal(schedule.created.length, 1)
-  assert.equal(schedule.created[0].title, REVIEW_TITLE)
-  assert.equal(schedule.created[0].target.create.cwd, home)
+  // 0.4：不再创建回顾日程，迁移只做一次记录。
+  assert.equal(schedule.created.length, 0)
+  assert.equal(existsSync(join(home, 'state/migration.json')), true)
 })
 
 test('initializeHome 未初始化时允许选择不同于配置的新路径并写配置', async t => {
@@ -162,7 +163,8 @@ test('initializeHome 未初始化时允许选择不同于配置的新路径并�
   assert.equal(host.configEditor.entry.id, 'dsh-ta')
   assert.equal(existsSync(join(newHome, 'SOUL.md')), true)
   assert.equal(runtime.rebinds, 1)
-  assert.equal(schedule.created[0].target.create.cwd, newHome)
+  assert.equal(schedule.created.length, 0)
+  assert.equal(existsSync(join(newHome, 'state/migration.json')), true)
 })
 
 test('initializeHome 对已有 TA 只补标记和缺失模板，不覆盖已有文件', async t => {
@@ -290,13 +292,11 @@ test('reincarnate 成功：建新家、改配置、rebind、迁回顾任务，�
   assert.equal(runtime.rebinds, 1)
   assert.equal(host.lifecycle.operation, null)
 
+  // 0.4：新家不再创建回顾任务；旧家的回顾任务被清掉，用户任务保留。
   const ids = schedule.items.map(item => item.id).sort()
-  assert.deepEqual(ids, ['task-1', 'user-task'])
-  const created = schedule.items.find(item => item.id === 'task-1')
-  assert.equal(created.title, REVIEW_TITLE)
-  assert.equal(created.target.create.cwd, newHome)
-  // 旧家保留，旧回顾任务已删除。
+  assert.deepEqual(ids, ['user-task'])
   assert.equal(schedule.items.some(item => item.id === 'old-review'), false)
+  assert.equal(existsSync(join(newHome, 'state/migration.json')), true)
 })
 
 test('reincarnate configEditor 失败时恢复旧 runtime，并清理本次创建的新家', async t => {

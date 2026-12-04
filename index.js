@@ -6,16 +6,17 @@
  */
 
 import { existsSync } from 'node:fs'
-import { disposeAgent, releaseReviewForSession, syncAgent } from './tools.js'
+import { disposeAgent, syncAgent } from './tools.js'
 import { moodLine } from './life.js'
-import { identityText } from './identity.js'
+import { capabilityText, identityText, personaText } from './identity.js'
 import { normalizeConfig } from './config.js'
 import { isTaSession } from './gates.js'
-import { ensureReviewSchedule } from './settings/schedule.js'
+import { migrateHome } from './settings/migration.js'
 import { createLifecycleQueue } from './settings/lifecycle.js'
 import { mountSettingsRoutes } from './settings/routes.js'
 import { RuntimeManager } from './runtime-manager.js'
-import { MEMORY_GUIDANCE } from './prompts.js'
+import { IM_GUIDANCE, memoryGuidanceText } from './prompts.js'
+import { isImSession } from './identity.js'
 import { UsageLedger } from './usage/ledger.js'
 import { mountStickerRoute } from './stickers/serve.js'
 import { mountUsageRoute } from './usage/serve.js'
@@ -24,13 +25,18 @@ import { stickerGuidance } from './stickers/select.js'
 export { Config, normalizeConfig } from './config.js'
 export { realPath, todayText, withinHome, writeAtomic } from './storage.js'
 export { isTaSession } from './gates.js'
-export { identityText } from './identity.js'
+export { capabilityText, coreFileSummary, identityText, isImSession, personaText } from './identity.js'
 export { readJurisdictionSession, recentConversations, recentJurisdiction, visitJurisdiction } from './jurisdiction.js'
-export { addNote, cleanupOutings, finishOuting, moodLine, readMood, setMood, startOuting } from './life.js'
+export {
+  addNote, appendAppraisal, appraisalCountForDay, cleanupOutings, finishOuting, moodLine,
+  readAppraisals, readMood, recordFeel, setMood, startOuting, writeMood,
+} from './life.js'
 export { aggregateUsage, usageCsv } from './usage/aggregate.js'
 export { ensureHome, readHomeMarker } from './settings/home.js'
 export { readPersona, writePersona, writePersonaField } from './settings/persona.js'
 export { readStatus } from './settings/status.js'
+export { readMigrationState, migrateHome } from './settings/migration.js'
+export { imModeFor } from './settings/im.js'
 export { readImState } from './settings/im.js'
 export { initializeHome, reincarnate } from './settings/lifecycle.js'
 export { RuntimeManager } from './runtime-manager.js'
@@ -57,17 +63,24 @@ export function apply(ctx, input = {}) {
   }
 
   ctx.systemPrompt.section({
-    name: 'ta-identity',
+    name: 'ta-persona',
     order: 10,
     interpolate: false,
-    text: (context) => identityText(ctx, context?.session, config),
+    text: (context) => personaText(ctx, context?.session, config),
   })
 
   ctx.systemPrompt.section({
-    name: 'ta-memory-guidance',
+    name: 'ta-capability',
+    order: 15,
+    interpolate: false,
+    text: (context) => capabilityText(ctx, context?.session, config),
+  })
+
+  ctx.systemPrompt.section({
+    name: 'ta-memory',
     order: 20,
     interpolate: false,
-    text: (context) => isTaSession(ctx, context?.session, config) ? MEMORY_GUIDANCE : '',
+    text: (context) => isTaSession(ctx, context?.session, config) ? memoryGuidanceText(config) : '',
   })
 
   ctx.systemPrompt.section({
@@ -93,6 +106,16 @@ export function apply(ctx, input = {}) {
     text: (context) => isTaSession(ctx, context?.session, config) ? moodLine(config) : '',
   })
 
+  ctx.systemPrompt.section({
+    name: 'ta-im',
+    order: 40,
+    interpolate: false,
+    text: (context) => {
+      if (!isTaSession(ctx, context?.session, config)) return ''
+      return isImSession(config, context.session) ? IM_GUIDANCE : ''
+    },
+  })
+
   ctx.on('agent/created', ({ agent }) => {
     try { syncAgent(ctx, agent, config) } catch { /* never fail the host for an adapter */ }
   })
@@ -106,10 +129,6 @@ export function apply(ctx, input = {}) {
 
   ctx.on('agent/disposed', ({ agent }) => {
     disposeAgent(config, agent)
-  })
-
-  ctx.on('session/event', (session, event) => {
-    if (event.type === 'turn/end') releaseReviewForSession(config, session)
   })
 
   // Runtime owns Capture, Outbox and every timer that is bound to TA_HOME. A
@@ -153,10 +172,9 @@ export function apply(ctx, input = {}) {
     /* usage accounting is optional */
   }
 
-  // Only create the nightly task once an existing TA home is present. The
-  // initialize/reincarnate flows reconcile it explicitly after a change.
-  if (config.reviewScheduleEnabled && existsSync(config.taHome)) {
-    void ensureReviewSchedule(ctx, config).catch(() => {})
+  // 0.4：旧回顾日程只清理、不再创建；迁移在新家/旧家启动时 best-effort 执行。
+  if (existsSync(config.taHome)) {
+    void migrateHome({ config, ctx, logger: ctx.logger }).catch(() => {})
   }
 
   // HMR/reload: agents that already exist never emit agent/created again.

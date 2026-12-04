@@ -20,7 +20,8 @@ function fixture(t, { soul = '# 我是谁\n测试人格', user = '# 关于你\n�
   const home = join(root, 'home')
   mkdirSync(home, { recursive: true })
   writeFileSync(join(home, 'SOUL.md'), soul)
-  writeFileSync(join(home, 'USER.md'), user)
+  mkdirSync(join(home, '认识'), { recursive: true })
+  writeFileSync(join(home, '认识/USER.md'), user)
   if (marked) writeHomeMarker(home)
   const config = { taHome: home, remeEndpoint: UNREACHABLE, imConnectDir: join(root, 'im') }
   return { root, home, config }
@@ -92,23 +93,24 @@ test('状态从文件和配置派生，且不写任何文件', async t => {
   assert.equal(status.existing, true)
   assert.deepEqual(status.persona, {
     soul: true,
-    user: true,
     soulChars: '人格文本'.length,
-    userChars: '用户文本'.length,
     soulBudget: PERSONA_BUDGETS.soul,
-    userBudget: PERSONA_BUDGETS.user,
+    soulTruncated: false,
   })
-  assert.deepEqual(status.generated, {
-    memory: true,
-    self: true,
-    diaryCount: 3,
-    latestDiary: '2026-12-03',
-  })
+  assert.equal(status.core.user.exists, true)
+  assert.equal(status.core.user.chars, '用户文本'.length)
+  assert.deepEqual(status.generated, { diaryCount: 3, latestDiary: '2026-12-03' })
+  assert.equal(status.maintenance.enabled, false)
+  assert.equal(status.migration.legacyUserPresent, false)
+  assert.deepEqual(status.soulProposals, { pending: 0 })
   assert.equal(status.reme.state, 'connected')
   assert.equal(status.reme.endpoint, reme.endpoint)
   assert.equal('message' in status.reme, false)
   assert.equal(Number.isNaN(Date.parse(status.reme.checkedAt)), false)
-  assert.deepEqual(status.im, { installed: false, compatible: false, accounts: [] })
+  assert.equal(status.im.installed, false)
+  assert.equal(status.im.compatible, false)
+  assert.deepEqual(status.im.accounts, [])
+  assert.equal(status.im.mode, 'owner')
   assert.equal(Number.isNaN(Date.parse(status.updatedAt)), false)
 })
 
@@ -122,13 +124,11 @@ test('空人设或家不存在时派生为 uninitialized', async t => {
   assert.equal(empty.writable, true)
   assert.deepEqual(empty.persona, {
     soul: false,
-    user: false,
     soulChars: 0,
-    userChars: 0,
     soulBudget: PERSONA_BUDGETS.soul,
-    userBudget: PERSONA_BUDGETS.user,
+    soulTruncated: false,
   })
-  assert.deepEqual(empty.generated, { memory: false, self: false, diaryCount: 0, latestDiary: null })
+  assert.deepEqual(empty.generated, { diaryCount: 0, latestDiary: null })
 
   const missingHome = join(root, 'missing-home')
   config.taHome = missingHome
@@ -152,7 +152,7 @@ test('家已标记但人设为空时仍视为已初始化', async t => {
   assert.equal(status.existing, true)
   assert.equal(status.homeMarked, true)
   assert.equal(status.persona.soul, false)
-  assert.equal(status.persona.user, false)
+  assert.equal(status.core.user.exists, false)
 })
 
 test('lifecycle.operation 覆盖派生的 lifecycle 字段', async t => {

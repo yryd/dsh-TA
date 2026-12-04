@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalizeConfig } from '../config.js'
@@ -215,15 +215,16 @@ test('GET /status 返回 200 与统一成功包', async t => {
   assert.equal(typeof result.json.data.initialized, 'boolean')
 })
 
-test('GET /persona 不需要请求体，并返回 revision', async t => {
+test('GET /persona 不需要请求体，只返回 SOUL 与 revision', async t => {
   const world = withWorld(t)
   const route = mountedRoute(world.host)
   const result = await call(route.handler, { method: 'GET', url: `${ROOT}/persona` })
   assert.equal(result.status, 200)
   assert.equal(result.json.ok, true)
+  assert.equal(result.json.data.field, 'soul')
   assert.equal(typeof result.json.data.soul, 'string')
-  assert.match(result.json.data.soulRevision, /^sha256:[0-9a-f]{64}$/)
-  assert.match(result.json.data.userRevision, /^sha256:[0-9a-f]{64}$/)
+  assert.equal(result.json.data.user, undefined)
+  assert.match(result.json.data.revision, /^sha256:[0-9a-f]{64}$/)
 })
 
 test('POST /home/init 创建新家，随后 GET /status 变为已初始化', async t => {
@@ -262,15 +263,14 @@ test('PUT /persona 正常保存并刷新 revision', async t => {
   const before = await call(route.handler, { method: 'GET', url: `${ROOT}/persona` })
   const nextSoul = `${before.json.data.soul}\n多写一句。\n`
   const result = await call(route.handler, jsonCall('PUT', '/persona', {
-    soul: nextSoul,
-    user: before.json.data.user,
-    soulRevision: before.json.data.soulRevision,
-    userRevision: before.json.data.userRevision,
+    field: 'soul',
+    content: nextSoul,
+    revision: before.json.data.revision,
   }))
   assert.equal(result.status, 200)
   assert.equal(result.json.ok, true)
   assert.equal(result.json.data.soul, nextSoul)
-  assert.notEqual(result.json.data.soulRevision, before.json.data.soulRevision)
+  assert.notEqual(result.json.data.revision, before.json.data.revision)
 
   const after = await call(route.handler, { method: 'GET', url: `${ROOT}/persona` })
   assert.equal(after.json.data.soul, nextSoul)
@@ -280,20 +280,30 @@ test('PUT /persona 支持单字段保存', async t => {
   const world = withWorld(t)
   const route = mountedRoute(world.host)
   const loaded = await dispatch(world.host, { method: 'GET', path: '/persona' })
-  const soulRevision = loaded.payload.data.soulRevision
+  const revision = loaded.payload.data.revision
 
   const result = await call(route.handler, jsonCall('PUT', '/persona', {
     field: 'soul',
     content: '只改 SOUL',
-    revision: soulRevision,
+    revision,
   }))
   assert.equal(result.status, 200)
   assert.equal(result.json.ok, true)
   assert.equal(result.json.data.field, 'soul')
-  assert.equal(result.json.data.content, '只改 SOUL')
+  assert.equal(result.json.data.soul, '只改 SOUL')
   const after = await dispatch(world.host, { method: 'GET', path: '/persona' })
   assert.equal(after.payload.data.soul, '只改 SOUL')
-  assert.equal(after.payload.data.user, loaded.payload.data.user)
+})
+
+test('PUT /persona 旧 {soul,user} 请求返回 400 并提示只改 SOUL', async t => {
+  const world = withWorld(t)
+  const route = mountedRoute(world.host)
+  const result = await call(route.handler, jsonCall('PUT', '/persona', {
+    soul: 'x', user: 'y', soulRevision: 'r', userRevision: 'r',
+  }))
+  assert.equal(result.status, 400)
+  assert.equal(result.json.error.code, 'PERSONA_FIELD_INVALID')
+  assert.match(result.json.error.message, /SOUL/)
 })
 
 test('PUT /persona revision 不匹配返回 409 PERSONA_CONFLICT', async t => {
@@ -301,10 +311,9 @@ test('PUT /persona revision 不匹配返回 409 PERSONA_CONFLICT', async t => {
   const route = mountedRoute(world.host)
   const current = await call(route.handler, { method: 'GET', url: `${ROOT}/persona` })
   const result = await call(route.handler, jsonCall('PUT', '/persona', {
-    soul: `${current.json.data.soul}\n冲突内容。\n`,
-    user: current.json.data.user,
-    soulRevision: `sha256:${'0'.repeat(64)}`,
-    userRevision: current.json.data.userRevision,
+    field: 'soul',
+    content: `${current.json.data.soul}\n冲突内容。\n`,
+    revision: `sha256:${'0'.repeat(64)}`,
   }))
   assert.equal(result.status, 409)
   assert.equal(result.json.ok, false)

@@ -2,63 +2,195 @@
  * 设置页 Host 路由：统一前缀 /api/dsh-ta。
  *
  * 这里只做 HTTP 适配（方法、JSON body、64 KiB 上限、错误映射），
- * 业务逻辑全部放在 settings/ 下的模块里；dispatch() 不写 HTTP，
+ * 业务逻辑全部放在 settings/ 与 maintenance/ 下的模块里；dispatch() 不写 HTTP，
  * 测试和真实请求共用同一套分发逻辑。
  */
 
+import { readFileSync } from 'node:fs'
 import { BODY_LIMIT_BYTES } from './defaults.js'
 import {
   SettingsError, badRequest, conflict, internal, tooLarge, unsupportedMedia,
 } from './errors.js'
-import { readPersona, writePersona, writePersonaField } from './persona.js'
+import { readPersona, writePersonaField } from './persona.js'
 import { readStatus } from './status.js'
 import { readImState } from './im.js'
-import { initializeHome, reincarnate } from './lifecycle.js'
+import { editConfigValues, initializeHome, reincarnate } from './lifecycle.js'
+import { readMigrationState, confirmLegacyUser } from './migration.js'
+import { acceptSoulProposal, readProposals, rejectSoulProposal } from '../records.js'
+import { latestRun } from '../maintenance/runs.js'
+import { readMaintenanceState } from '../maintenance/state.js'
 
 export const ROOT = '/api/dsh-ta'
 
-/** 路由表：键是去掉前缀后的规范路径。 */
-const ROUTES = new Map([
-  ['/status', {
+function notFoundRoute() {
+  return new SettingsError(404, 'NOT_FOUND', '未知的设置接口')
+}
+
+function legacyUserContent(config) {
+  try {
+    return readFileSync(`${config.taHome}/USER.md`, 'utf8')
+  } catch {
+    return ''
+  }
+}
+
+function addressFromBody(body) {
+  if (body?.addressAs === undefined) return ''
+  if (typeof body.addressAs !== 'string') throw badRequest('ADDRESS_INVALID', '称呼必须是文本')
+  const line = body.addressAs.split(/\r?\n/)[0].trim()
+  if (line.length > 40) throw badRequest('ADDRESS_TOO_LONG', '称呼最多 40 字')
+  return line
+}
+
+function mapRecordError(error) {
+  if (error?.code === 'PROPOSAL_NOT_FOUND') return new SettingsError(404, 'PROPOSAL_NOT_FOUND', error.message)
+  if (error?.code === 'PROPOSAL_CLOSED') return conflict('PROPOSAL_CLOSED', error.message)
+  if (error?.code === 'PROPOSAL_STALE') return conflict('PROPOSAL_STALE', error.message)
+  throw error
+}
+
+const ROUTES = [
+  {
+    pattern: /^\/status$/,
     allow: ['GET'],
     run: host => readStatus(host),
-  }],
-  ['/persona', {
+  },
+  {
+    pattern: /^\/persona$/,
     allow: ['GET', 'PUT'],
     run: (host, { method, body }) => {
       if (method === 'GET') return readPersona(host.config)
-      const write = () => (body && typeof body.field === 'string'
-        ? writePersonaField(host.config, body)
-        : writePersona(host.config, body))
+      const write = () => {
+        if (body && typeof body === 'object' && body.user !== undefined) {
+          throw badRequest('PERSONA_FIELD_INVALID', '人设页只编辑 SOUL.md；USER.md 不再由设置页编辑。请使用 {field:"soul", content, revision}')
+        }
+        if (body?.field !== 'soul') {
+          throw badRequest('PERSONA_FIELD_INVALID', '人设页只编辑 SOUL.md；完整请求体是 {field:"soul", content, revision}')
+        }
+        return writePersonaField(host.config, body)
+      }
       // 与生命周期写操作共用同一个串行队列，避免“边删边写”。
       return typeof host?.queue === 'function' ? host.queue(write) : write()
     },
-  }],
-  ['/home/init', {
+  },
+  {
+    pattern: /^\/settings\/address$/,
+    allow: ['GET', 'PUT'],
+    run: async (host, { method, body }) => {
+      if (method === 'GET') return { addressAs: host.config.addressAs ?? '' }
+      const addressAs = addressFromBody(body)
+      await editConfigValues(host, { addressAs })
+      return { addressAs }
+    },
+  },
+  {
+    pattern: /^\/soul-proposals$/,
+    allow: ['GET'],
+    run: host => {
+      const proposals = readProposals(host.config)
+      return {
+        pending: proposals.filter(item => item.status === 'pending').length,
+        proposals,
+      }
+    },
+  },
+  {
+    pattern: /^\/soul-proposals\/([^/]+)\/accept$/,
     allow: ['POST'],
-    run: (host, { body }) => initializeHome(host, body),
-  }],
-  ['/lifecycle/reincarnate', {
+    run: (host, { params, body }) => {
+      try {
+        const result = acceptSoulProposal(host.config, decodeURIComponent(params[0]), { revision: body?.revision })
+        return { accepted: true, proposal: result.proposal, revision: result.revision }
+      } catch (error) {
+        return mapRecordError(error)
+      }
+    },
+  },
+  {
+    pattern: /^\/soul-proposals\/([^/]+)\/reject$/,
     allow: ['POST'],
-    run: (host, { body }) => reincarnate(host, body),
-  }],
-  ['/integrations', {
+    run: (host, { params }) => {
+      try {
+        return { rejected: true, proposal: rejectSoulProposal(host.config, decodeURIComponent(params[0])) }
+      } catch (error) {
+        return mapRecordError(error)
+      }
+    },
+  },
+  {
+    pattern: /^\/migration\/user$/,
+    allow: ['GET', 'POST'],
+    run: async (host, { method, body }) => {
+      if (method === 'GET') {
+        const state = readMigrationState(host.config)
+        return {
+          present: state.legacyUserPresent === true,
+          confirmed: state.legacyUserConfirmed === true,
+          content: legacyUserContent(host.config),
+          warnings: state.warnings ?? [],
+        }
+      }
+      if (body?.confirmed !== true) {
+        throw badRequest('CONFIRM_REQUIRED', '需要 confirmed:true 才能确认迁移')
+      }
+      const destination = ['recognize', 'address', 'soul'].includes(body?.destination)
+        ? body.destination
+        : 'recognize'
+      if (destination === 'address') {
+        const addressAs = addressFromBody(body)
+        if (addressAs) await editConfigValues(host, { addressAs })
+        else throw badRequest('ADDRESS_INVALID', '选择“设为称呼”时需要提供 addressAs')
+      }
+      const result = confirmLegacyUser(host.config, {
+        destination,
+        addressAs: body?.addressAs,
+        soulRules: body?.soulRules,
+      })
+      return { ...result, warnings: readMigrationState(host.config).warnings ?? [] }
+    },
+  },
+  {
+    pattern: /^\/maintenance\/run$/,
+    allow: ['POST'],
+    status: 202,
+    run: host => {
+      const result = host?.runtime?.runMaintenanceNow?.({ reason: 'manual' })
+      if (!result?.started) {
+        throw conflict('MAINTENANCE_NOT_STARTED', `维护没有启动：${result?.reason ?? 'unknown'}`)
+      }
+      return { started: true, runId: result.runId, runDate: result.runDate }
+    },
+  },
+  {
+    pattern: /^\/runs\/latest$/,
+    allow: ['GET'],
+    run: host => ({
+      run: latestRun(host.config),
+      state: host?.runtime?.maintenanceStatus?.() ?? readMaintenanceState(host.config),
+    }),
+  },
+  {
+    pattern: /^\/integrations$/,
     allow: ['GET'],
     run: async host => {
       const status = await readStatus(host)
-      // readStatus 正常会带 im；万一某个早期实现没有，退回只读检测。
-      const im = status?.im ?? await readImState(host.config)
       return {
         reme: status?.reme,
-        im,
+        im: status?.im ?? readImState(host.config),
       }
     },
-  }],
-])
-
-function notFoundError() {
-  return new SettingsError(404, 'NOT_FOUND', '未知的设置接口')
-}
+  },
+  {
+    pattern: /^\/home\/init$/,
+    allow: ['POST'],
+    run: (host, { body }) => initializeHome(host, body),
+  },
+  {
+    pattern: /^\/lifecycle\/reincarnate$/,
+    allow: ['POST'],
+    run: (host, { body }) => reincarnate(host, body),
+  },
+]
 
 function methodNotAllowedError(allow) {
   const error = new SettingsError(405, 'METHOD_NOT_ALLOWED', `该接口只支持 ${allow.join('、')}`)
@@ -88,7 +220,7 @@ function parseHttpPath(rawUrl) {
   } catch {
     throw badRequest('INVALID_REQUEST_PATH', '请求路径不合法')
   }
-  if (pathname !== ROOT && !pathname.startsWith(ROOT + '/')) throw notFoundError()
+  if (pathname !== ROOT && !pathname.startsWith(ROOT + '/')) throw notFoundRoute()
   return canonicalPath(pathname)
 }
 
@@ -98,15 +230,17 @@ function normalizeDispatchPath(rawPath) {
   try {
     pathname = new URL(String(rawPath ?? '/'), 'http://localhost').pathname
   } catch {
-    throw notFoundError()
+    throw notFoundRoute()
   }
   return canonicalPath(pathname)
 }
 
 function findRoute(path) {
-  const route = ROUTES.get(path)
-  if (!route) throw notFoundError()
-  return route
+  for (const route of ROUTES) {
+    const match = route.pattern.exec(path)
+    if (match) return { route, params: match.slice(1) }
+  }
+  throw notFoundRoute()
 }
 
 function assertAllowed(route, method) {
@@ -128,15 +262,15 @@ function assertBodyObject(method, body) {
 export async function dispatch(host, { method, path, body } = {}) {
   const verb = normalizeMethod(method)
   const routePath = normalizeDispatchPath(path)
-  const route = findRoute(routePath)
+  const { route, params } = findRoute(routePath)
   assertAllowed(route, verb)
   assertBodyObject(verb, body)
   // 转生期间暂停其他写入，避免切换中的家被并发修改。
   if (host?.lifecycle?.operation && (verb === 'PUT' || verb === 'POST')) {
     throw conflict('LIFECYCLE_BUSY', 'TA 正在转生中，请稍候再试')
   }
-  const data = await route.run(host, { method: verb, body })
-  return { status: 200, payload: { ok: true, data } }
+  const data = await route.run(host, { method: verb, body, params })
+  return { status: route.status ?? 200, payload: { ok: true, data } }
 }
 
 function isJsonContentType(value) {
@@ -254,7 +388,7 @@ async function handleRequest(host, request, response) {
   try {
     const method = normalizeMethod(request?.method)
     const path = parseHttpPath(request?.url)
-    const route = findRoute(path)
+    const { route } = findRoute(path)
     assertAllowed(route, method)
     let body
     if (method === 'POST' || method === 'PUT') {

@@ -16,9 +16,9 @@ import {
   assertDestroyableHome, ensureHome, isTaHome, physicalPath, validateHomePath,
   validateNewHome,
 } from './home.js'
-import { reconcileReviewSchedule, removeReviewSchedule } from './schedule.js'
+import { removeReviewSchedule } from './schedule.js'
+import { migrateHome } from './migration.js'
 
-const PERSONA_FILES = ['SOUL.md', 'USER.md']
 const QUIESCE_TIMEOUT_MS = 10_000
 
 /**
@@ -98,18 +98,20 @@ function samePath(left, right) {
   return physicalPath(left) === physicalPath(right)
 }
 
-/** 老家的判定：SOUL.md、USER.md 去空白后都非空。 */
+/**
+ * 老家的判定：SOUL.md 非空，并且根 USER.md 或 认识/USER.md 至少一个非空。
+ * 0.3 之前的老家没有 .ta-home 标记，只能靠人设文件认出来。
+ */
 function hasPersona(home) {
-  for (const name of PERSONA_FILES) {
+  const nonEmpty = name => {
     try {
       const file = join(home, name)
-      if (!statSync(file).isFile()) return false
-      if (readFileSync(file, 'utf8').trim() === '') return false
+      return statSync(file).isFile() && readFileSync(file, 'utf8').trim() !== ''
     } catch {
       return false
     }
   }
-  return true
+  return nonEmpty('SOUL.md') && (nonEmpty('USER.md') || nonEmpty('认识/USER.md'))
 }
 
 /**
@@ -150,6 +152,16 @@ async function editTaHome(host, home) {
   await editor.edit(entry, current => ({ ...current, taHome: home }))
 }
 
+/** 把若干配置项写进 profile；用于称呼、维护开关等设置页字段。 */
+export async function editConfigValues(host, patch) {
+  const editor = requireConfigEditor(host)
+  const entry = host?.ctx?.fiber?.entry
+  if (!entry) {
+    throw new SettingsError(500, 'CONFIG_EDITOR_UNAVAILABLE', '无法写入配置：找不到插件配置项')
+  }
+  await editor.edit(entry, current => ({ ...current, ...patch }))
+}
+
 function stopRuntime(host) {
   const runtime = host?.runtime
   if (runtime && typeof runtime.stop === 'function') runtime.stop()
@@ -159,6 +171,20 @@ function startRuntime(host) {
   const runtime = host?.runtime
   if (runtime && typeof runtime.start === 'function') return runtime.start()
   return undefined
+}
+
+/** 维护引擎 abort 后等待其真正退出；超时只记录 warning。 */
+async function waitRuntimeIdle(host, timeoutMs = QUIESCE_TIMEOUT_MS) {
+  const runtime = host?.runtime
+  if (!runtime || typeof runtime.whenIdle !== 'function') return
+  try {
+    await Promise.race([
+      Promise.resolve(runtime.whenIdle()).catch(() => {}),
+      new Promise(resolvePromise => setTimeout(resolvePromise, timeoutMs)),
+    ])
+  } catch {
+    /* idle 等待失败不阻塞生命周期 */
+  }
 }
 
 function rebindRuntime(host) {
@@ -208,23 +234,6 @@ function assertLifecycleIdle(host) {
   if (lifecycleOf(host).operation) throw busyError()
 }
 
-/**
- * 回顾任务同步：用户关掉 reviewScheduleEnabled 时不创建新任务；
- * 换家时旧家的回顾任务仍然要清掉。
- */
-async function syncReviewSchedule(host, previousHome) {
-  const { ctx, config } = host
-  if (config?.reviewScheduleEnabled === false) {
-    const warnings = []
-    if (previousHome && !samePath(previousHome, config.taHome)) {
-      const removed = await removeReviewSchedule(ctx, previousHome, loggerOf(host))
-      warnings.push(...(removed.warnings ?? []))
-    }
-    return { created: false, existing: false, disabled: true, warnings }
-  }
-  return reconcileReviewSchedule(ctx, config, previousHome, loggerOf(host))
-}
-
 function ensureResult(path, ensured) {
   return {
     initialized: true,
@@ -261,11 +270,12 @@ export async function initializeHome(host, input) {
       const ensured = ensureHome(currentHome)
       const runtime = host?.runtime
       if (runtime && typeof runtime.start === 'function' && runtime.running !== true) runtime.start()
+      const migration = await migrateHome({ config: host.config, ctx: host.ctx, logger: loggerOf(host) })
       info(host, `TA 的家已存在，补齐标记/模板：${ensured.path}`)
       return {
         ...ensureResult(ensured.path, ensured),
         configChanged: false,
-        warnings: [],
+        warnings: migration.warnings ?? [],
       }
     }
 
@@ -290,8 +300,8 @@ export async function initializeHome(host, input) {
       await editTaHome(host, ensured.path)
     }
     rebindRuntime(host)
-    const schedule = await syncReviewSchedule(host, configChanged ? currentHome : undefined)
-    warnings.push(...(schedule.warnings ?? []))
+    const migration = await migrateHome({ config: host.config, ctx: host.ctx, logger: loggerOf(host) })
+    warnings.push(...(migration.warnings ?? []))
     info(host, `TA 的家已初始化：${ensured.path}`)
     return {
       ...ensureResult(ensured.path, ensured),
@@ -335,14 +345,20 @@ export async function reincarnate(host, input) {
     const warnings = []
     try {
       stopRuntime(host)
+      await waitRuntimeIdle(host)
       ensured = ensureHome(target.path)
       await editTaHome(host, target.path)
       configChanged = true
       rebindRuntime(host)
-      const schedule = await syncReviewSchedule(host, oldHome)
-      warnings.push(...(schedule.warnings ?? []))
+      const migration = await migrateHome({ config: host.config, ctx: host.ctx, logger: loggerOf(host) })
+      warnings.push(...(migration.warnings ?? []))
+      if (!samePath(oldHome, target.path)) {
+        const removed = await removeReviewSchedule(host.ctx, oldHome, loggerOf(host))
+        warnings.push(...(removed.warnings ?? []))
+      }
       if (deleteOldHome) {
         try {
+          await waitRuntimeIdle(host)
           await quiesceHomeSessions(host, oldHome)
           rmSync(physicalPath(oldHome), { recursive: true, force: true })
           oldHomeDeleted = true

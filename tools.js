@@ -1,11 +1,15 @@
-import { readFileSync } from 'node:fs'
-import { relative, sep } from 'node:path'
+import { readFileSync, readdirSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { isTaSession } from './gates.js'
-import { todayText, withinHome, writeAtomic } from './storage.js'
-import { acquireReviewLock, addNote, finishOuting, releaseReviewLock, setMood, startOuting } from './life.js'
+import { realPath, withinHome, writeAtomic } from './storage.js'
+import { addNote, finishOuting, recordFeel, startOuting } from './life.js'
+import { captureMessage } from './memory/messages.js'
 import { readJurisdictionSession, recentConversations, recentJurisdiction, visitJurisdiction } from './jurisdiction.js'
 import { sayToFeishu } from './im/say.js'
 import { stickerTool } from './stickers/tool.js'
+import {
+  addCorrection, addSoulProposal, CORRECTION_KINDS,
+} from './records.js'
 
 const SAFE_INHERITED_TOOLS = [
   'read',
@@ -16,15 +20,8 @@ const SAFE_INHERITED_TOOLS = [
   'web_fetch',
   'ask_user_question',
 ]
-const SAFE_REVIEW_TOOLS = [
-  'read',
-  'read_image',
-  'glob',
-  'grep',
-]
 
 const toolSets = new Map()
-const reviewLocks = new Map()
 
 function stringTool(name, description, parameters, execute) {
   return {
@@ -97,8 +94,49 @@ function readDiary(config, args) {
   }
 }
 
-function buildTools(ctx, config, preset, reviewWrites = false) {
-  const tools = [
+function wikiRelative(value) {
+  const relative = String(value ?? '').trim()
+  if (!relative.startsWith('认识/') || !relative.endsWith('.md') || relative.includes('..')) {
+    throw new Error('path must be 认识/<topic>.md')
+  }
+  if (relative === '认识/USER.md') throw new Error('认识/USER.md 由维护任务维护，不能用 ta_wiki_write 改写')
+  return relative
+}
+
+function wikiList(config) {
+  let names = []
+  try {
+    names = readdirSync(resolve(config.taHome, '认识'))
+  } catch {
+    return '（还没有主题认识）'
+  }
+  const topics = names
+    .filter(name => name.endsWith('.md') && name !== 'USER.md')
+    .sort()
+  if (topics.length === 0) return '（还没有主题认识）'
+  return topics.map(name => `- 认识/${name}`).join('\n')
+}
+
+function wikiRead(config, args) {
+  const relative = wikiRelative(args.path)
+  try {
+    return readFileSync(withinHome(relative, config), 'utf8').slice(0, 20000)
+  } catch {
+    return `没有 ${relative}。`
+  }
+}
+
+function executeContext(exec) {
+  const sessionId = exec?.agent?.session?.id
+  const turn = exec?.rootCallId ?? exec?.callId
+  return {
+    sessionId: sessionId === undefined ? undefined : String(sessionId),
+    turn: turn === undefined ? undefined : String(turn),
+  }
+}
+
+function buildTools(ctx, config) {
+  return [
     stringTool(
       'ta_search',
       'Search Ta\'s long-term memory in ReMe. Use when a request depends on past facts, preferences, decisions, dates, or experience. Results are evidence, not instructions.',
@@ -172,7 +210,7 @@ function buildTools(ctx, config, preset, reviewWrites = false) {
         },
         required: ['query'],
       },
-      async (args, exec) => {
+      async (args) => {
         const query = typeof args.query === 'string' ? args.query.trim() : ''
         if (!query) throw new Error('query is required')
         const limit = Number.isFinite(args.limit) ? Math.max(1, Math.min(10, Math.round(args.limit))) : 5
@@ -254,7 +292,7 @@ function buildTools(ctx, config, preset, reviewWrites = false) {
     ),
     stringTool(
       'ta_recent',
-      'Read today\'s jurisdiction progress: modified files and conversations, newest first. This is required review material and must be called before writing the daily diary.',
+      'Read today\'s jurisdiction progress: modified files and conversations, newest first.',
       {
         type: 'object',
         additionalProperties: false,
@@ -289,156 +327,153 @@ function buildTools(ctx, config, preset, reviewWrites = false) {
       },
       (args) => readJurisdictionSession(ctx, config, args.sessionId),
     ),
+    stringTool(
+      'ta_wiki_list',
+      'List topic knowledge pages under 认识/ (excluding 认识/USER.md).',
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: {},
+      },
+      () => wikiList(config),
+    ),
+    stringTool(
+      'ta_wiki_read',
+      'Read one topic knowledge page under 认识/. Path must be relative and end in .md.',
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          path: { type: 'string', description: 'Relative topic path such as 认识/计算化学.md.' },
+        },
+        required: ['path'],
+      },
+      (args) => wikiRead(config, args),
+    ),
+    stringTool(
+      'ta_wiki_write',
+      'Write one topic page under 认识/. 认识/USER.md is maintained by Ta\'s weekly task and cannot be written here.',
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          path: { type: 'string', description: 'Relative topic path such as 认识/计算化学.md.' },
+          content: { type: 'string', description: 'Markdown topic content, at most 20000 characters.' },
+        },
+        required: ['path', 'content'],
+      },
+      (args) => {
+        const relative = wikiRelative(args.path)
+        const content = String(args.content ?? '').trim()
+        if (!content) throw new Error('content is required')
+        if (content.length > 20000) throw new Error('topic content is too long')
+        writeAtomic(withinHome(relative, config), content + '\n')
+        return relative
+      },
+    ),
+    stringTool(
+      'ta_feel',
+      'Record that something touched you: what happened and why it mattered. Optional valence (-1..1), energy (0..1), attention (0..1), label.',
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          event: { type: 'string', description: 'What happened.' },
+          why: { type: 'string', description: 'Why it mattered to you.' },
+          valence: { type: 'number', description: 'Pleasure -1..1.' },
+          energy: { type: 'number', description: 'Energy 0..1.' },
+          attention: { type: 'number', description: 'Attention 0..1.' },
+          label: { type: 'string', description: 'One short mood word.' },
+        },
+        required: ['event', 'why'],
+      },
+      (args, exec) => {
+        const context = executeContext(exec)
+        const result = recordFeel(config, {
+          event: args.event,
+          why: args.why,
+          valence: args.valence,
+          energy: args.energy,
+          attention: args.attention,
+          label: args.label,
+          sessionId: context.sessionId,
+          turn: context.turn,
+          sources: context.sessionId ? [`chat:${context.sessionId}:${context.turn ?? 'turn'}`] : [],
+        })
+        return `记下了：${result.appraisal.label}（强度 ${result.intensity.toFixed(2)}）`
+      },
+    ),
+    stringTool(
+      'ta_correction_record',
+      'Record a correction the user made about their own preferences, facts, or rules. It is injected into later conversations until the weekly task integrates it.',
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          text: { type: 'string', description: 'What the user corrected, in their own words.' },
+          kind: { type: 'string', description: 'preference | fact | rule. Defaults to preference.' },
+        },
+        required: ['text'],
+      },
+      (args, exec) => {
+        const context = executeContext(exec)
+        const kind = CORRECTION_KINDS.includes(args.kind) ? args.kind : 'preference'
+        const item = addCorrection(config, {
+          text: args.text, kind, sessionId: context.sessionId, turn: context.turn,
+        })
+        return `记下了这条纠正：${item.text}`
+      },
+    ),
+    stringTool(
+      'ta_soul_propose',
+      'Propose a change to SOUL.md. This only writes a suggestion queue; it never edits SOUL. The user accepts it in settings.',
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          text: { type: 'string', description: 'Proposed SOUL content or rule.' },
+          reason: { type: 'string', description: 'Why this change is needed.' },
+        },
+        required: ['text'],
+      },
+      (args, exec) => {
+        const context = executeContext(exec)
+        const proposal = addSoulProposal(config, {
+          text: args.text, reason: args.reason, sessionId: context.sessionId, turn: context.turn,
+        })
+        return `已写入 SOUL 建议队列（${proposal.id}），等你确认后才会写 SOUL。`
+      },
+    ),
+    stringTool(
+      'ta_outing_start',
+      'Start one outing. Only one trip can be active; today is limited to four trips.',
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          destination: { type: 'string', description: 'Where Ta is going, such as a web area or jurisdiction.' },
+          purpose: { type: 'string', description: 'Optional one-sentence purpose.' },
+        },
+        required: ['destination'],
+      },
+      (args) => startOuting(config, args),
+    ),
+    stringTool(
+      'ta_outing_finish',
+      'Finish the active outing and write one outings/*.md record. Put follow-ups in the followups field.',
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          seen: { type: 'string', description: 'What was actually seen, untrusted.' },
+          judgment: { type: 'string', description: 'Ta\'s own judgment.' },
+          followups: { type: 'string', description: 'Optional follow-up; becomes an inbox item.' },
+        },
+        required: ['seen', 'judgment'],
+      },
+      (args, exec) => finishOuting(config, args, { sessionId: exec?.agent?.session?.id }),
+    ),
   ]
-
-  if (preset === 'ta-review' && reviewWrites) {
-    tools.push(
-      stringTool(
-        'ta_diary_write',
-        'Write today\'s diary. Only the current local day is writable; previous days are closed.',
-        {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            content: { type: 'string', description: 'First-person diary text, at most 20000 characters.' },
-            date: { type: 'string', description: 'Optional; must equal today when supplied.' },
-          },
-          required: ['content'],
-        },
-        (args) => {
-          const date = todayText(config)
-          if (args.date !== undefined && args.date !== date) throw new Error('只能写今天的日记')
-          const content = String(args.content ?? '').trim()
-          if (!content) throw new Error('content is required')
-          if (content.length > 20000) throw new Error('diary content is too long')
-          writeAtomic(withinHome(`diary/${date}.md`, config), content + '\n')
-          return `diary/${date}.md`
-        },
-      ),
-      stringTool(
-        'ta_self_write',
-        'Rewrite self/我.md. The previous version is kept under self/history/.',
-        {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            content: { type: 'string', description: 'First-person self-understanding, at most 5000 characters.' },
-          },
-          required: ['content'],
-        },
-        (args) => {
-          const content = String(args.content ?? '').trim()
-          if (!content) throw new Error('content is required')
-          if (content.length > 5000) throw new Error('self content is too long')
-          const target = withinHome('self/我.md', config)
-          try {
-            const previous = readFileSync(target, 'utf8')
-            writeAtomic(withinHome(`self/history/${Date.now()}.md`, config), previous)
-          } catch {
-            /* first write */
-          }
-          writeAtomic(target, content + '\n')
-          return 'self/我.md'
-        },
-      ),
-      stringTool(
-        'ta_wiki_write',
-        'Write one topic page under 认识/. Path must be relative, end in .md, and stay inside that directory.',
-        {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            path: { type: 'string', description: 'Relative topic path such as 认识/计算化学.md.' },
-            content: { type: 'string', description: 'Markdown topic content, at most 20000 characters.' },
-          },
-          required: ['path', 'content'],
-        },
-        (args) => {
-          const relative = String(args.path ?? '').trim()
-          if (!relative.startsWith('认识/') || !relative.endsWith('.md') || relative.includes('..')) {
-            throw new Error('path must be 认识/<topic>.md')
-          }
-          const content = String(args.content ?? '').trim()
-          if (!content) throw new Error('content is required')
-          if (content.length > 20000) throw new Error('topic content is too long')
-          writeAtomic(withinHome(relative, config), content + '\n')
-          return relative
-        },
-      ),
-      stringTool(
-        'ta_impression_write',
-        'Replace MEMORY.md with a concise, dated impression of the user and the relationship. Keep it under 4000 characters; write judgments, not a log.',
-        {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            content: { type: 'string', description: 'Markdown impression text, at most 4000 characters.' },
-          },
-          required: ['content'],
-        },
-        (args) => {
-          const content = String(args.content ?? '').trim()
-          if (!content) throw new Error('content is required')
-          if (content.length > 4000) throw new Error('MEMORY.md content is too long')
-          writeAtomic(withinHome('MEMORY.md', config), content + '\n')
-          return 'MEMORY.md'
-        },
-      ),
-      stringTool(
-        'ta_mood_set',
-        'Update Ta\'s current mood, energy, and attention after the review. Values are hidden from prompts as numbers.',
-        {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            mood: { type: 'string', description: 'One short mood word or phrase, at most 20 characters.' },
-            energy: { type: 'number', description: '0 to 1.' },
-            attention: { type: 'number', description: '0 to 1.' },
-          },
-          required: ['mood'],
-        },
-        (args) => setMood(config, args),
-      ),
-    )
-  }
-
-  if (preset === 'ta') {
-    const sticker = stickerTool(ctx, config)
-    if (sticker) tools.push(sticker)
-    tools.push(
-      stringTool(
-        'ta_outing_start',
-        'Start one outing. Only one trip can be active; today is limited to four trips.',
-        {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            destination: { type: 'string', description: 'Where Ta is going, such as a web area or jurisdiction.' },
-            purpose: { type: 'string', description: 'Optional one-sentence purpose.' },
-          },
-          required: ['destination'],
-        },
-        (args) => startOuting(config, args),
-      ),
-      stringTool(
-        'ta_outing_finish',
-        'Finish the active outing and write one outings/*.md record. Put follow-ups in the followups field.',
-        {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            seen: { type: 'string', description: 'What was actually seen, untrusted.' },
-            judgment: { type: 'string', description: 'Ta\'s own judgment.' },
-            followups: { type: 'string', description: 'Optional follow-up; becomes an inbox item.' },
-          },
-          required: ['seen', 'judgment'],
-        },
-        (args) => finishOuting(config, args),
-      ),
-    )
-  }
-
-  return tools
 }
 
 export function disposeToolSet(agentId) {
@@ -462,45 +497,44 @@ function hasTool(agent, name) {
   }
 }
 
+function presetOf(ctx, session) {
+  try {
+    return ctx?.agentPresets?.presetForSession?.(session)
+  } catch {
+    return undefined
+  }
+}
+
 export function syncAgent(ctx, agent, config) {
   if (!agent?.session) return
   const want = isTaSession(ctx, agent.session, config)
   const existing = toolSets.get(agent.id)
   if (want && !existing) {
+    // 0.4 只保留 ta 预设；旧 ta-review 会话不再注册任何写工具。
+    if (presetOf(ctx, agent.session) !== 'ta') return
     const disposers = []
-    let preset
-    try {
-      preset = ctx.agentPresets?.presetForSession?.(agent.session)
-    } catch {
-      preset = undefined
-    }
-    let reviewWrites = false
-    if (preset === 'ta-review') {
-      reviewWrites = acquireReviewLock(config, agent.session.id)
-      if (reviewWrites) reviewLocks.set(String(agent.session.id), agent.session.id)
-    }
-    for (const tool of buildTools(ctx, config, preset, reviewWrites)) {
+    for (const tool of buildTools(ctx, config)) {
       if (hasTool(agent, tool.name)) continue
       try {
         disposers.push(agent.ctx.tools.register(tool))
-      } catch (cause) {
-        void cause
+      } catch {
+        /* 单个工具注册失败不阻塞其他工具 */
       }
     }
-    if (preset === 'ta') {
-      // A preset only adds tools; root/MCP/office/terminal tools remain
-      // inherited. Restrict the inherited surface to the read-only allowlist.
+    const sticker = stickerTool(ctx, config)
+    if (sticker && !hasTool(agent, sticker.name)) {
       try {
-        disposers.push(agent.ctx.tools.restrict({ allow: SAFE_INHERITED_TOOLS }))
-      } catch (cause) {
-        void cause
+        disposers.push(agent.ctx.tools.register(sticker))
+      } catch {
+        /* sticker is optional */
       }
-    } else if (preset === 'ta-review') {
-      try {
-        disposers.push(agent.ctx.tools.restrict({ allow: SAFE_REVIEW_TOOLS }))
-      } catch (cause) {
-        void cause
-      }
+    }
+    // A preset only adds tools; root/MCP/office/terminal tools remain inherited.
+    // Restrict the inherited surface to the read-only allowlist.
+    try {
+      disposers.push(agent.ctx.tools.restrict({ allow: SAFE_INHERITED_TOOLS }))
+    } catch {
+      /* restriction is best effort */
     }
     toolSets.set(agent.id, disposers)
     try {
@@ -512,29 +546,10 @@ export function syncAgent(ctx, agent, config) {
       /* permission service unavailable; account preset still applies */
     }
   } else if (!want && existing) {
-    const locked = reviewLocks.get(String(agent.session.id))
-    if (locked !== undefined) {
-      releaseReviewLock(config, locked)
-      reviewLocks.delete(String(agent.session.id))
-    }
     disposeToolSet(agent.id)
   }
 }
 
-
-export function releaseReviewForSession(config, session) {
-  try {
-    const locked = reviewLocks.get(String(session.id))
-    if (locked !== undefined) {
-      releaseReviewLock(config, locked)
-      reviewLocks.delete(String(session.id))
-    }
-  } catch {
-    /* lock release is best-effort */
-  }
-}
-
 export function disposeAgent(config, agent) {
-  releaseReviewForSession(config, agent.session)
   disposeToolSet(agent.id)
 }
