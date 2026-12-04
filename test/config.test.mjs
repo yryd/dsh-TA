@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeConfig } from '../index.js'
+import { normalizeConfig } from '../src/host/config.js'
 
 test('normalizeConfig reads volatile fields live', () => {
   let home = '~/TATA/home'

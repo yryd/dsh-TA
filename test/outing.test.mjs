@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { finishOuting, startOuting } from '../index.js'
+import { finishOuting, startOuting } from '../src/host/state/index.js'
 
 test('outing start/finish writes one record, inbox, and clears the active trip', () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-outing-'))
@@ -29,7 +29,7 @@ test('outing start/finish writes one record, inbox, and clears the active trip',
 test('cleanup removes only reviewed earlier-day outings', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-cleanup-'))
   const { mkdirSync, writeFileSync, existsSync } = await import('node:fs')
-  const { cleanupOutings } = await import('../index.js')
+  const { cleanupOutings } = await import('../src/host/state/index.js')
   mkdirSync(join(dir, 'outings'), { recursive: true })
   mkdirSync(join(dir, 'diary'), { recursive: true })
   writeFileSync(join(dir, 'outings', '2026-12-01-old.md'), 'old')

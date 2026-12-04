@@ -21,16 +21,18 @@ if (!pkg.dsh?.client?.inject?.includes('@deepseek-ai/dsh-client-ui-settings')) {
 const required = [
   'README.md', 'LICENSE', 'CHANGELOG.md', 'cordis.patch.yml', 'index.js', 'src/client/client.js', 'icon.svg',
   'docs/presets.example.yml', 'docs/RELEASE.md',
-  'src/host/index.js', 'src/host/config.js', 'src/host/storage/index.js', 'src/host/identity.js',
+  'src/host/index.js', 'src/host/config.js', 'src/host/constants.js', 'src/host/storage/index.js', 'src/host/identity.js',
   'src/host/gates.js', 'src/host/jurisdiction.js', 'src/host/tools/index.js', 'src/host/state/index.js',
   'src/host/runtime.js', 'src/host/runtime-manager.js', 'src/host/reme.js', 'src/host/prompts.js',
   'src/host/records.js', 'src/host/im/bindings.js', 'src/host/im/say.js',
+  'src/host/state/index.js', 'src/host/state/mood.js', 'src/host/state/appraisals.js', 'src/host/state/feel.js', 'src/host/state/outing.js', 'src/host/state/notes.js',
+  'src/host/tools/index.js', 'src/host/tools/read.js', 'src/host/tools/write.js', 'src/host/tools/shared.js', 'src/host/tools/wiki.js',
   'src/host/settings/defaults.js', 'src/host/settings/errors.js', 'src/host/settings/home.js',
   'src/host/settings/persona.js', 'src/host/settings/status.js', 'src/host/settings/im.js',
-  'src/host/settings/routes.js', 'src/host/settings/lifecycle.js',
+  'src/host/settings/routes.js', 'src/host/settings/http.js', 'src/host/settings/lifecycle.js',
   'src/host/maintenance/state.js', 'src/host/maintenance/lock.js', 'src/host/maintenance/runs.js',
   'src/host/maintenance/consumption.js', 'src/host/maintenance/cursors.js', 'src/host/maintenance/collect.js',
-  'src/host/maintenance/llm.js', 'src/host/maintenance/engine.js', 'src/host/maintenance/prompts.js',
+  'src/host/maintenance/llm.js', 'src/host/maintenance/engine.js', 'src/host/maintenance/stages.js', 'src/host/maintenance/prompts.js',
 ]
 for (const file of required) {
   if (!existsSync(join(root, file))) fail(`缺少发布文件: ${file}`)

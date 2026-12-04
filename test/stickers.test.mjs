@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { activePack, listPacks } from '../src/host/stickers/load.js'
 import { selectSticker, stickerEmotions } from '../src/host/stickers/select.js'
 import { stickerTool } from '../src/host/stickers/tool.js'
-import { apply } from '../index.js'
+import { apply } from '../src/host/index.js'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 

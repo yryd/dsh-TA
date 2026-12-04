@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { apply, capabilityText, isTaSession, personaText } from '../index.js'
+import { apply } from '../src/host/index.js'
+import { capabilityText, personaText } from '../src/host/identity.js'
+import { isTaSession } from '../src/host/gates.js'
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-test-'))

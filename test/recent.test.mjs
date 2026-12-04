@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { recentJurisdiction } from '../index.js'
+import { recentJurisdiction } from '../src/host/jurisdiction.js'
 
 test('recent jurisdiction filters by mtime and sorts newest first', () => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-ta-recent-'))
@@ -38,7 +38,7 @@ test('recent conversations include today and exclude old', async () => {
         : { events: [{ type: 'user/message', seq: 1, time: now - 5 * 86400000, data: { id: 'old', role: 'user', content: [{ type: 'text', text: '旧的' }], source: { kind: 'user' } } }] },
     } : undefined,
   }
-  const { recentConversations } = await import('../index.js')
+  const { recentConversations } = await import('../src/host/jurisdiction.js')
   const rows = await recentConversations(ctx, { jurisdictions: [dir], timezone: 'Asia/Shanghai' })
   assert.equal(rows.length, 1)
   assert.equal(rows[0].id, 'today-session')

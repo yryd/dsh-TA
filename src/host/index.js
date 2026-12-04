@@ -20,23 +20,7 @@ import { mountStickerRoute } from './stickers/serve.js'
 import { mountUsageRoute } from './usage/serve.js'
 import { stickerGuidance } from './stickers/select.js'
 
-export { Config, normalizeConfig } from './config.js'
-export { realPath, todayText, withinHome, writeAtomic } from './storage/index.js'
-export { isTaSession } from './gates.js'
-export { capabilityText, coreFileSummary, isImSession, personaText } from './identity.js'
-export { readJurisdictionSession, recentConversations, recentJurisdiction, visitJurisdiction } from './jurisdiction.js'
-export {
-  addNote, appendAppraisal, appraisalCountForDay, cleanupOutings, finishOuting, moodLine,
-  readAppraisals, readMood, recordFeel, startOuting, writeMood,
-} from './state/index.js'
-export { aggregateUsage, usageCsv } from './usage/aggregate.js'
-export { ensureHome, readHomeMarker } from './settings/home.js'
-export { readPersona, writePersonaField } from './settings/persona.js'
-export { readStatus } from './settings/status.js'
-export { imModeFor } from './settings/im.js'
-export { readImState } from './settings/im.js'
-export { initializeHome, reincarnate } from './settings/lifecycle.js'
-export { RuntimeManager } from './runtime-manager.js'
+export { Config } from './config.js'
 
 export const name = 'dsh-ta'
 export const inject = ['systemPrompt', 'agentPresets', 'agents']

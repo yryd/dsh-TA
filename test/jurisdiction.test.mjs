@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { visitJurisdiction } from '../index.js'
+import { visitJurisdiction } from '../src/host/jurisdiction.js'
 
 test('jurisdiction only reads inside configured roots', () => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-ta-jurisdiction-'))

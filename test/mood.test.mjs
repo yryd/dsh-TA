@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   appendAppraisal, appraisalCountForDay, moodLine, readMood, recordFeel, writeMood,
-} from '../index.js'
+} from '../src/host/state/index.js'
 
 const HOUR = 3_600_000
 
