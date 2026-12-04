@@ -14,10 +14,10 @@ Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日�
 - **两段式更新**：判断输出 JSON（`NO_UPDATE`/`DECAY_UPDATE`/`UPDATE`），写作输出完整 Markdown；校验长度、标题和 AI 自述，失败重试 1 次后保留旧文件
 - **素材消费与增量会话**：聊天按 `cwd` 过滤 + `state/session-cursors.json` 增量读取，按「会话 × 本地日」切片（单片 ≤4,000 字、总素材 ≤12,000 字）；消费粒度 `(materialId, targetFile)`，只有成功写出的 artifact 才记账，已消费素材仍进候选但标为背景
 - **情绪与 appraisal**：`ta_feel` 写 `state/appraisals.jsonl` 与 `state/mood.json`；回顾只在当天有 appraisal 时整合情绪
-- **纠正与 SOUL 建议**：`ta_correction_record` 写 `state/pending-corrections.json`，下一次对话注入；`ta_soul_propose` 写 `state/soul-proposals.jsonl`（带 `baseRevision`），只有设置页接受才写 SOUL
+- **纠正与 SOUL 建议**：`ta_correction_record` 写 `state/pending-corrections.json`，下一次对话注入；`ta_soul_propose` 只写 `state/soul-proposals.jsonl`（带 `baseRevision`），设置页只读展示、最多清空，不会改 SOUL；要改 SOUL 请到人设页手动编辑
 - **IM 降级**：`imOwnerOnly=false` 或多私聊绑定 → `reduced`，只注入人格；`owner` 才注入其余记忆与称呼
 - **每周整理自我/认识**：周日回顾末尾整理 `self/ME.md` 与 `认识/USER.md`；高级页「立即回顾」里可选同时整理，无需等周日
-- **设置页**：状态页显示人格文件、回顾记录与连接情况（只读）；回顾设置在高级页；SOUL 建议在高级回顾区，支持全部忽略；`认识/USER.md` 不由设置页编辑
+- **设置页**：状态页显示人格文件、回顾记录与连接情况（只读）；回顾设置在高级页；SOUL 建议在高级回顾区，只读、可清空，不提供写 SOUL 的操作；`认识/USER.md` 不由设置页编辑
 - 默认只读，不提供 shell / terminal / 通用写文件
 - 回顾写日记、`RECENT-MEMORY.md`，并在周日整理 `self/ME.md` 与 `认识/USER.md`；这些文件都会注入
 - 支持 Web 入口和飞书私聊
@@ -323,7 +323,7 @@ finalize（runs/consumption/state/lock）
 
 - 回顾开关、时间、单日尝试次数、重试间隔与推理强度在 **高级 → 回顾**；`weeklyDay` 默认周日（0），可在 profile 配置里改
 - 官方任务名为 **`TA 回顾`**，每次投递创建一个 `ta-maintenance` 预设的空会话；成功后自动删除。插件内定时器只在 schedule 服务不可用时兜底
-- 手动操作在高级页：**立即回顾**，可勾选「同时整理对自己的理解与对对方的认识」；状态页只读，不放按钮
+- 手动操作在高级页，和「回顾设置」拆成两张卡：**立即回顾**，可勾选「同时整理对自己的理解与对对方的认识」；状态页只读，不放按钮
 - 默认每天一次，单日最多 2 次尝试；失败 30 分钟后重试，第二次失败当天停止；`lastSuccessDate` 只在所有必跑阶段 ok/skipped 时写
 - 每个阶段独立失败；失败保留旧文件，下一次尝试再补
 - 回顾写 `diary/<date>.md` 与 `RECENT-MEMORY.md`；`self/ME.md`、`认识/USER.md` 存在时注入
@@ -379,7 +379,7 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 | `ta_wiki_write` | 写主题认识页；拒绝 `认识/USER.md` | ta |
 | `ta_feel` | 记录一次情绪评价（appraisal + mood） | ta |
 | `ta_correction_record` | 记录对方对自身偏好/事实/规则的纠正 | ta |
-| `ta_soul_propose` | 写 SOUL 修改建议，不直接改 SOUL | ta |
+| `ta_soul_propose` | 只入建议队列，不直接改 SOUL；设置页只读可清空 | ta |
 | `ta_outing_start` | 开始一次出门 | ta |
 | `ta_outing_finish` | 写一张出门记录（frontmatter 带 `id`/`session_id`） | ta |
 | `ta_sticker` | 按情绪发一张本地表情 | ta |
@@ -446,7 +446,7 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 npm test
 ```
 
-2026-12-04 本机实测 262 项通过（以 `npm test` 输出为准）。测试覆盖：
+2026-12-04 本机实测 261 项通过（以 `npm test` 输出为准）。测试覆盖：
 
 - origin / cwd / preset 门控
 - 人格与记忆注入顺序、标签、截断与 symlink 越界
@@ -461,7 +461,7 @@ npm test
 - 家初始化、标记与已有文件不覆盖
 - 人设 revision、预算与预览；`PUT /persona` 只写 SOUL
 - ReMe / IM 状态派生与 IM 降级
-- 设置路由（称呼、建议、手动回顾、全部忽略）、生命周期与路径保护
+- 设置路由（称呼、建议、手动回顾、清空建议）、生命周期与路径保护
 - usage 账本、callId 去重与本地清零
 - runtime rebind
 
@@ -504,7 +504,7 @@ git push origin v0.5.0
 ## 后续版本（0.5.1 计划，未开启）
 
 - **纠正自动整合**：当前纠正写入后会在对话中注入，但不会自动标 `integrated`；后续版本再设计整合路径
-- **SOUL 建议 diff**：当前支持接受/拒绝/全部忽略；后续再加 diff 预览和对话内 action card
+- **SOUL 建议处理**：当前只读展示、可清空；后续如需应用建议，由用户手动编辑 SOUL 或另做明确的用户操作入口
 
 self/认识周更已以固定周日的简化形态保留（不在此计划内扩展）；后续如调整节奏，会在 `src/host/maintenance/stages.js` 上迭代。
 

@@ -2,7 +2,7 @@
  * 用户纠正与 SOUL 建议的记录/队列。
  *
  * - 纠正写入 state/pending-corrections.json，下一次对话注入；
- * - SOUL 建议写入 state/soul-proposals.jsonl，带 baseRevision；只有设置页接受才写 SOUL。
+ * - SOUL 建议写入 state/soul-proposals.jsonl，带 baseRevision；设置页只读展示，可清空，不写 SOUL。
  */
 
 import { createHash, randomUUID } from 'node:crypto'
@@ -127,65 +127,10 @@ export function addSoulProposal(config, {
   return proposal
 }
 
-/** 接受建议：baseRevision 与当前 SOUL 不一致时抛 409 语义错误。 */
-export function acceptSoulProposal(config, id, { revision } = {}) {
+/** 清空建议队列；只删除建议记录，不写 SOUL。 */
+export function clearSoulProposals(config) {
   const proposals = readProposals(config)
-  const proposal = proposals.find(item => String(item.id) === String(id))
-  if (!proposal) {
-    const error = new Error('SOUL 建议不存在')
-    error.code = 'PROPOSAL_NOT_FOUND'
-    throw error
-  }
-  if (proposal.status !== 'pending') {
-    const error = new Error('这条建议已经处理过了')
-    error.code = 'PROPOSAL_CLOSED'
-    throw error
-  }
-  if (typeof revision === 'string' && revision && revision !== currentSoulRevision(config)) {
-    const error = new Error('SOUL 已被修改，建议基于旧版本，请重新生成')
-    error.code = 'PROPOSAL_STALE'
-    throw error
-  }
-  const soulPath = withinHome('SOUL.md', config)
-  const soul = readTextIfExists(soulPath) ?? ''
-  const merged = /##\s*我遵守的规则/.test(soul)
-    ? soul.replace(/(##\s*我遵守的规则\n)/, `$1- ${proposal.text.split(/\r?\n/).join('\n- ')}\n`)
-    : `${soul.trim()}\n\n## 我遵守的规则\n- ${proposal.text.split(/\r?\n/).join('\n- ')}\n`
-  writeAtomic(soulPath, merged)
-  proposal.status = 'accepted'
-  proposal.acceptedAt = new Date().toISOString()
-  writeProposals(config, proposals)
-  return { proposal, revision: currentSoulRevision(config) }
-}
-
-export function rejectSoulProposal(config, id) {
-  const proposals = readProposals(config)
-  const proposal = proposals.find(item => String(item.id) === String(id))
-  if (!proposal) {
-    const error = new Error('SOUL 建议不存在')
-    error.code = 'PROPOSAL_NOT_FOUND'
-    throw error
-  }
-  if (proposal.status === 'pending') {
-    proposal.status = 'rejected'
-    proposal.rejectedAt = new Date().toISOString()
-    writeProposals(config, proposals)
-  }
-  return proposal
-}
-
-
-/** 忽略全部待确认建议；只关闭队列，不改 SOUL。 */
-export function rejectAllSoulProposals(config) {
-  const proposals = readProposals(config)
-  const now = new Date().toISOString()
-  let count = 0
-  for (const proposal of proposals) {
-    if (proposal?.status !== 'pending') continue
-    proposal.status = 'rejected'
-    proposal.rejectedAt = now
-    count += 1
-  }
-  if (count > 0) writeProposals(config, proposals)
-  return { ignored: count }
+  const pending = proposals.filter(item => item?.status === 'pending').length
+  writeProposals(config, [])
+  return { cleared: proposals.length, pending }
 }

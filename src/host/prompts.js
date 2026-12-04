@@ -21,7 +21,7 @@ export const CAPABILITY_GUIDANCE = [
   '- 通过 ta_outing_start / ta_outing_finish 记录一次出门',
   '- 通过 ta_feel 记录当前情绪',
   '- 通过 ta_correction_record 记录对方对自身偏好/事实的纠正',
-  '- 通过 ta_soul_propose 提出 SOUL 修改建议',
+  '- 通过 ta_soul_propose 提出 SOUL 修改建议（只入队，不会改 SOUL）',
   '- 通过 ta_say / ta_sticker 对外表达',
   '',
   '我不能：',

@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { normalizeConfig } from '../src/host/config.js'
 import { memoryGuidanceText } from '../src/host/prompts.js'
 import {
-  acceptSoulProposal, addCorrection, addSoulProposal, currentSoulRevision,
-  readCorrections, readProposals, rejectAllSoulProposals, rejectSoulProposal,
+  addCorrection, addSoulProposal, clearSoulProposals, currentSoulRevision,
+  readCorrections, readProposals,
 } from '../src/host/records.js'
 
 function fixture(t) {
@@ -36,29 +36,13 @@ test('多条纠正都注入，最多取最近三条', t => {
   assert.match(text, /第二件事/)
 })
 
-test('SOUL 建议 baseRevision 取当前 SOUL，接受后追加到规则段', t => {
+test('SOUL 建议只入队，带 baseRevision，不写 SOUL', t => {
   const { root, config } = fixture(t)
+  const before = readFileSync(join(root, 'SOUL.md'), 'utf8')
   const proposal = addSoulProposal(config, { text: '先问再答', reason: '减少误解' })
   assert.equal(proposal.baseRevision, currentSoulRevision(config))
-  const wrong = addSoulProposal(config, { text: '不要熬夜', reason: '健康' })
-  // 改动 SOUL 后旧建议变 stale。
-  writeFileSync(join(root, 'SOUL.md'), readFileSync(join(root, 'SOUL.md'), 'utf8') + '- 新的规则\n')
-  assert.throws(() => acceptSoulProposal(config, proposal.id, { revision: proposal.baseRevision }), error => {
-    assert.equal(error.code, 'PROPOSAL_STALE')
-    return true
-  })
   assert.equal(readProposals(config).find(item => item.id === proposal.id).status, 'pending')
-  assert.equal(rejectSoulProposal(config, wrong.id).status, 'rejected')
-  assert.doesNotMatch(readFileSync(join(root, 'SOUL.md'), 'utf8'), /不要熬夜/)
-})
-
-test('接受建议后写 SOUL 并必须带当前 revision', t => {
-  const { root, config } = fixture(t)
-  const proposal = addSoulProposal(config, { text: '先问再答' })
-  const accepted = acceptSoulProposal(config, proposal.id, { revision: currentSoulRevision(config) })
-  assert.equal(accepted.proposal.status, 'accepted')
-  assert.match(readFileSync(join(root, 'SOUL.md'), 'utf8'), /先问再答/)
-  assert.throws(() => acceptSoulProposal(config, proposal.id), error => error.code === 'PROPOSAL_CLOSED')
+  assert.equal(readFileSync(join(root, 'SOUL.md'), 'utf8'), before)
 })
 
 test('重复的 pending 建议不会重复入队', t => {
@@ -70,13 +54,14 @@ test('重复的 pending 建议不会重复入队', t => {
 })
 
 
-test('全部忽略只关闭 pending，不写 SOUL', t => {
+test('清空建议队列不写 SOUL', t => {
   const { root, config } = fixture(t)
   addSoulProposal(config, { text: '一' })
   addSoulProposal(config, { text: '二' })
   const before = readFileSync(join(root, 'SOUL.md'), 'utf8')
-  const result = rejectAllSoulProposals(config)
-  assert.equal(result.ignored, 2)
+  const result = clearSoulProposals(config)
+  assert.equal(result.cleared, 2)
+  assert.equal(result.pending, 2)
+  assert.deepEqual(readProposals(config), [])
   assert.equal(readFileSync(join(root, 'SOUL.md'), 'utf8'), before)
-  assert.equal(readProposals(config).every(item => item.status === 'rejected'), true)
 })

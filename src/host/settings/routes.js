@@ -11,7 +11,7 @@ import { readPersona, writePersonaField } from './persona.js'
 import { readStatus } from './status.js'
 import { readImState } from './im.js'
 import { editConfigValues, initializeHome, reincarnate } from './lifecycle.js'
-import { acceptSoulProposal, readProposals, rejectAllSoulProposals, rejectSoulProposal } from '../records.js'
+import { clearSoulProposals, readProposals } from '../records.js'
 import { latestRun } from '../maintenance/runs.js'
 import { readMaintenanceState } from '../maintenance/state.js'
 
@@ -29,12 +29,6 @@ function addressFromBody(body) {
   return line
 }
 
-function mapRecordError(error) {
-  if (error?.code === 'PROPOSAL_NOT_FOUND') return new SettingsError(404, 'PROPOSAL_NOT_FOUND', error.message)
-  if (error?.code === 'PROPOSAL_CLOSED') return conflict('PROPOSAL_CLOSED', error.message)
-  if (error?.code === 'PROPOSAL_STALE') return conflict('PROPOSAL_STALE', error.message)
-  throw error
-}
 
 const ROUTES = [
   {
@@ -79,32 +73,9 @@ const ROUTES = [
     },
   },
   {
-    pattern: /^\/soul-proposals\/([^/]+)\/accept$/,
+    pattern: /^\/soul-proposals\/clear$/,
     allow: ['POST'],
-    run: (host, { params, body }) => {
-      try {
-        const result = acceptSoulProposal(host.config, decodeURIComponent(params[0]), { revision: body?.revision })
-        return { accepted: true, proposal: result.proposal, revision: result.revision }
-      } catch (error) {
-        throw mapRecordError(error)
-      }
-    },
-  },
-  {
-    pattern: /^\/soul-proposals\/([^/]+)\/reject$/,
-    allow: ['POST'],
-    run: (host, { params }) => {
-      try {
-        return { rejected: true, proposal: rejectSoulProposal(host.config, decodeURIComponent(params[0])) }
-      } catch (error) {
-        throw mapRecordError(error)
-      }
-    },
-  },
-  {
-    pattern: /^\/soul-proposals\/ignore-all$/,
-    allow: ['POST'],
-    run: host => rejectAllSoulProposals(host.config),
+    run: host => clearSoulProposals(host.config),
   },
   {
     pattern: /^\/maintenance\/run$/,

@@ -113,7 +113,7 @@ export function createWriteTools(ctx, config) {
     ),
     stringTool(
       'ta_soul_propose',
-      'Propose a change to SOUL.md. This only writes a suggestion queue; it never edits SOUL. The user accepts it in settings.',
+      'Propose a change to SOUL.md. This only writes a suggestion queue; it never edits SOUL. The user can read or clear it in settings.',
       {
         type: 'object',
         additionalProperties: false,
@@ -128,7 +128,7 @@ export function createWriteTools(ctx, config) {
         const proposal = addSoulProposal(config, {
           text: args.text, reason: args.reason, sessionId: context.sessionId, turn: context.turn,
         })
-        return `已写入 SOUL 建议队列（${proposal.id}），等你确认后才会写 SOUL。`
+        return `已写入 SOUL 建议队列（${proposal.id}）；不会自动改 SOUL，可在高级页查看或清空。`
       },
     ),
     stringTool(

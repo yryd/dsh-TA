@@ -1324,20 +1324,108 @@ window.__ModuleLoader__.load({
 
       // --- 高级页 · 回顾 ---
 
-      function ReviewSettingsCard({ status, config, call, alive, onRefreshStatus }) {
+      function ReviewNowCard({ status, config, call, alive, onRefreshStatus }) {
+        const maintenance = status && status.maintenance && typeof status.maintenance === 'object'
+          ? status.maintenance
+          : null
+        const homeReady = Boolean(status && status.initialized)
+        const [starting, setStarting] = React.useState(false)
+        const [tracking, setTracking] = React.useState(false)
+        const [forceProfile, setForceProfile] = React.useState(false)
+        const [notice, setNotice] = React.useState('')
+        const [error, setError] = React.useState('')
+        const startingRef = React.useRef(false)
+        const watching = Boolean(maintenance && maintenance.running) || tracking
+        const busy = Boolean(config && config.saving)
+
+        async function runNow() {
+          if (startingRef.current || watching || busy || !call) return
+          startingRef.current = true
+          setStarting(true)
+          setError('')
+          setNotice('')
+          try {
+            const result = await call('/maintenance/run', {
+              method: 'POST',
+              body: forceProfile ? { forceProfile: true } : {},
+            })
+            if (!alive.current) return
+            setNotice(`已开始回顾${result && result.runId ? `（${result.runId}）` : ''}；结束后会自动关掉临时会话。`)
+            setTracking(true)
+          } catch (cause) {
+            if (alive.current && !(cause && cause.cancelled)) setError(errorMessage(cause))
+          } finally {
+            startingRef.current = false
+            if (alive.current) setStarting(false)
+          }
+        }
+
+        React.useEffect(() => {
+          if (!tracking || !alive.current) return undefined
+          let cancelled = false
+          const timer = setInterval(async () => {
+            try {
+              const latest = await call('/runs/latest')
+              const state = latest && latest.state && typeof latest.state === 'object' ? latest.state : null
+              const running = state && typeof state.running === 'boolean'
+                ? state.running
+                : Boolean(latest && latest.run && !latest.run.finishedAt)
+              if (running || cancelled) return
+              setTracking(false)
+              setNotice('回顾已结束。')
+              if (typeof onRefreshStatus === 'function') await onRefreshStatus()
+            } catch {
+              if (!cancelled) {
+                setTracking(false)
+                setError('读取回顾进度失败；稍后刷新状态查看结果。')
+              }
+            }
+          }, 2000)
+          return () => {
+            cancelled = true
+            clearInterval(timer)
+          }
+        }, [tracking, call, alive, onRefreshStatus])
+
+        return h(Card, {
+          title: '立即回顾',
+          description: '现在补跑一次，不用等每日时间。默认只写日记和最近记着的事。',
+          badge: h(Badge, { tone: watching ? 'business' : 'idle' }, watching ? '运行中' : '空闲'),
+        },
+        !homeReady
+          ? h(Notice, { tone: 'info' }, '先创建 TA 的家，才能开始回顾。')
+          : null,
+        !maintenance
+          ? h(Notice, { tone: 'warn' }, '暂时无法读取回顾状态，请稍后刷新。')
+          : null,
+        h('label', { className: 'ta-check' },
+          h('input', {
+            type: 'checkbox',
+            checked: forceProfile,
+            disabled: watching || starting || busy || !maintenance || !homeReady,
+            onChange: event => setForceProfile(event.target.checked),
+          }),
+          h('span', { className: 'ta-check-copy' },
+            h('span', null, '同时整理对自己的理解与对对方的认识'),
+            h('span', { className: 'ta-muted' }, '默认关闭；不勾选只写日记和最近记着的事。'))),
+        h('div', { className: 'ta-actions' },
+          h(ActionButton, {
+            variant: 'primary',
+            busy: starting || watching,
+            disabled: starting || watching || busy || !maintenance || !homeReady,
+            onClick: runNow,
+          }, watching ? '回顾中…' : starting ? '正在启动…' : '立即回顾')),
+        notice ? h(Notice, { tone: 'success' }, notice) : null,
+        error ? h(Notice, { tone: 'error' }, error) : null)
+      }
+
+      function ReviewSettingsCard({ status, config }) {
         const draft = config.draft
         const ready = config.phase === 'ready' && Boolean(draft)
         const saving = Boolean(config.saving)
         const maintenance = status && status.maintenance && typeof status.maintenance === 'object'
           ? status.maintenance
           : null
-        const [starting, setStarting] = React.useState(false)
-        const [tracking, setTracking] = React.useState(false)
-        const [forceProfile, setForceProfile] = React.useState(false)
-        const [runNotice, setRunNotice] = React.useState('')
-        const [runError, setRunError] = React.useState('')
-        const startingRef = React.useRef(false)
-        const watching = Boolean(maintenance && maintenance.running) || tracking
         const enabled = Boolean(maintenance && maintenance.enabled)
         const homeReady = Boolean(status && status.initialized)
         const dirty = Boolean(draft && config.baseline) && MAINTENANCE_CONFIG_FIELDS.some(name =>
@@ -1370,64 +1458,15 @@ window.__ModuleLoader__.load({
           })
         }
 
-        async function runNow() {
-          if (startingRef.current || watching || !call) return
-          startingRef.current = true
-          setStarting(true)
-          setRunError('')
-          setRunNotice('')
-          try {
-            const result = await call('/maintenance/run', {
-              method: 'POST',
-              body: forceProfile ? { forceProfile: true } : {},
-            })
-            if (!alive.current) return
-            setRunNotice(`回顾已开始${result && result.runId ? `（${result.runId}）` : ''}，完成后会自动关闭这个临时会话。`)
-            setTracking(true)
-          } catch (cause) {
-            if (alive.current && !(cause && cause.cancelled)) setRunError(errorMessage(cause))
-          } finally {
-            startingRef.current = false
-            if (alive.current) setStarting(false)
-          }
-        }
-
-        React.useEffect(() => {
-          if (!tracking || !alive.current) return undefined
-          let cancelled = false
-          const timer = setInterval(async () => {
-            try {
-              const latest = await call('/runs/latest')
-              const state = latest && latest.state && typeof latest.state === 'object' ? latest.state : null
-              const running = state && typeof state.running === 'boolean'
-                ? state.running
-                : Boolean(latest && latest.run && !latest.run.finishedAt)
-              if (running || cancelled) return
-              setTracking(false)
-              setRunNotice('回顾已结束。')
-              if (typeof onRefreshStatus === 'function') await onRefreshStatus()
-            } catch {
-              if (!cancelled) {
-                setTracking(false)
-                setRunError('读取回顾进度失败；稍后刷新状态查看结果。')
-              }
-            }
-          }, 2000)
-          return () => {
-            cancelled = true
-            clearInterval(timer)
-          }
-        }, [tracking, call, alive, onRefreshStatus])
-
         return h(Card, {
-          title: '回顾',
-          description: '读当天的对话与记录，写日记、更新最近记着的事；周日额外整理对自己的理解与对对方的认识。',
+          title: '回顾设置',
+          description: '到点自动整理当天对话与记录；周日额外整理对自己的理解与对对方的认识。',
           badge: h(Badge, {
-            tone: watching ? 'business' : enabled ? 'success' : 'idle',
-          }, watching ? '运行中' : enabled ? '已开启' : '已关闭'),
+            tone: enabled ? 'success' : 'idle',
+          }, enabled ? '已开启' : '已关闭'),
         },
         !homeReady
-          ? h(Notice, { tone: 'info' }, '先创建 TA 的家，回顾才会开始运行。')
+          ? h(Notice, { tone: 'info' }, '先创建 TA 的家；创建后这里才能保存并生效。')
           : null,
         !maintenance
           ? h(Notice, { tone: 'warn' }, '暂时无法读取回顾状态，请稍后刷新。')
@@ -1438,7 +1477,7 @@ window.__ModuleLoader__.load({
                 label: '启用回顾',
                 hint: '关闭后不再自动回顾，也不会更新日记与记忆文件。',
                 checked: Boolean(draft.maintenanceEnabled),
-                disabled: saving,
+                disabled: saving || !homeReady,
                 onChange: value => config.update('maintenanceEnabled', value),
               }),
               h(Field, { label: '回顾时间', hint: '24 小时制。到点由 DSH Schedule 在后台触发，完成后临时会话自动消失。' },
@@ -1446,14 +1485,14 @@ window.__ModuleLoader__.load({
                   className: 'ta-input ta-input--number',
                   value: draft.maintenanceTime == null ? '' : draft.maintenanceTime,
                   placeholder: '23:00',
-                  disabled: saving,
+                  disabled: saving || !homeReady,
                   onChange: event => config.update('maintenanceTime', event.target.value),
                 })),
               h(Field, { label: '推理强度', hint: 'off 关闭推理；high / max 更慢但更细致。' },
                 h('select', {
                   className: 'ta-input',
                   value: String(draft.maintenanceReasoningEffort == null ? 'low' : draft.maintenanceReasoningEffort),
-                  disabled: saving,
+                  disabled: saving || !homeReady,
                   onChange: event => config.update('maintenanceReasoningEffort', event.target.value),
                 }, MAINTENANCE_EFFORTS.map(item => h('option', {
                   key: item.value,
@@ -1464,7 +1503,7 @@ window.__ModuleLoader__.load({
                   className: 'ta-input ta-input--number',
                   type: 'number', min: 1, max: 5,
                   value: draft.maintenanceMaxAttempts == null ? '' : draft.maintenanceMaxAttempts,
-                  disabled: saving,
+                  disabled: saving || !homeReady,
                   onChange: event => config.update('maintenanceMaxAttempts', Number(event.target.value)),
                 })),
               h(Field, { label: '失败后重试间隔（分钟）', hint: '1–240。' },
@@ -1472,39 +1511,19 @@ window.__ModuleLoader__.load({
                   className: 'ta-input ta-input--number',
                   type: 'number', min: 1, max: 240,
                   value: draft.maintenanceRetryMinutes == null ? '' : draft.maintenanceRetryMinutes,
-                  disabled: saving,
+                  disabled: saving || !homeReady,
                   onChange: event => config.update('maintenanceRetryMinutes', Number(event.target.value)),
                 })),
               h('div', { className: 'ta-actions' },
                 h(ActionButton, {
                   variant: 'primary',
-                  disabled: saving || !dirty,
+                  disabled: saving || !dirty || !homeReady,
                   busy: saving,
                   onClick: saveMaintenance,
                 }, saving ? '保存中…' : '保存回顾设置'),
-                dirty ? h('span', { className: 'ta-muted ta-actions-end' }, '有未保存修改') : null),
-              h('hr', { className: 'ta-divider' }),
-              h('label', { className: 'ta-check' },
-                h('input', {
-                  type: 'checkbox',
-                  checked: forceProfile,
-                  disabled: watching || starting || saving || !maintenance || !homeReady,
-                  onChange: event => setForceProfile(event.target.checked),
-                }),
-                h('span', { className: 'ta-check-copy' },
-                  h('span', null, '同时整理对自己的理解与对对方的认识'),
-                  h('span', { className: 'ta-muted' }, '默认关闭；开启后这次回顾会额外整理对自己的理解与对对方的认识。'))),
-              h('div', { className: 'ta-actions' },
-                h(ActionButton, {
-                  variant: 'primary',
-                  busy: starting || watching,
-                  disabled: starting || watching || !maintenance || saving || !homeReady,
-                  onClick: runNow,
-                }, watching ? '回顾中…' : starting ? '正在启动…' : '立即回顾')))
+                dirty ? h('span', { className: 'ta-muted ta-actions-end' }, '有未保存修改') : null))
           : h('p', { className: 'ta-muted', role: 'status' },
-              config.phase === 'loading' ? '正在读取回顾设置…' : '配置服务不可用，暂时不能修改回顾设置。'),
-        runNotice ? h(Notice, { tone: 'success' }, runNotice) : null,
-        runError ? h(Notice, { tone: 'error' }, runError) : null)
+              config.phase === 'loading' ? '正在读取回顾设置…' : '配置服务不可用，暂时不能修改回顾设置。'))
       }
 
       // --- 配置页 · TA 的家（折叠：初始化 / 转生） ---
@@ -2134,79 +2153,36 @@ window.__ModuleLoader__.load({
         notice ? h(Notice, { tone: 'success' }, notice) : null)
       }
 
-      function SoulProposalsCard({
-        resource, pending, revision, call, alive, blocked, onAccepted, onRejected,
-      }) {
-        const [busy, setBusy] = React.useState('')
+      function SoulProposalsCard({ resource, pending, call, alive, blocked, onCleared }) {
+        const [busy, setBusy] = React.useState(false)
         const [error, setError] = React.useState('')
         const [notice, setNotice] = React.useState('')
-        const busyRef = React.useRef(false)
         const data = resource.data
         const reported = Number(data && data.pending)
         const pendingCount = Number.isFinite(reported) && reported >= 0 ? reported : pending.length
 
-        async function handle(action, proposal) {
-          if (busyRef.current || blocked) return
-          if (action === 'accept' && !revision) {
-            setError('还没有读到当前 SOUL 版本，请先重新加载人设。')
-            return
-          }
-          busyRef.current = true
-          setBusy(`${action}:${proposal.id}`)
+        async function clearAll() {
+          if (busy || blocked) return
+          setBusy(true)
           setError('')
           setNotice('')
           try {
-            const body = action === 'accept' ? { revision } : {}
-            await call(`/soul-proposals/${encodeURIComponent(proposal.id)}/${action}`, {
-              method: 'POST',
-              body,
-            })
+            const result = await call('/soul-proposals/clear', { method: 'POST', body: {} })
             if (!alive.current) return
-            setNotice(action === 'accept' ? '已接受建议，SOUL 已更新。' : '已拒绝这条建议。')
-            if (action === 'accept') {
-              if (typeof onAccepted === 'function') await onAccepted()
-            } else if (typeof onRejected === 'function') {
-              await onRejected()
-            }
-          } catch (cause) {
-            if (!alive.current || (cause && cause.cancelled)) return
-            if (action === 'accept' && cause && cause.code === 'PROPOSAL_STALE') {
-              setError('SOUL 已变化，请刷新后重新生成')
-            } else if (cause && cause.code === 'PROPOSAL_CLOSED') {
-              setError('这条建议已经处理过了，刷新后查看。')
-            } else {
-              setError(errorMessage(cause))
-            }
-          } finally {
-            busyRef.current = false
-            if (alive.current) setBusy('')
-          }
-        }
-
-        async function ignoreAll() {
-          if (busyRef.current || blocked) return
-          busyRef.current = true
-          setBusy('ignore-all')
-          setError('')
-          setNotice('')
-          try {
-            const result = await call('/soul-proposals/ignore-all', { method: 'POST', body: {} })
-            if (!alive.current) return
-            const ignored = Number(result && result.ignored) || 0
-            setNotice(ignored > 0 ? `已忽略 ${ignored} 条建议。` : '没有待处理的建议。')
-            if (typeof onRejected === 'function') await onRejected()
+            const cleared = Number(result && result.cleared) || 0
+            setNotice(cleared > 0 ? `已清空 ${cleared} 条建议；SOUL 没有变化。` : '没有可清空的建议。')
+            if (typeof onCleared === 'function') await onCleared()
           } catch (cause) {
             if (alive.current && !(cause && cause.cancelled)) setError(errorMessage(cause))
           } finally {
-            busyRef.current = false
-            if (alive.current) setBusy('')
+            if (alive.current) setBusy(false)
           }
         }
 
         return h(Card, {
-          title: 'SOUL 建议',
-          description: '回顾产生的建议会放在这里；只有你接受后才写进 SOUL.md，拒绝或全部忽略都不会改 SOUL。',
-          badge: h(Badge, { tone: pendingCount > 0 ? 'warn' : 'idle' }, `${pendingCount} 条待确认`),
+          title: 'SOUL 修改建议',
+          description: 'TA 在对话里通过 ta_soul_propose 记下建议；这里只读，不会写 SOUL。要改 SOUL，请到「人设」页手动编辑。',
+          badge: h(Badge, { tone: pendingCount > 0 ? 'warn' : 'idle' }, pendingCount > 0 ? `${pendingCount} 条` : '只读'),
         },
         resource.error
           ? h(Notice, { tone: resource.phase === 'unavailable' ? 'warn' : 'error' },
@@ -2220,35 +2196,23 @@ window.__ModuleLoader__.load({
         pending.length > 0
           ? h('div', { className: 'ta-actions' },
               h(ActionButton, {
-                disabled: Boolean(busy) || blocked,
-                busy: busy === 'ignore-all',
-                onClick: () => { void ignoreAll() },
-              }, busy === 'ignore-all' ? '正在忽略…' : '全部忽略'))
+                disabled: busy || blocked,
+                busy,
+                onClick: clearAll,
+              }, busy ? '正在清空…' : '清空建议'))
           : null,
         pending.length === 0
-          ? h('p', { className: 'ta-muted' }, '暂时没有待确认的 SOUL 建议。')
+          ? h('p', { className: 'ta-muted' }, '暂时没有建议。TA 在对话里调用 ta_soul_propose 后，这里会出现。')
           : h('ul', { className: 'ta-accounts' },
               pending.map(proposal => h('li', {
                 key: proposal.id,
                 className: 'ta-account',
               },
               h('div', { className: 'ta-account-head' },
-                h('strong', null, 'SOUL 建议'),
+                h('strong', null, '建议'),
                 proposal.createdAt ? h('span', { className: 'ta-muted' }, formatDateTime(proposal.createdAt)) : null),
               h('p', { className: 'ta-text' }, proposal.text || '（空建议）'),
-              proposal.reason ? h('p', { className: 'ta-hint' }, `理由：${proposal.reason}`) : null,
-              h('div', { className: 'ta-actions' },
-                h(ActionButton, {
-                  variant: 'primary',
-                  busy: busy === `accept:${proposal.id}`,
-                  disabled: Boolean(busy) || blocked,
-                  onClick: () => { void handle('accept', proposal) },
-                }, '接受'),
-                h(ActionButton, {
-                  busy: busy === `reject:${proposal.id}`,
-                  disabled: Boolean(busy) || blocked,
-                  onClick: () => { void handle('reject', proposal) },
-                }, '拒绝'))))),
+              proposal.reason ? h('p', { className: 'ta-hint' }, `理由：${proposal.reason}`) : null))),
         error ? h(Notice, { tone: 'error' }, error) : null,
         notice ? h(Notice, { tone: 'success' }, notice) : null)
       }
@@ -2664,7 +2628,7 @@ window.__ModuleLoader__.load({
 
       // ===== 9. 高级页 =====
 
-      function AdvancedPage({ config, status, statusState, call, alive, blocked, personaResource, reloadPersona, onPersonaSaved, onRefreshStatus }) {
+      function AdvancedPage({ config, status, call, alive, blocked, onRefreshStatus }) {
         const draft = config.draft
         const ready = config.phase === 'ready' && Boolean(draft)
         const saving = config.saving
@@ -2752,41 +2716,30 @@ window.__ModuleLoader__.load({
         const pendingProposals = proposalData && Array.isArray(proposalData.proposals)
           ? proposalData.proposals.filter(item => item && item.status === 'pending')
           : []
-        const soulRevision = personaResource && personaResource.data && typeof personaResource.data.revision === 'string'
-          ? personaResource.data.revision
-          : ''
-
-        async function handleProposalAccepted() {
-          await Promise.allSettled([reloadProposals(), reloadPersona?.()])
-          if (typeof onPersonaSaved === 'function') onPersonaSaved('soul')
-        }
-
-        async function handleProposalRejected() {
-          await reloadProposals()
-        }
-
         return h('div', { className: 'ta-page' },
           h(PageHeader, {
             overline: 'ADVANCED',
             title: '高级',
             description: '通常不需要修改。回顾、可查看的目录、时区和主动消息在这里；保存后即时生效。家路径和长期记忆不在这里。',
           }),
-          h(ReviewSettingsCard, {
+          h(ReviewNowCard, {
             status,
             config,
             call,
             alive,
             onRefreshStatus,
           }),
+          h(ReviewSettingsCard, {
+            status,
+            config,
+          }),
           h(SoulProposalsCard, {
             resource: proposalResource,
             pending: pendingProposals,
-            revision: soulRevision,
             call,
             alive,
             blocked,
-            onAccepted: handleProposalAccepted,
-            onRejected: handleProposalRejected,
+            onCleared: reloadProposals,
           }),
           config.phase === 'unavailable'
             ? h(Notice, {
@@ -3168,13 +3121,9 @@ window.__ModuleLoader__.load({
             h(AdvancedPage, {
               config: advancedConfig,
               status,
-              statusState,
               call,
               alive,
               blocked,
-              personaResource: personaState,
-              reloadPersona,
-              onPersonaSaved: handlePersonaSaved,
               onRefreshStatus: refreshStatus,
             })))
       }

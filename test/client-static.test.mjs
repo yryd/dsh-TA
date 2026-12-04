@@ -175,18 +175,16 @@ test('称呼走 /settings/address 读写，空字符串表示不注入', () => {
   assert.match(source, /称呼已保存/)
 })
 
-test('SOUL 建议队列：列表、接受带当前 revision、409 提示刷新', () => {
-  assert.match(source, /useResource\('\/soul-proposals'/)
-  assert.match(source, /await call\(`\/soul-proposals\/\$\{encodeURIComponent\(proposal\.id\)\}\/\$\{action\}`/)
-  assert.match(source, /const body = action === 'accept' \? \{ revision \} : \{\}/)
-  assert.match(source, /PROPOSAL_STALE/)
-  assert.match(source, /SOUL 已变化，请刷新后重新生成/)
-  assert.match(source, /PROPOSAL_CLOSED/)
-  assert.match(source, /'接受'/)
-  assert.match(source, /'拒绝'/)
-  assert.match(source, /'全部忽略'/)
-  assert.match(source, /revision: soulRevision/)
-  assert.match(source, /proposal\.reason/)
+test('SOUL 建议只读：不提供接受/拒绝，只可清空', () => {
+  assert.match(source, /function SoulProposalsCard\(/)
+  assert.match(source, /soul-proposals\/clear/)
+  assert.match(source, /清空建议/)
+  assert.match(source, /不会写 SOUL/)
+  assert.match(source, /ta_soul_propose/)
+  assert.equal(source.includes('/soul-proposals/${encodeURIComponent'), false)
+  assert.equal(source.includes('revision: soulRevision'), false)
+  assert.equal(source.includes('onAccepted'), false)
+  assert.equal(source.includes('onRejected'), false)
 })
 
 test('回顾：高级页 POST /maintenance/run，轮询 /runs/latest，支持合并整理', () => {
@@ -399,13 +397,23 @@ test('去找Ta 使用 /status 展开后的绝对 home，不把 ~ 注册成 Works
   assert.match(source, /workspaces\.create\(\{ path: value \}\)/)
 })
 
-test('0.5 默认值不再指向个人路径，SOUL 建议支持全部忽略', () => {
+test('0.5 默认值不再指向个人路径，SOUL 建议只可清空', () => {
   assert.equal(source.includes('~/TATA/home'), false, '不得再有 TATA 默认路径')
   assert.equal(source.includes('DEFAULT_HOME_PATH'), false, 'DEFAULT_HOME_PATH 已移除')
   assert.match(source, /const EXAMPLE_HOME_PATH = '~\/TA'/)
   assert.match(source, /remeEndpoint: ''/)
   assert.match(source, /jurisdictions: \[\]/)
   assert.match(source, /timezone: ''/)
-  assert.match(source, /soul-proposals\/ignore-all/)
-  assert.match(source, /全部忽略/)
+  assert.match(source, /soul-proposals\/clear/)
+  assert.match(source, /清空建议/)
+})
+
+test('回顾拆成“立即回顾”和“回顾设置”两张卡，不再用分隔线塞在设置卡里', () => {
+  assert.match(source, /function ReviewNowCard\(/)
+  assert.match(source, /function ReviewSettingsCard\(/)
+  assert.match(source, /h\(ReviewNowCard, \{/)
+  assert.match(source, /h\(ReviewSettingsCard, \{/)
+  assert.match(source, /title: '立即回顾'/)
+  assert.match(source, /title: '回顾设置'/)
+  assert.equal(source.includes("h('hr', { className: 'ta-divider' })"), false)
 })
