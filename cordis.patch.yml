@@ -6,7 +6,6 @@
         remeEndpoint: http://127.0.0.1:2333
         presets:
           - ta
-          - ta-review
         permissionPreset: read-only
         captureEnabled: true
         captureInterval: 5

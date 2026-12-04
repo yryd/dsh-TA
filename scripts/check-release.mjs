@@ -18,12 +18,12 @@ if (!pkg.dsh?.client?.inject?.includes('@deepseek-ai/dsh-client-ui-settings')) {
   fail('client inject 缺少 settings 包')
 }
 
-const required = ['README.md', 'LICENSE', 'CHANGELOG.md', 'cordis.patch.yml', 'index.js', 'client.js', 'icon.svg', 'docs/presets.example.yml', 'docs/RELEASE.md', 'config.js', 'storage.js', 'identity.js', 'gates.js', 'jurisdiction.js', 'tools.js', 'life.js', 'runtime.js', 'runtime-manager.js', 'reme.js', 'prompts.js', 'im/bindings.js', 'im/say.js', 'settings/defaults.js', 'settings/errors.js', 'settings/home.js', 'settings/persona.js', 'settings/status.js', 'settings/im.js', 'settings/routes.js', 'settings/lifecycle.js', 'settings/schedule.js']
+const required = ['README.md', 'LICENSE', 'CHANGELOG.md', 'cordis.patch.yml', 'index.js', 'client.js', 'icon.svg', 'docs/presets.example.yml', 'docs/RELEASE.md', 'config.js', 'storage.js', 'identity.js', 'gates.js', 'jurisdiction.js', 'tools.js', 'life.js', 'runtime.js', 'runtime-manager.js', 'reme.js', 'prompts.js', 'im/bindings.js', 'im/say.js', 'settings/defaults.js', 'settings/errors.js', 'settings/home.js', 'settings/persona.js', 'settings/status.js', 'settings/im.js', 'settings/routes.js', 'settings/lifecycle.js', 'settings/schedule.js', 'settings/migration.js', 'records.js', 'maintenance/state.js', 'maintenance/lock.js', 'maintenance/runs.js', 'maintenance/consumption.js', 'maintenance/cursors.js', 'maintenance/collect.js', 'maintenance/llm.js', 'maintenance/engine.js', 'maintenance/prompts.js']
 for (const file of required) {
   if (!existsSync(join(root, file))) fail(`缺少发布文件: ${file}`)
 }
 
-const publicFiles = ['README.md', 'CHANGELOG.md', 'cordis.patch.yml', 'index.js', 'client.js', 'docs/presets.example.yml', 'settings/defaults.js', 'settings/errors.js', 'settings/home.js', 'settings/persona.js', 'settings/status.js', 'settings/im.js', 'settings/routes.js', 'settings/lifecycle.js', 'settings/schedule.js', 'runtime-manager.js']
+const publicFiles = ['README.md', 'CHANGELOG.md', 'cordis.patch.yml', 'index.js', 'client.js', 'docs/presets.example.yml', 'settings/defaults.js', 'settings/errors.js', 'settings/home.js', 'settings/persona.js', 'settings/status.js', 'settings/im.js', 'settings/routes.js', 'settings/lifecycle.js', 'settings/schedule.js', 'settings/migration.js', 'runtime-manager.js', 'records.js', 'maintenance/engine.js', 'maintenance/prompts.js']
 for (const file of publicFiles) {
   const text = readFileSync(join(root, file), 'utf8')
   for (const needle of ['/home/lihuax', '/Users/', 'lihuax']) {

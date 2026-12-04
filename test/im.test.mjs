@@ -73,3 +73,32 @@ test('malformed binding JSON fails clearly', () => {
   writeFileSync(join(dir, 'sessions.json'), '{')
   assert.throws(() => readFeishuBindings({ imConnectDir: dir }), /无法读取/)
 })
+
+test('imModeFor：关闭 imOwnerOnly 或多私聊绑定降级为 reduced', async () => {
+  const { imModeFor } = await import('../settings/im.js')
+  const { mkdirSync } = await import('node:fs')
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-immode-'))
+  const home = join(dir, 'home')
+  const imDir = join(dir, 'im')
+  mkdirSync(imDir, { recursive: true })
+  const channels = {
+    channels: {
+      feishu_a: { id: 'feishu_a', cwd: home, agentPreset: 'ta', privateAccess: 'approved', groupAccess: 'disabled', enabled: true },
+    },
+  }
+  writeFileSync(join(imDir, 'channels.json'), JSON.stringify(channels))
+  writeFileSync(join(imDir, 'sessions.json'), JSON.stringify({
+    'feishu_a:dm:one': { channel: 'feishu_a', sessionId: 's1' },
+  }))
+  const config = { taHome: home, imConnectDir: imDir, imOwnerOnly: true }
+  assert.equal(imModeFor(config), 'owner')
+  assert.equal(imModeFor({ ...config, imOwnerOnly: false }), 'reduced')
+
+  channels.channels.feishu_b = { ...channels.channels.feishu_a, id: 'feishu_b' }
+  writeFileSync(join(imDir, 'channels.json'), JSON.stringify(channels))
+  writeFileSync(join(imDir, 'sessions.json'), JSON.stringify({
+    'feishu_a:dm:one': { channel: 'feishu_a', sessionId: 's1' },
+    'feishu_b:dm:two': { channel: 'feishu_b', sessionId: 's2' },
+  }))
+  assert.equal(imModeFor(config), 'reduced')
+})

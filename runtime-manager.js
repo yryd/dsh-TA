@@ -72,10 +72,9 @@ class RuntimeHandle {
     }
     // 维护引擎与 Capture/心跳共用同一次 runtime 生命周期：换家前先停它并等待 idle。
     try {
-      if (config.maintenanceEnabled !== false) {
-        this.engine = new MaintenanceEngine({ ctx, config, logger: this.logger })
-        this.engine.start()
-      }
+      // 引擎始终创建：开关是 volatile 配置，运行中关闭/打开都要立即生效。
+      this.engine = new MaintenanceEngine({ ctx, config, logger: this.logger })
+      this.engine.start()
     } catch (cause) {
       this.logger?.warn?.(`[dsh-ta] 维护引擎不可用：${cause instanceof Error ? cause.message : String(cause)}`)
     }
