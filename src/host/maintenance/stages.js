@@ -1,6 +1,8 @@
 /**
  * 维护阶段实现：情绪整合、日记、两段式目标更新；由 engine 负责编排。
  */
+import { readdirSync, unlinkSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { localDateText, readTextIfExists, withinHome, writeAtomic } from '../storage/index.js'
 import {
   applyEmotionUpdate, appraisalCountForDay, readAppraisals, readMood,
@@ -125,6 +127,27 @@ export async function runDiary({ config, llm, runId, runDate, controller, nowMs,
   }
 }
 
+/** self 写入前保留旧版本，最多 30 份。 */
+function archiveSelf(config, previous, nowMs) {
+  if (!String(previous ?? '').trim()) return
+  try {
+    const stamp = new Date(nowMs).toISOString().replace(/[:.]/g, '-')
+    const relative = `self/history/${stamp}.md`
+    writeAtomic(withinHome(relative, config), previous)
+    const directory = resolve(config.taHome, 'self/history')
+    const names = readdirSync(directory).filter(name => name.endsWith('.md')).sort()
+    for (const name of names.slice(0, Math.max(0, names.length - 30))) {
+      try {
+        unlinkSync(resolve(directory, name))
+      } catch {
+        /* 清理失败留给下次 */
+      }
+    }
+  } catch {
+    /* 历史归档失败不阻塞写入 */
+  }
+}
+
 /**
  * 两段式更新一个目标文件。
  * 判断失败/写作失败都保留旧文件；只有成功落盘才返回 artifact。
@@ -180,7 +203,11 @@ config, llm, spec, materials, soulValue, recentText, materialsText, runId, runDa
     }
   }
 
-  const context = `SOUL 价值段：\n${soulValue}\n\n最近素材：\n${materialsText}`
+  const context = spec.stage === 'self'
+    ? `当前 RECENT：\n${recentText || '（空）'}\n\n最近素材：\n${materialsText}`
+    : spec.stage === 'user'
+      ? `对方明确表达与待纠正内容：\n${materialsText}`
+      : `SOUL 价值段：\n${soulValue}\n\n最近素材：\n${materialsText}`
   let writingInput = writingPrompt({ spec, current, decision: judgment, context })
   let lastWritingError = null
   for (let attempt = 0; attempt < 2; attempt += 1) {

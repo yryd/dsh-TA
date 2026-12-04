@@ -13,7 +13,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { captureMessage } from '../memory/messages.js'
 import {
-  internalSessionIds, localClockText, localDateText, sha256Revision, startOfLocalDay,
+  addLocalDays, internalSessionIds, localClockText, localDateText, sha256Revision, startOfLocalDay,
 } from '../storage/index.js'
 import { advanceCursor, lastSeqOf } from './cursors.js'
 import { consumedTargets } from './consumption.js'
@@ -212,6 +212,20 @@ export function collectOutingMaterials(config, { runDate } = {}) {
   return materials
 }
 
+/** 周更素材：最近 7 天的日记，按文件 hash 生成稳定 id。 */
+export function collectDiaryMaterials(config, { dates = [], exclude = new Set() } = {}) {
+  const materials = []
+  for (const date of dates) {
+    if (exclude.has(date)) continue
+    const relative = `diary/${date}.md`
+    const text = readTextIfFile(resolve(config.taHome, relative))
+    if (!text) continue
+    const material = fileMaterial(config, relative, text, { kind: 'diary', extra: { date } })
+    if (material) materials.push(material)
+  }
+  return materials
+}
+
 export function collectNoteMaterials(config) {
   const relative = 'notes/note.md'
   const text = readTextIfFile(resolve(config.taHome, relative))
@@ -321,7 +335,7 @@ export function formatMaterialsForPrompt(materials) {
  * 日常维护的素材收集入口。
  */
 export async function collectAllMaterials({
-  config, query, cursors, consumption, nowMs = Date.now(), runDate, imMode = 'owner',
+  config, query, cursors, consumption, nowMs = Date.now(), runDate, imMode = 'owner', weekly = false,
 }) {
   const chat = await collectChatMaterials({
     config, query, cursors, consumption, nowMs, runDate, imMode,
@@ -333,6 +347,11 @@ export async function collectAllMaterials({
     ...collectOutingMaterials(config, { runDate }),
     ...collectNoteMaterials(config),
   ]
+  if (weekly) {
+    const dates = []
+    for (let offset = 1; offset <= 7; offset += 1) dates.push(addLocalDays(runDate, -offset))
+    materials.push(...collectDiaryMaterials(config, { dates, exclude: new Set([runDate]) }))
+  }
   const trimmed = trimMaterialsToBudget(materials)
   return {
     materials: trimmed.materials,

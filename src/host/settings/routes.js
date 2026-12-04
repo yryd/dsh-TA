@@ -105,8 +105,11 @@ const ROUTES = [
     pattern: /^\/maintenance\/run$/,
     allow: ['POST'],
     status: 202,
-    run: host => {
-      const result = host?.runtime?.runMaintenanceNow?.({ reason: 'manual' })
+    run: (host, { body }) => {
+      const result = host?.runtime?.runMaintenanceNow?.({
+        reason: 'manual',
+        forceProfile: body?.forceProfile === true,
+      })
       if (!result?.started) {
         throw conflict('MAINTENANCE_NOT_STARTED', `维护没有启动：${result?.reason ?? 'unknown'}`)
       }

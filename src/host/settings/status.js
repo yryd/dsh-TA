@@ -147,11 +147,13 @@ function maintenanceState(config, host) {
   return {
     enabled: config?.maintenanceEnabled === true,
     time: config?.maintenanceTime ?? '23:00',
+    weeklyDay: config?.weeklyDay ?? 0,
     running: runtimeStatus?.running ?? Boolean(stored.currentRun),
     lastSuccessDate: stored.lastSuccessDate,
     lastAttemptAt: stored.lastAttemptAt,
     nextRetryAt: stored.nextRetryAt,
     consecutiveFailures: stored.consecutiveFailures,
+    weekly: stored.weekly,
     lastRun: latest ?? stored.lastRun,
   }
 }

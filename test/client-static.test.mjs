@@ -189,7 +189,7 @@ test('SOUL 建议队列：列表、接受带当前 revision、409 提示刷新',
 })
 
 test('维护：POST 立即返回 202，每 2s 轮询 /runs/latest 直到 running=false，最多 90s', () => {
-  assert.match(source, /call\('\/maintenance\/run', \{ method: 'POST', body: \{\} \}\)/)
+  assert.match(source, /call\('\/maintenance\/run', \{\s*method: 'POST',\s*body: forceProfile \? \{ forceProfile: true \} : \{\},\s*\}\)/)
   assert.match(source, /202/)
   assert.match(source, /call\('\/runs\/latest'\)/)
   assert.match(source, /const MAINTENANCE_POLL_INTERVAL_MS = 2000/)
@@ -252,8 +252,9 @@ test('状态页维护卡：成功日期、上次运行状态与费用、重试�
   assert.equal(source.includes('迁移与提醒'), false, '状态页迁移卡已删除')
   assert.equal(source.includes('去确认迁移'), false, '状态页迁移动作已删除')
   assert.equal(source.includes('onOpenPersona'), false, '不再跳转人设页确认迁移')
-  assert.equal(source.includes('maintenance.weekly'), false, '维护卡不得再展示 weekly')
-  assert.equal(source.includes('周更'), false, '周更 UI 已删除')
+  assert.match(source, /maintenance\.weekly/, '维护卡应展示每周整理状态')
+  assert.match(source, /立即整理人物与自我/, '应有强制整理入口')
+  assert.match(source, /forceProfile: true/, '强制整理应带 forceProfile')
 })
 
 test('配置页维护设置：字段、0.4 默认值、推理强度与重试', () => {

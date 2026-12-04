@@ -108,3 +108,20 @@ export function startOfLocalDay(config, dateText) {
   const date = typeof dateText === 'string' && dateText ? dateText : todayText(config)
   return zonedMidnightUtc(date, timeZoneOf(config))
 }
+
+/** Add whole local calendar days to a `YYYY-MM-DD` text. */
+export function addLocalDays(dateText, days) {
+  const { year, month, day } = dateParts(dateText)
+  const next = new Date(Date.UTC(year, month - 1, day + Number(days)))
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+/** 0 = Sunday ... 6 = Saturday for one local date. */
+export function localWeekday(dateText, timeZone) {
+  const noon = zonedMidnightUtc(dateText, timeZone) + 12 * 3_600_000
+  const name = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(new Date(noon))
+  const index = WEEKDAYS.indexOf(name)
+  return index === -1 ? 0 : index
+}

@@ -30,6 +30,7 @@ export const Config = z.object({
   heartbeatActiveEnd: z.string().default('23:00').volatile(),
   maintenanceEnabled: z.boolean().default(true).volatile(),
   maintenanceTime: z.string().default(DEFAULT_MAINTENANCE_TIME).volatile(),
+  weeklyDay: z.number().step(1).min(0).max(6).default(0).volatile(),
   maintenanceReasoningEffort: z.string().default(DEFAULT_MAINTENANCE_EFFORT).volatile(),
   maintenanceMaxAttempts: z.number().step(1).min(1).max(5).default(DEFAULT_MAINTENANCE_ATTEMPTS).volatile(),
   maintenanceRetryMinutes: z.number().step(1).min(1).max(240).default(DEFAULT_MAINTENANCE_RETRY_MINUTES).volatile(),
@@ -129,6 +130,10 @@ export function normalizeConfig(input = {}) {
   })
   define('dreamEnabled', () => read('dreamEnabled') !== false)
   define('maintenanceEnabled', () => read('maintenanceEnabled') !== false)
+  define('weeklyDay', () => {
+    const value = read('weeklyDay')
+    return Number.isSafeInteger(value) && value >= 0 && value <= 6 ? value : 0
+  })
   define('maintenanceTime', () => {
     const value = read('maintenanceTime')
     return typeof value === 'string' && /^\d{2}:\d{2}$/.test(value) ? value : DEFAULT_MAINTENANCE_TIME

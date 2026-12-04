@@ -136,7 +136,7 @@ test('完整日常运行：日记 + RECENT 落盘，写 runs/消费/状态/游�
   assert.equal(runs.length, 1)
   assert.equal(runs[0].status, 'ok')
   assert.equal(runs[0].runDate, '2026-12-04')
-  assert.deepEqual(runs[0].artifacts.sort(), ['RECENT-MEMORY.md', 'diary/2026-12-04.md'])
+  assert.deepEqual(runs[0].artifacts.sort(), ['RECENT-MEMORY.md', 'diary/2026-12-04.md', 'self/ME.md', '认识/USER.md'])
   assert.ok(runs[0].stages.some(stage => stage.stage === 'emotion' && stage.status === 'skipped'))
   assert.ok(runs[0].usage.uncachedInput >= 100)
 
@@ -226,6 +226,31 @@ test('已有当天日记时跳过而不是覆盖', async () => {
   assert.equal(readFileSync(join(home, 'diary/2026-12-04.md'), 'utf8').trim(), '更早写下的日记。')
   const run = readRuns(config)[0]
   assert.equal(run.stages.find(stage => stage.stage === 'diary').reason, 'diary-exists')
+})
+
+test('周更日自动写认识/USER 与 self/ME，并标记 weekly', async () => {
+  // 2026-12-04 是周五；把 weeklyDay 设成周五
+  const { home, config, engine } = fixture({ configExtra: { weeklyDay: 5 } })
+  engine.runNow({ nowMs: NOW })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  assert.match(readFileSync(join(home, '认识/USER.md'), 'utf8'), /我认识的这个人/)
+  assert.match(readFileSync(join(home, 'self/ME.md'), 'utf8'), /我现在的样子/)
+  const state = readMaintenanceState(config)
+  assert.equal(state.weekly.lastSuccessAnchor, '2026-12-04')
+  const run = readRuns(config)[0]
+  assert.ok(run.stages.some(stage => stage.stage === 'user' && stage.status === 'ok'))
+  assert.ok(run.stages.some(stage => stage.stage === 'self' && stage.status === 'ok'))
+})
+
+test('非周更日可用 forceProfile 立即整理人物与自我', async () => {
+  const { home, config, engine } = fixture({ configExtra: { weeklyDay: 0 } })
+  engine.runNow({ nowMs: NOW, forceProfile: true })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  assert.match(readFileSync(join(home, '认识/USER.md'), 'utf8'), /我认识的这个人/)
+  assert.match(readFileSync(join(home, 'self/ME.md'), 'utf8'), /我现在的样子/)
+  assert.equal(readMaintenanceState(config).weekly.lastSuccessAnchor, '2026-11-29')
 })
 
 test('锁被占用时跳过且不记一次运行', async () => {

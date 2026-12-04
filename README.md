@@ -9,16 +9,17 @@ Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日�
 ## 能力（0.4.0）
 
 - **四件套常驻**：`SOUL.md`（2,500）→ `self/ME.md`（2,500）→ `RECENT-MEMORY.md`（1,200）→ `认识/USER.md`（1,200）→ 称呼（`addressAs`）；空文件不输出标题，超限截断并标「已截断」；读取经 `withinHome` realpath，symlink 越界不读
-- **直调维护，不建会话**：插件内每 60 秒检查一次；默认每天 23:00 直调 `ctx.llm` 跑 `collect → emotion → diary → recent → finalize`，不产生 Session、不 capture、不进搜索
+- **直调维护，不建会话**：插件内每 60 秒检查一次；默认每天 23:00 直调 `ctx.llm` 跑 `collect → emotion → diary → recent →（每周日 self/认识）→ finalize`，不产生 Session、不 capture、不进搜索
 - **状态机与有界重试**：单日单次主运行（默认最多 2 次尝试），失败 30 分钟后重试，第二次失败当天停止；`state/maintenance-state.json` + 原子 `state/maintenance.lock`；每阶段独立 try/catch，失败保留旧文件
 - **两段式更新**：判断输出 JSON（`NO_UPDATE`/`DECAY_UPDATE`/`UPDATE`），写作输出完整 Markdown；校验长度、标题和 AI 自述，失败重试 1 次后保留旧文件
 - **素材消费与增量会话**：聊天按 `cwd` 过滤 + `state/session-cursors.json` 增量读取，按「会话 × 本地日」切片（单片 ≤4,000 字、总素材 ≤12,000 字）；消费粒度 `(materialId, targetFile)`，只有成功写出的 artifact 才记账，已消费素材仍进候选但标为背景
 - **情绪 v2 与 appraisal**：`ta_feel` 写 `state/appraisals.jsonl` 与 `state/mood.json`；维护只在当天有 appraisal 时整合情绪
 - **纠正与 SOUL 建议**：`ta_correction_record` 写 `state/pending-corrections.json`，下一次对话注入；`ta_soul_propose` 写 `state/soul-proposals.jsonl`（带 `baseRevision`），只有设置页接受才写 SOUL
 - **IM 降级**：`imOwnerOnly=false` 或多私聊绑定 → `reduced`，只注入 SOUL；`owner` 才注入四件套 + 称呼
+- **每周整理 self/认识**：默认每周日维护末尾自动跑 `self/ME.md` 与 `认识/USER.md` 两段式整理；状态页「立即整理人物与自我」可强制立即跑一次，不用等周日
 - **设置页四件套状态**：状态页显示四件套存在/字数/上限、最近维护和 SOUL 建议数；人设页只编辑 SOUL 与称呼，`认识/USER.md` 不由设置页编辑
 - 默认只读，不提供 shell / terminal / 通用写文件
-- 维护写日记与 `RECENT-MEMORY.md`；`self/ME.md`、`认识/USER.md` 存在时注入
+- 维护写日记、`RECENT-MEMORY.md`，并在周日整理 `self/ME.md` 与 `认识/USER.md`；四件套都注入
 - 支持 Web 入口和飞书私聊
 - 最小表情能力：Ta 偶尔发一张本地表情
 - DSH agent 花销账本、导出与本地清零
@@ -76,7 +77,7 @@ npm 包名必须使用小写 `dsh-ta`，这是 npm 的命名规则；DSH 中显�
 
 - 默认路径是 `~/TATA/home`；首次创建时允许改成别的绝对路径，创建后路径即锁定
 - 空目录会创建标准目录、默认 `SOUL.md`、空的 `认识/USER.md` 模板和 `.ta-home` 标记
-- 0.4 不再创建根 `USER.md`；`RECENT-MEMORY.md` 由维护按需生成，`self/ME.md` 不随初始化创建、存在时注入
+- 0.4 不再创建根 `USER.md`；`RECENT-MEMORY.md` 由每日维护生成，`self/ME.md` 与 `认识/USER.md` 由每周维护整理（也可在状态页强制立即整理）
 - 路径已存在时会识别并接管已有内容：**不覆盖**已有的 `SOUL.md` / `认识/USER.md` 和任何其他文件
 - 创建失败会显示具体原因，可以修改路径后重试
 
@@ -92,7 +93,7 @@ $TA_HOME/
 ├── RECENT-MEMORY.md      # 每日维护按需生成
 ├── self/
 │   ├── ME.md             # 我对自己的理解；存在时注入，不随初始化创建
-│   └── history/          # 预留的 self 历史目录
+│   └── history/          # self 每次改写前的旧版本，保留最近 30 份
 ├── diary/                # 维护生成的日记
 ├── notes/                # 短笔记
 ├── outings/              # 出门记录
@@ -305,10 +306,10 @@ $TA_HOME/state/capture/outbox/
 |---|---|
 | 22:30 | ReMe `auto_dream` |
 | 22:45 | 辖区 life 会话：Ta 带人格看当天辖区，写一份辖区 outing |
-| 23:00 | 插件内维护：直调模型整理情绪、日记与 RECENT |
+| 23:00 | 插件内维护：直调模型整理情绪、日记与 RECENT；周日追加 self/认识 |
 | 02:00 | 清理已被维护消费的旧 outing |
 
-维护阶段：
+维护阶段（每日 + 每周）：
 
 ```text
 collect（素材收集，必须成功）
@@ -321,7 +322,8 @@ finalize（runs/consumption/state/lock）
 行为要点：
 
 - 插件每 60 秒检查一次，到点才真正启动；不依赖 DSH schedule
-- 维护开关、时间、单日尝试次数、重试间隔与推理强度在设置 → 配置页的「每日维护」卡片里修改
+- 维护开关、时间、单日尝试次数、重试间隔与推理强度在设置 → 配置页的「每日维护」卡片里修改；`weeklyDay` 默认 0（周日），可在 profile 配置里改
+- 状态页「立即整理人物与自我」会强制跑一次 self/认识 阶段（即使不是周日），用于验收和手动补跑
 - 默认每天一次，单日最多 2 次尝试；失败 30 分钟后重试，第二次失败当天停止；`lastSuccessDate` 只在所有必跑阶段 ok/skipped 时写
 - 每个阶段独立失败；失败保留旧文件，下一次尝试再补
 - 维护写 `diary/<date>.md` 与 `RECENT-MEMORY.md`；`self/ME.md`、`认识/USER.md` 存在时注入
@@ -444,7 +446,7 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 npm test
 ```
 
-2026-12-04 本机实测 244 项通过（以 `npm test` 输出为准）。测试覆盖：
+2026-12-04 本机实测 246 项通过（以 `npm test` 输出为准）。测试覆盖：
 
 - origin / cwd / preset 门控
 - 四件套注入顺序、标签、截断与 symlink 越界
@@ -504,7 +506,7 @@ git push origin v0.4.0
 - **纠正自动整合**：当前纠正写入后会在对话中注入，但不会自动标 `integrated`；后续版本再设计整合路径
 - **SOUL 建议队列 UI 完善**：当前只有建议队列与接受/拒绝 API，0.4.1 完善列表与 diff 交互
 
-self/认识周更已确定不在 0.4.1 计划内；如以后恢复，会按 `src/host/` 的新结构重写。
+self/认识周更已以固定周日的简化形态保留（不在此计划内扩展）；后续如调整节奏，会在 `src/host/maintenance/stages.js` 上迭代。
 
 ## 表情包
 

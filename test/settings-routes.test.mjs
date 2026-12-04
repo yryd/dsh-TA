@@ -585,3 +585,19 @@ test('GET /runs/latest 返回最近运行与状态', async t => {
   assert.equal(result.json.data.run.runId, 'run-1')
   assert.equal(result.json.data.state.lastSuccessDate ?? null, null)
 })
+
+test('POST /maintenance/run 把 forceProfile 传给运行时', async t => {
+  const world = withWorld(t)
+  let received = null
+  world.host.runtime.runMaintenanceNow = options => {
+    received = options
+    return { started: true, runId: 'run-force', runDate: '2026-12-04' }
+  }
+  const route = mountedRoute(world.host)
+  const result = await call(route.handler, jsonCall('POST', '/maintenance/run', { forceProfile: true }))
+  assert.equal(result.status, 202)
+  assert.deepEqual(received, { reason: 'manual', forceProfile: true })
+  const plain = await call(route.handler, jsonCall('POST', '/maintenance/run', {}))
+  assert.equal(plain.status, 202)
+  assert.deepEqual(received, { reason: 'manual', forceProfile: false })
+})

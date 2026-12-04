@@ -7,7 +7,7 @@
 - 常驻注入改为 `SOUL.md`（2,500）→ `self/ME.md`（2,500）→ `RECENT-MEMORY.md`（1,200）→ `认识/USER.md`（1,200）→ 称呼（`addressAs`）；空文件不输出标题，超限截断并标「已截断」
 - 读取统一经 `withinHome` realpath，symlink 越界不读
 - 新家不再创建根 `USER.md`，改为创建空模板 `认识/USER.md`；`RECENT-MEMORY.md` 与 `self/ME.md` 不随初始化创建
-- 每日维护写日记与 `RECENT-MEMORY.md`；`self/ME.md`、`认识/USER.md` 存在时注入
+- 每日维护写日记与 `RECENT-MEMORY.md`；每周日维护追加两段式整理 `self/ME.md` 与 `认识/USER.md`；四件套都参与注入
 
 ### 直调维护引擎与状态机
 
@@ -59,17 +59,18 @@
 
 ### 结构重整（restructure/0.4）
 
-- 删除全部兼容层、旧家迁移、旧回顾 `ta-review` 预设与日程清理、旧 mood schema 兼容、旧设置 API（`writePersona`/`personaPreview`、旧 `{soul,user}` 请求）以及 0.4.1 周更预留代码（`weeklyDay`、`weeklyUpdateEnabled`、self/认识周更阶段）；无 `.ta-home` 标记的目录不再被识别为“老家”
+- 删除全部兼容层、旧家迁移、旧回顾 `ta-review` 预设与日程清理、旧 mood schema 兼容、旧设置 API（`writePersona`/`personaPreview`、旧 `{soul,user}` 请求）以及旧版 0.4.1 周更预留代码（`weeklyUpdateEnabled` 等）；后来按需求恢复了「固定 weeklyDay + 强制立即整理」的最简周更，不再保留旧配置形态；无 `.ta-home` 标记的目录不再被识别为“老家”
 - host 迁到 `src/host/`：`storage/`（fs、paths、revision、session-state、time）、`state/`（appraisals、feel、mood、notes、outing、values）、`tools/`（read、write、wiki、shared）、`maintenance/`（collect、consumption、cursors、engine、llm、lock、prompts、runs、sleep、stages、state）、`settings/`（http、routes、persona、status、im、lifecycle、home、defaults、errors）、`usage/`、`im/`、`stickers/`、`memory/`；`runtime.js`、`runtime-manager.js`、`identity.js`、`config.js`、`constants.js`、`records.js` 等仍在 `src/host/` 根
 - 根 `index.js` 改为薄壳 `export * from './src/host/index.js'`
 - client 迁到单文件 `src/client/client.js`，内部按常量/样式/API/hooks/组件/四个页签/插件入口分区；DSH 客户端插件只接受 `exports["./client"]` 单文件，文件内不得 import 其他模块
 - `package.json` 的 `exports["./client"]` 指向 `src/client/client.js`，`files` 改为包含 `src`、不再包含根 `client.js`
-- 测试从 277 项精简为 244 项（删除迁移、回顾与周更用例）；`npm run check` 通过
+- 恢复最小周更：固定 `weeklyDay`（默认周日）自动整理 self/认识，状态页提供「立即整理人物与自我」强制跑一次；`self/history/` 保留最近 30 份
+- 测试从 277 项精简后再补回周更用例，当前 246 项；`npm run check` 通过
 - 包版本仍为 `0.4.0`，尚未发布
 
 ### 测试与发布
 
-- `npm test` 244 项通过（2026-12-04 本机实测）；`npm run check` 通过
+- `npm test` 246 项通过（2026-12-04 本机实测）；`npm run check` 通过
 - `package.json` 版本 0.4.0；发布清单包含 `index.js`、`src/host/`、`src/client/client.js`、`cordis.patch.yml`、`locale`、`docs`
 - 测试覆盖状态机/锁、素材收集、LLM 契约与引擎编排；另补四件套 identity、工具、设置路由、IM 降级与客户端静态约束
 
@@ -78,7 +79,7 @@
 - 纠正自动整合：当前纠正只注入后续对话，不自动标 `integrated`
 - SOUL 建议队列 UI 完善（列表、接受/拒绝交互）
 - 真机维护与发布验收
-- self/认识周更已确定不在 0.4.1 计划内；如以后恢复，会按 `src/host/` 新结构重写
+- self/认识周更以固定周日的简化形态保留；后续如扩展节奏，会在 `src/host/maintenance/stages.js` 上迭代
 
 ## 0.3.0 — 2026-12-04
 

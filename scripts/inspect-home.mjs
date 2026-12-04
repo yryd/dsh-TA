@@ -50,6 +50,7 @@ for (const run of runs.reverse()) {
 }
 const state = json(join(home, 'state/maintenance-state.json'))
 if (state) console.log(`  状态机: lastSuccessDate=${state.lastSuccessDate ?? 'null'} attemptsToday=${state.attemptsToday} nextRetryAt=${state.nextRetryAt ?? 'null'} consecutiveFailures=${state.consecutiveFailures}`)
+if (state?.weekly) console.log(`  周更: lastSuccessAnchor=${state.weekly.lastSuccessAnchor ?? '还没整理过'} retryCount=${state.weekly.retryCount ?? 0}`)
 
 console.log('\n## 日记')
 const diaryDir = join(home, 'diary')

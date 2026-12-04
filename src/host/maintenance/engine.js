@@ -1,7 +1,7 @@
 /**
  * 维护引擎：插件内定时器 + 单日单次主运行 + 失败有界重试。
  *
- * 阶段顺序：collect → emotion → diary → recent → finalize。
+ * 阶段顺序：collect → emotion → diary → recent →（周更 self/认识）→ finalize。
  * 每个阶段独立 try/catch；只有 ok 的 artifact 才写消费账本；
  * lastSuccessDate 只在所有必跑阶段 ok/skipped 时写。
  */
@@ -18,7 +18,8 @@ import { acquireMaintenanceLock, releaseMaintenanceLock } from './lock.js'
 import { MaintenanceLlm } from './llm.js'
 import { TARGET_SPECS, soulValueSection } from './prompts.js'
 import {
-  beginRun, evaluateMaintenance, finishRun, readMaintenanceState, runIdFor, writeMaintenanceState,
+  beginRun, evaluateMaintenance, finishRun, markWeeklyResult, readMaintenanceState, runIdFor,
+  weeklyDue, writeMaintenanceState,
 } from './state.js'
 import { appendRun } from './runs.js'
 
@@ -112,12 +113,14 @@ export class MaintenanceEngine {
     return {
       enabled: this.config.maintenanceEnabled === true,
       time: this.config.maintenanceTime,
+      weeklyDay: this.config.weeklyDay,
       running: this.isRunning(),
       lastSuccessDate: state.lastSuccessDate,
       nextRetryAt: state.nextRetryAt,
       consecutiveFailures: state.consecutiveFailures,
       currentRun: state.currentRun,
       lastRun: state.lastRun,
+      weekly: state.weekly,
     }
   }
 
@@ -132,7 +135,7 @@ export class MaintenanceEngine {
   }
 
   /** 手动/定时触发：立刻返回 { started, runId }，运行在后台继续。 */
-  runNow({ nowMs = this.now(), reason = 'manual', evaluation } = {}) {
+  runNow({ nowMs = this.now(), reason = 'manual', evaluation, forceProfile = false } = {}) {
     if (this.isRunning()) return { started: false, reason: 'running' }
     const selection = this.llm.available()
     if (!selection) {
@@ -144,7 +147,7 @@ export class MaintenanceEngine {
     }
     const runDate = evaluation?.runDate ?? localDateText(this.config, nowMs)
     const runId = runIdFor(this.config, nowMs)
-    const promise = this.execute({ runId, runDate, nowMs, reason })
+    const promise = this.execute({ runId, runDate, nowMs, reason, forceProfile })
     this.running = promise
     void promise.finally(() => {
       if (this.running === promise) this.running = null
@@ -155,7 +158,7 @@ export class MaintenanceEngine {
   /**
    * 完整运行。所有失败都落到 runs.jsonl 与 maintenance-state，不向上抛。
    */
-  async execute({ runId, runDate, nowMs, reason }) {
+  async execute({ runId, runDate, nowMs, reason, forceProfile = false }) {
     const config = this.config
     const controller = new AbortController()
     this.controller = controller
@@ -203,6 +206,8 @@ export class MaintenanceEngine {
       const outingNote = await waitForOuting({
         config, now: this.now, maxWaitMs: this.outingWaitMs, pollMs: this.outingPollMs, signal: controller.signal,
       })
+      const weeklyState = weeklyDue(state, config, nowMs)
+      const weeklyPlanned = forceProfile === true || weeklyState.due === true
       const imMode = imModeFor(config)
       try {
         collection = await collectAllMaterials({
@@ -213,6 +218,7 @@ export class MaintenanceEngine {
           nowMs,
           runDate,
           imMode,
+          weekly: weeklyPlanned,
         })
         run.materials = collection.materials.map(material => ({
           id: material.id,
@@ -283,6 +289,37 @@ export class MaintenanceEngine {
           controller,
           nowMs,
         }))
+
+        if (weeklyPlanned) {
+          const selfStage = await updateTarget({
+            config, llm: this.llm,
+            spec: TARGET_SPECS.self,
+            materials,
+            soulValue,
+            recentText,
+            materialsText,
+            runId,
+            runDate,
+            controller,
+            nowMs,
+          })
+          addStage(selfStage)
+          const userStage = await updateTarget({
+            config, llm: this.llm,
+            spec: TARGET_SPECS.user,
+            materials,
+            soulValue,
+            recentText,
+            materialsText,
+            runId,
+            runDate,
+            controller,
+            nowMs,
+          })
+          addStage(userStage)
+          const weeklyOk = selfStage.status !== 'failed' && userStage.status !== 'failed'
+          markWeeklyResult(state, { anchor: weeklyState.anchor, success: weeklyOk })
+        }
 
       }
     } catch (error) {

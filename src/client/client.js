@@ -2310,14 +2310,17 @@ window.__ModuleLoader__.load({
         const watching = Boolean(maintenance && maintenance.running) || tracking
         const enabled = Boolean(maintenance && maintenance.enabled)
 
-        async function runNow() {
+        async function runNow(forceProfile = false) {
           if (startingRef.current || watching) return
           startingRef.current = true
           setStarting(true)
           setError('')
           setNotice('')
           try {
-            const result = await call('/maintenance/run', { method: 'POST', body: {} })
+            const result = await call('/maintenance/run', {
+              method: 'POST',
+              body: forceProfile ? { forceProfile: true } : {},
+            })
             if (!alive.current) return
             setNotice(`维护已开始${result && result.runId ? `（${result.runId}）` : ''}，正在每 2 秒检查进度…`)
             setTracking(true)
@@ -2389,7 +2392,7 @@ window.__ModuleLoader__.load({
 
         return h(Card, {
           title: '维护',
-          description: '插件内定时运行：日记、RECENT-MEMORY、self / 认识更新；不再创建回顾会话。',
+          description: '插件内定时运行：每日日记与 RECENT；每周日整理 self 与认识（也可立即强制整理，不用等周日）。',
           badge: h(Badge, { tone: watching ? 'business' : enabled ? 'success' : 'idle' },
             watching ? '运行中' : enabled ? '已开启' : '已关闭'),
         },
@@ -2401,6 +2404,12 @@ window.__ModuleLoader__.load({
               h(Fact, { label: '每日维护', value: enabled ? `开启 · 每天 ${maintenance.time || '23:00'}` : '已关闭' }),
               h(Fact, { label: '当前', value: watching ? '运行中' : '空闲' }),
               h(Fact, { label: '上次成功', value: maintenance.lastSuccessDate || '还没有成功记录' }),
+              h(Fact, {
+                label: '每周整理',
+                value: maintenance.weekly && maintenance.weekly.lastSuccessAnchor
+                  ? `最近 ${maintenance.weekly.lastSuccessAnchor} 已完成`
+                  : '还没整理过',
+              }),
               h(Fact, { label: '上次运行', value: lastRunText }),
               h(Fact, {
                 label: '上次尝试',
@@ -2422,10 +2431,15 @@ window.__ModuleLoader__.load({
             variant: 'primary',
             busy: starting || watching,
             disabled: starting || watching || !maintenance,
-            onClick: runNow,
+            onClick: () => runNow(false),
           }, watching ? '运行中…' : starting ? '正在启动…' : '立即运行维护'),
+          h(ActionButton, {
+            busy: starting || watching,
+            disabled: starting || watching || !maintenance,
+            onClick: () => runNow(true),
+          }, '立即整理人物与自我'),
           h('span', { className: 'ta-muted ta-actions-end' },
-            watching ? '运行中' : '手动运行不需要等 8 秒')))
+            watching ? '运行中' : '手动运行不需要等 8 秒；强制整理会立即跑 self/认识 阶段')))
       }
 
       // --- 状态页 · 花销卡 ---
