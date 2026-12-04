@@ -5,8 +5,8 @@
  * settings/lifecycle API, and the settings surface shared with the client half.
  */
 
-import { disposeAgent, syncAgent } from './tools.js'
-import { moodLine } from './life.js'
+import { disposeAgent, syncAgent } from './tools/index.js'
+import { moodLine } from './state/index.js'
 import { capabilityText, personaText } from './identity.js'
 import { normalizeConfig } from './config.js'
 import { isTaSession } from './gates.js'
@@ -28,7 +28,7 @@ export { readJurisdictionSession, recentConversations, recentJurisdiction, visit
 export {
   addNote, appendAppraisal, appraisalCountForDay, cleanupOutings, finishOuting, moodLine,
   readAppraisals, readMood, recordFeel, startOuting, writeMood,
-} from './life.js'
+} from './state/index.js'
 export { aggregateUsage, usageCsv } from './usage/aggregate.js'
 export { ensureHome, readHomeMarker } from './settings/home.js'
 export { readPersona, writePersonaField } from './settings/persona.js'

@@ -11,7 +11,7 @@ import {
 } from '../storage/index.js'
 import {
   addNote, applyEmotionUpdate, appraisalCountForDay, readAppraisals, readMood, readOutingActive,
-} from '../life.js'
+} from '../state/index.js'
 import { calculateCost, loadPricing } from '../usage/pricing.js'
 import { imModeFor } from '../settings/im.js'
 import { collectAllMaterials, formatMaterialsForPrompt } from './collect.js'

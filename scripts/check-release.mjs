@@ -22,7 +22,7 @@ const required = [
   'README.md', 'LICENSE', 'CHANGELOG.md', 'cordis.patch.yml', 'index.js', 'src/client/client.js', 'icon.svg',
   'docs/presets.example.yml', 'docs/RELEASE.md',
   'src/host/index.js', 'src/host/config.js', 'src/host/storage/index.js', 'src/host/identity.js',
-  'src/host/gates.js', 'src/host/jurisdiction.js', 'src/host/tools.js', 'src/host/life.js',
+  'src/host/gates.js', 'src/host/jurisdiction.js', 'src/host/tools/index.js', 'src/host/state/index.js',
   'src/host/runtime.js', 'src/host/runtime-manager.js', 'src/host/reme.js', 'src/host/prompts.js',
   'src/host/records.js', 'src/host/im/bindings.js', 'src/host/im/say.js',
   'src/host/settings/defaults.js', 'src/host/settings/errors.js', 'src/host/settings/home.js',

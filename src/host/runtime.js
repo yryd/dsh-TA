@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { cleanupOutings } from './life.js'
+import { cleanupOutings } from './state/index.js'
 import { localClockText, todayText, writeAtomic } from './storage/index.js'
 import { JURISDICTION_PROMPT } from './prompts.js'
 

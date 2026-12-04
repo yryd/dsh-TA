@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalizeConfig } from '../src/host/config.js'
-import { syncAgent } from '../src/host/tools.js'
+import { syncAgent } from '../src/host/tools/index.js'
 
 let agentCounter = 0
 
