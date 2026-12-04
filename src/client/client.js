@@ -55,6 +55,14 @@ window.__ModuleLoader__.load({
       { value: 'max', label: 'max（最高）' },
     ]
 
+    const REVIEW_SCOPE_OPTIONS = [
+      { value: 'diary', label: '日记', hint: '写当天日记；已有当天日记会跳过。' },
+      { value: 'recent', label: '最近记着的事', hint: '更新 RECENT-MEMORY.md。' },
+      { value: 'self', label: '对自己的理解', hint: '更新 self/ME.md，使用最近 7 天素材。' },
+      { value: 'user', label: '对对方的认识', hint: '更新 认识/USER.md，使用最近 7 天素材。' },
+      { value: 'emotion', label: '情绪', hint: '当天有情绪评价时整合。' },
+    ]
+
     // 高级页回顾卡可写字段；addressAs 走专用 /settings/address 接口。
     const MAINTENANCE_CONFIG_FIELDS = [
       'maintenanceEnabled',
@@ -481,6 +489,7 @@ window.__ModuleLoader__.load({
 .ta-check input[type="checkbox"]{width:15px;height:15px;margin:3px 0 0;accent-color:var(--dsw-alias-brand-primary,currentColor)}
 .ta-check-copy{display:grid;gap:2px;min-width:0}
 .ta-divider{border:0;border-top:1px solid var(--dsw-alias-border-l2,transparent);margin:2px 0}
+.ta-scope{display:grid;gap:2px;padding:8px 12px;border:1px solid var(--dsw-alias-border-l2,transparent);border-radius:12px;background:var(--dsw-alias-bg-layer-2,transparent)}
 .ta-check-title{font-size:12.5px;font-weight:600}
 .ta-check-hint{font-size:11px;line-height:1.55;color:var(--dsw-alias-label-tertiary,inherit)}
 
@@ -1331,7 +1340,8 @@ window.__ModuleLoader__.load({
         const homeReady = Boolean(status && status.initialized)
         const [starting, setStarting] = React.useState(false)
         const [tracking, setTracking] = React.useState(false)
-        const [forceProfile, setForceProfile] = React.useState(false)
+        const [scopeOpen, setScopeOpen] = React.useState(false)
+        const [selected, setSelected] = React.useState([])
         const [notice, setNotice] = React.useState('')
         const [error, setError] = React.useState('')
         const startingRef = React.useRef(false)
@@ -1345,12 +1355,16 @@ window.__ModuleLoader__.load({
           setError('')
           setNotice('')
           try {
+            const body = selected.length > 0 ? { targets: selected } : {}
             const result = await call('/maintenance/run', {
               method: 'POST',
-              body: forceProfile ? { forceProfile: true } : {},
+              body,
             })
             if (!alive.current) return
-            setNotice(`已开始回顾${result && result.runId ? `（${result.runId}）` : ''}；结束后会自动关掉临时会话。`)
+            const scope = selected.length > 0
+              ? `：${selected.map(value => REVIEW_SCOPE_OPTIONS.find(item => item.value === value)?.label || value).join('、')}`
+              : ''
+            setNotice(`已开始回顾${scope}${result && result.runId ? `（${result.runId}）` : ''}；完成后会自动刷新状态。`)
             setTracking(true)
           } catch (cause) {
             if (alive.current && !(cause && cause.cancelled)) setError(errorMessage(cause))
@@ -1387,9 +1401,14 @@ window.__ModuleLoader__.load({
           }
         }, [tracking, call, alive, onRefreshStatus])
 
+        const disabled = watching || starting || busy || !maintenance || !homeReady
+        const selectedLabels = selected
+          .map(value => REVIEW_SCOPE_OPTIONS.find(item => item.value === value)?.label || value)
+          .join('、')
+
         return h(Card, {
           title: '立即回顾',
-          description: '现在补跑一次，不用等每日时间。默认只写日记和最近记着的事。',
+          description: '现在补跑一次，不用等每日时间。默认是完整日常回顾；也可以只更新某一部分。',
           badge: h(Badge, { tone: watching ? 'business' : 'idle' }, watching ? '运行中' : '空闲'),
         },
         !homeReady
@@ -1398,23 +1417,43 @@ window.__ModuleLoader__.load({
         !maintenance
           ? h(Notice, { tone: 'warn' }, '暂时无法读取回顾状态，请稍后刷新。')
           : null,
-        h('label', { className: 'ta-check' },
-          h('input', {
-            type: 'checkbox',
-            checked: forceProfile,
-            disabled: watching || starting || busy || !maintenance || !homeReady,
-            onChange: event => setForceProfile(event.target.checked),
-          }),
-          h('span', { className: 'ta-check-copy' },
-            h('span', { className: 'ta-check-title' }, '同时整理对自己的理解与对对方的认识'),
-            h('span', { className: 'ta-check-hint' }, '默认关闭；不勾选只写日记和最近记着的事。'))),
         h('div', { className: 'ta-actions' },
+          h(ActionButton, {
+            variant: 'ghost',
+            disabled,
+            'aria-expanded': scopeOpen,
+            onClick: () => setScopeOpen(value => !value),
+          }, scopeOpen ? '收起范围' : '自定义范围'),
           h(ActionButton, {
             variant: 'primary',
             busy: starting || watching,
-            disabled: starting || watching || busy || !maintenance || !homeReady,
+            disabled,
             onClick: runNow,
-          }, watching ? '回顾中…' : starting ? '正在启动…' : '立即回顾')),
+          }, watching ? '回顾中…' : starting ? '正在启动…' : selected.length > 0 ? '更新选中项' : '立即回顾')),
+        scopeOpen
+          ? h('div', { className: 'ta-scope' },
+              REVIEW_SCOPE_OPTIONS.map(item => h('label', {
+                key: item.value,
+                className: 'ta-check',
+              },
+              h('input', {
+                type: 'checkbox',
+                checked: selected.includes(item.value),
+                disabled,
+                onChange: () => setSelected(prev => prev.includes(item.value)
+                  ? prev.filter(value => value !== item.value)
+                  : [...prev, item.value]),
+              }),
+              h('span', { className: 'ta-check-copy' },
+                h('span', { className: 'ta-check-title' }, item.label),
+                h('span', { className: 'ta-check-hint' }, item.hint)))),
+              h('p', { className: 'ta-hint' }, selected.length > 0
+                ? '只更新选中项；不勾选则执行完整日常回顾。'
+                : '勾选后只跑选中项；不勾选则执行完整日常回顾。'))
+          : null,
+        selected.length > 0
+          ? h('p', { className: 'ta-hint' }, `只更新：${selectedLabels}。这次不会算作当天完整回顾完成。`)
+          : null,
         notice ? h(Notice, { tone: 'success' }, notice) : null,
         error ? h(Notice, { tone: 'error' }, error) : null)
       }
@@ -2366,9 +2405,14 @@ window.__ModuleLoader__.load({
         const lastRunCost = lastRun && lastRun.usage && lastRun.usage.costCny != null
           ? lastRun.usage.costCny
           : null
+        const lastRunScope = lastRun && lastRun.kind === 'manual-targets'
+          && Array.isArray(lastRun.targets) && lastRun.targets.length > 0
+          ? `手动：${lastRun.targets.map(value => REVIEW_SCOPE_OPTIONS.find(item => item.value === value)?.label || value).join('、')}`
+          : null
         const lastRunText = lastRun
           ? [
               lastRun.runDate || '未知日期',
+              lastRunScope,
               maintenanceRunLabel(lastRun.status),
               lastRunCost != null ? formatMoney(lastRunCost) : '',
               lastRun.model ? String(lastRun.model) : '',

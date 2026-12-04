@@ -313,3 +313,43 @@ test('手动运行在当天已成功后仍可触发', async () => {
   assert.equal(again.started, true)
   await engine.whenIdle()
 })
+
+test('按目标运行只写选中项，不推进每日/周更状态，也不推进游标', async () => {
+  const { home, config, engine } = fixture()
+  const cursorsBefore = readSessionCursors(config)
+  const started = engine.runNow({ nowMs: NOW, targets: ['self'] })
+  assert.equal(started.started, true)
+  assert.deepEqual(started.targets, ['self'])
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  assert.deepEqual(result.targets, ['self'])
+  assert.ok(existsSync(join(home, 'self/ME.md')))
+  assert.equal(existsSync(join(home, 'diary/2026-12-04.md')), false)
+  assert.equal(existsSync(join(home, 'RECENT-MEMORY.md')), false)
+  assert.deepEqual(readSessionCursors(config), cursorsBefore)
+
+  const state = readMaintenanceState(config)
+  assert.equal(state.lastSuccessDate, null)
+  assert.equal(state.lastRun.kind, 'manual-targets')
+  assert.deepEqual(state.lastRun.targets, ['self'])
+  assert.equal(state.weekly.lastSuccessAnchor, null)
+
+  const run = readRuns(config)[0]
+  assert.deepEqual(run.targets, ['self'])
+  const stages = Object.fromEntries(run.stages.map(stage => [stage.stage, stage]))
+  assert.equal(stages.emotion.status, 'skipped')
+  assert.equal(stages.diary.status, 'skipped')
+  assert.equal(stages.recent.status, 'skipped')
+  assert.equal(stages.self.status, 'ok')
+  assert.equal(stages.user.status, 'skipped')
+})
+
+test('按目标运行日记只写 diary', async () => {
+  const { home, engine } = fixture()
+  engine.runNow({ nowMs: NOW, targets: ['diary'] })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  assert.ok(existsSync(join(home, 'diary/2026-12-04.md')))
+  assert.equal(existsSync(join(home, 'RECENT-MEMORY.md')), false)
+  assert.equal(existsSync(join(home, 'self/ME.md')), false)
+})

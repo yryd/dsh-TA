@@ -24,6 +24,7 @@ import {
 } from './state.js'
 import { appendRun } from './runs.js'
 
+export const REVIEW_TARGETS = ['emotion', 'diary', 'recent', 'self', 'user']
 const HOUR_MS = 3_600_000
 export const DEFAULT_TICK_MS = 60_000
 export const DEFAULT_OUTING_WAIT_MS = 10 * 60_000
@@ -46,6 +47,32 @@ function addUsage(total, usage, config, model) {
 
 function stageUsage(result) {
   return result?.usage ?? null
+}
+
+
+/** 校验手动选择范围；undefined/null 表示完整流程。 */
+export function normalizeTargets(targets) {
+  if (targets === undefined || targets === null) return null
+  if (!Array.isArray(targets)) {
+    const error = new Error('targets 必须是数组')
+    error.code = 'TARGETS_INVALID'
+    throw error
+  }
+  const unique = new Set()
+  for (const target of targets) {
+    if (typeof target !== 'string' || !REVIEW_TARGETS.includes(target)) {
+      const error = new Error(`不支持的目标：${target}`)
+      error.code = 'TARGETS_INVALID'
+      throw error
+    }
+    unique.add(target)
+  }
+  if (unique.size === 0) {
+    const error = new Error('targets 不能为空')
+    error.code = 'TARGETS_INVALID'
+    throw error
+  }
+  return REVIEW_TARGETS.filter(target => unique.has(target))
 }
 
 export class MaintenanceEngine {
@@ -140,7 +167,8 @@ export class MaintenanceEngine {
   }
 
   /** 手动/定时触发：立刻返回 { started, runId }，运行在后台继续。 */
-  runNow({ nowMs = this.now(), reason = 'manual', evaluation, forceProfile = false, triggerSessionId = null } = {}) {
+  runNow({ nowMs = this.now(), reason = 'manual', evaluation, forceProfile = false, triggerSessionId = null, targets = null } = {}) {
+    const selectedTargets = normalizeTargets(targets)
     if (this.isRunning()) return { started: false, reason: 'running' }
     const selection = this.llm.available()
     if (!selection) {
@@ -152,19 +180,20 @@ export class MaintenanceEngine {
     }
     const runDate = evaluation?.runDate ?? localDateText(this.config, nowMs)
     const runId = runIdFor(this.config, nowMs)
-    const promise = this.execute({ runId, runDate, nowMs, reason, forceProfile, triggerSessionId })
+    const promise = this.execute({ runId, runDate, nowMs, reason, forceProfile, triggerSessionId, targets: selectedTargets })
     this.running = promise
     void promise.finally(() => {
       if (this.running === promise) this.running = null
     })
-    return { started: true, runId, runDate }
+    return { started: true, runId, runDate, targets: selectedTargets }
   }
 
   /**
    * 完整运行。所有失败都落到 runs.jsonl 与 maintenance-state，不向上抛。
    */
-  async execute({ runId, runDate, nowMs, reason, forceProfile = false, triggerSessionId = null }) {
+  async execute({ runId, runDate, nowMs, reason, forceProfile = false, triggerSessionId = null, targets = null }) {
     const config = this.config
+    const targeted = Array.isArray(targets) && targets.length > 0
     const controller = new AbortController()
     this.controller = controller
     const startedAt = zonedIso(config, nowMs)
@@ -172,6 +201,7 @@ export class MaintenanceEngine {
       runId,
       runDate,
       reason,
+      targets: targeted ? targets : null,
       startedAt,
       finishedAt: null,
       window: { from: zonedIso(config, startOfLocalDay(config, runDate)), to: startedAt },
@@ -188,8 +218,10 @@ export class MaintenanceEngine {
       return { runId, skipped: 'locked', reason: lock.reason }
     }
     let state = readMaintenanceState(config)
-    beginRun(config, state, { runId, runDate, nowMs })
-    writeMaintenanceState(config, state)
+    if (!targeted) {
+      beginRun(config, state, { runId, runDate, nowMs })
+      writeMaintenanceState(config, state)
+    }
     const consumption = readConsumption(config)
     let consumptionDirty = false
     let collection = null
@@ -212,7 +244,21 @@ export class MaintenanceEngine {
         config, now: this.now, maxWaitMs: this.outingWaitMs, pollMs: this.outingPollMs, signal: controller.signal,
       })
       const weeklyState = weeklyDue(state, config, nowMs)
-      const weeklyPlanned = forceProfile === true || weeklyState.due === true
+      const weeklyPlanned = targeted
+        ? targets.includes('self') || targets.includes('user')
+        : (forceProfile === true || weeklyState.due === true)
+      const selected = target => !targeted || targets.includes(target)
+      const skippedForSelection = (stage, target) => addStage({
+        stage,
+        target,
+        status: 'skipped',
+        decision: null,
+        artifact: null,
+        sourceIds: [],
+        error: null,
+        usage: null,
+        reason: 'not-selected',
+      })
       const imMode = imModeFor(config)
       try {
         collection = await collectAllMaterials({
@@ -259,7 +305,9 @@ export class MaintenanceEngine {
         const outingSuffix = outingNote ? '\n注意：辖区 outing 尚未结束，今天出门记录可能不完整。' : ''
 
         // emotion：只有当天有 appraisal 才跑
-        if (appraisalCountForDay(config, runDate) > 0) {
+        if (!selected('emotion')) {
+          skippedForSelection('emotion', 'state/mood.json')
+        } else if (appraisalCountForDay(config, runDate) > 0) {
           addStage(await runEmotion({ config, llm: this.llm, runId, runDate, controller, nowMs }))
         } else {
           addStage({
@@ -270,7 +318,9 @@ export class MaintenanceEngine {
 
         // diary：有当天素材才跑
         const diaryMaterials = materials.filter(material => ['chat', 'outing', 'note'].includes(material.kind))
-        if (diaryMaterials.length > 0) {
+        if (!selected('diary')) {
+          skippedForSelection('diary', `diary/${runDate}.md`)
+        } else if (diaryMaterials.length > 0) {
           addStage(await runDiary({
             config, llm: this.llm, runId, runDate, controller, nowMs, materials, materialsText, soulText, recentText, outingSuffix,
           }))
@@ -282,21 +332,25 @@ export class MaintenanceEngine {
         }
 
         // recent：每天判断一次
-        addStage(await updateTarget({
-          config, llm: this.llm,
-          spec: TARGET_SPECS.recent,
-          materials,
-          soulValue,
-          recentText,
-          materialsText: materialsText + outingSuffix,
-          runId,
-          runDate,
-          controller,
-          nowMs,
-        }))
+        if (selected('recent')) {
+          addStage(await updateTarget({
+            config, llm: this.llm,
+            spec: TARGET_SPECS.recent,
+            materials,
+            soulValue,
+            recentText,
+            materialsText: materialsText + outingSuffix,
+            runId,
+            runDate,
+            controller,
+            nowMs,
+          }))
+        } else {
+          skippedForSelection('recent', TARGET_SPECS.recent.path)
+        }
 
         if (weeklyPlanned) {
-          const selfStage = await updateTarget({
+          const selfStage = selected('self') ? await updateTarget({
             config, llm: this.llm,
             spec: TARGET_SPECS.self,
             materials,
@@ -307,9 +361,9 @@ export class MaintenanceEngine {
             runDate,
             controller,
             nowMs,
-          })
-          addStage(selfStage)
-          const userStage = await updateTarget({
+          }) : skippedForSelection('self', TARGET_SPECS.self.path)
+          if (selected('self')) addStage(selfStage)
+          const userStage = selected('user') ? await updateTarget({
             config, llm: this.llm,
             spec: TARGET_SPECS.user,
             materials,
@@ -320,10 +374,12 @@ export class MaintenanceEngine {
             runDate,
             controller,
             nowMs,
-          })
-          addStage(userStage)
-          const weeklyOk = selfStage.status !== 'failed' && userStage.status !== 'failed'
-          markWeeklyResult(state, { anchor: weeklyState.anchor, success: weeklyOk })
+          }) : skippedForSelection('user', TARGET_SPECS.user.path)
+          if (selected('user')) addStage(userStage)
+          if (!targeted) {
+            const weeklyOk = selfStage.status !== 'failed' && userStage.status !== 'failed'
+            markWeeklyResult(state, { anchor: weeklyState.anchor, success: weeklyOk })
+          }
         }
 
       }
@@ -350,7 +406,9 @@ export class MaintenanceEngine {
           this.warn(`消费账本写入失败：${describe(error)}`)
         }
       }
-      if (success && collection) {
+      // 手动选择目标只写本次运行记录，不改 lastSuccessDate / attemptsToday /
+      // weekly，也不推进会话游标；否则会把当天的完整回顾或周更吞掉。
+      if (!targeted && success && collection) {
         try {
           writeSessionCursors(config, collection.cursors)
         } catch (error) {
@@ -358,10 +416,24 @@ export class MaintenanceEngine {
         }
       }
       try {
-        finishRun(config, state, { runId, runDate, status: run.status, success, nowMs: this.now() })
-        writeMaintenanceState(config, state)
-        if (state.consecutiveFailures === 3) {
-          addNote(config, `回顾已经连续失败 ${state.consecutiveFailures} 次，请检查模型与网络。`)
+        if (targeted) {
+          state.lastRun = {
+            runId,
+            runDate,
+            status: run.status,
+            startedAt,
+            finishedAt,
+            kind: 'manual-targets',
+            targets,
+          }
+          state.currentRun = null
+          writeMaintenanceState(config, state)
+        } else {
+          finishRun(config, state, { runId, runDate, status: run.status, success, nowMs: this.now() })
+          writeMaintenanceState(config, state)
+          if (state.consecutiveFailures === 3) {
+            addNote(config, `回顾已经连续失败 ${state.consecutiveFailures} 次，请检查模型与网络。`)
+          }
         }
       } catch (error) {
         this.warn(`维护状态写入失败：${describe(error)}`)
@@ -383,7 +455,7 @@ export class MaintenanceEngine {
       }
       this.controller = null
     }
-    return { runId, runDate, status: run.status, success: run.status === 'ok', stages: run.stages }
+    return { runId, runDate, targets: targeted ? targets : null, status: run.status, success: run.status === 'ok', stages: run.stages }
   }
 }
 

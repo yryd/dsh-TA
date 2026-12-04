@@ -187,8 +187,8 @@ test('SOUL 建议只读：不提供接受/拒绝，只可清空', () => {
   assert.equal(source.includes('onRejected'), false)
 })
 
-test('回顾：高级页 POST /maintenance/run，轮询 /runs/latest，支持合并整理', () => {
-  assert.match(source, /call\('\/maintenance\/run', \{\s*method: 'POST',\s*body: forceProfile \? \{ forceProfile: true \} : \{\},\s*\}\)/)
+test('回顾：高级页 POST /maintenance/run，轮询 /runs/latest，支持按目标运行', () => {
+  assert.match(source, /body = selected\.length > 0 \? \{ targets: selected \} : \{\}/)
   assert.match(source, /call\('\/runs\/latest'\)/)
   assert.match(source, /const MAINTENANCE_POLL_INTERVAL_MS = 2000/)
   assert.match(source, /setInterval\(async \(\) =>/)
@@ -196,8 +196,10 @@ test('回顾：高级页 POST /maintenance/run，轮询 /runs/latest，支持合
   assert.match(source, /maintenance\.running/)
   assert.match(source, /'立即回顾'/)
   assert.match(source, /'回顾中…'/)
-  assert.match(source, /同时整理对自己的理解与对对方的认识/)
-  assert.match(source, /forceProfile/)
+  assert.match(source, /自定义范围/)
+  assert.match(source, /REVIEW_SCOPE_OPTIONS/)
+  assert.match(source, /'更新选中项'/)
+  assert.equal(source.includes('forceProfile'), false)
 })
 
 test('回顾轮询随组件卸载停止，普通请求仍保留 8s 超时与取消', () => {
@@ -273,7 +275,7 @@ test('高级页回顾设置：字段、默认值与入口', () => {
   assert.match(source, /h\(ReviewSettingsCard, \{/)
   assert.equal(source.includes('h\(MaintenanceSettingsCard'), false, '配置页不再放维护卡')
   assert.match(source, /'立即回顾'/)
-  assert.match(source, /同时整理对自己的理解与对对方的认识/)
+  assert.match(source, /REVIEW_SCOPE_OPTIONS/)
   assert.equal(source.includes("'立即整理人物与自我'"), false)
   assert.match(source, /const CONFIG_FIELDS = \['remeEndpoint', \.\.\.ADVANCED_FIELDS\]/)
   for (const effort of ['off', 'low', 'high', 'max']) {
@@ -416,6 +418,7 @@ test('回顾拆成“立即回顾”和“回顾设置”两张卡，不再用�
   assert.match(source, /title: '立即回顾'/)
   assert.match(source, /title: '回顾设置'/)
   assert.equal(source.includes("h('hr', { className: 'ta-divider' })"), false)
-  assert.match(source, /className: 'ta-check-title'.*同时整理对自己的理解与对对方的认识/)
-  assert.match(source, /className: 'ta-check-hint'.*默认关闭/)
+  assert.match(source, /className: 'ta-check-title'[^\n]*item\.label/)
+  assert.match(source, /className: 'ta-check-hint'[^\n]*item\.hint/)
+  assert.match(source, /不会算作当天完整回顾完成/)
 })

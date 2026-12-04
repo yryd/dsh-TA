@@ -13,6 +13,7 @@ import { readImState } from './im.js'
 import { editConfigValues, initializeHome, reincarnate } from './lifecycle.js'
 import { clearSoulProposals, readProposals } from '../records.js'
 import { latestRun } from '../maintenance/runs.js'
+import { normalizeTargets } from '../maintenance/engine.js'
 import { readMaintenanceState } from '../maintenance/state.js'
 
 export const ROOT = '/api/dsh-ta'
@@ -82,14 +83,23 @@ const ROUTES = [
     allow: ['POST'],
     status: 202,
     run: (host, { body }) => {
+      let targets = null
+      if (body?.targets !== undefined) {
+        try {
+          targets = normalizeTargets(body.targets)
+        } catch {
+          throw badRequest('TARGETS_INVALID', 'targets 必须是 emotion / diary / recent / self / user 的非空子集')
+        }
+      }
       const result = host?.runtime?.runMaintenanceNow?.({
         reason: 'manual',
         forceProfile: body?.forceProfile === true,
+        targets,
       })
       if (!result?.started) {
-        throw conflict('MAINTENANCE_NOT_STARTED', `维护没有启动：${result?.reason ?? 'unknown'}`)
+        throw conflict('MAINTENANCE_NOT_STARTED', `回顾没有启动：${result?.reason ?? 'unknown'}`)
       }
-      return { started: true, runId: result.runId, runDate: result.runDate }
+      return { started: true, runId: result.runId, runDate: result.runDate, targets: result.targets ?? null }
     },
   },
   {
