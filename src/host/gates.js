@@ -1,0 +1,18 @@
+import { normalizeConfig } from './config.js'
+import { realPath } from './storage/index.js'
+
+export function isTaSession(ctx, session, config = {}) {
+  const settings = normalizeConfig(config)
+  const header = session?.header
+  if (!header || header.origin !== undefined) return false
+  if (typeof header.cwd !== 'string' || header.cwd.length === 0) return false
+  if (realPath(header.cwd) !== realPath(settings.taHome)) return false
+  let preset
+  try {
+    preset = ctx?.agentPresets?.presetForSession?.(session)
+  } catch {
+    return false
+  }
+  return typeof preset === 'string' && settings.presets.includes(preset)
+}
+

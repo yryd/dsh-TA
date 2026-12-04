@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import { mountStickerRoute } from '../stickers/serve.js'
-import { mountUsageRoute } from '../usage/serve.js'
+import { mountStickerRoute } from '../src/host/stickers/serve.js'
+import { mountUsageRoute } from '../src/host/usage/serve.js'
 
 function fakeContext(registered) {
   const scope = {

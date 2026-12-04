@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { normalizeConfig } from '../config.js'
-import { isTaSession } from '../gates.js'
-import { personaText } from '../identity.js'
+import { normalizeConfig } from '../src/host/config.js'
+import { isTaSession } from '../src/host/gates.js'
+import { personaText } from '../src/host/identity.js'
 
 function fixture(t, { imSessions = [] } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'dsh-ta-id-'))

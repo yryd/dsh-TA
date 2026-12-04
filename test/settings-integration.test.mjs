@@ -21,12 +21,12 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { normalizeConfig } from '../config.js'
+import { normalizeConfig } from '../src/host/config.js'
 import {
   DEFAULT_SOUL_TEMPLATE, DEFAULT_USER_TEMPLATE, HOME_MARKER,
-} from '../settings/defaults.js'
-import { createLifecycleQueue } from '../settings/lifecycle.js'
-import { dispatch } from '../settings/routes.js'
+} from '../src/host/settings/defaults.js'
+import { createLifecycleQueue } from '../src/host/settings/lifecycle.js'
+import { dispatch } from '../src/host/settings/routes.js'
 
 // ---------------------------------------------------------------------------
 // 宿主沙箱：HOME 指向临时目录，确保 ~/.dsh 不会被任何代码路径创建或写入。

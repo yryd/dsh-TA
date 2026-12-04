@@ -18,12 +18,38 @@ if (!pkg.dsh?.client?.inject?.includes('@deepseek-ai/dsh-client-ui-settings')) {
   fail('client inject 缺少 settings 包')
 }
 
-const required = ['README.md', 'LICENSE', 'CHANGELOG.md', 'cordis.patch.yml', 'index.js', 'client.js', 'icon.svg', 'docs/presets.example.yml', 'docs/RELEASE.md', 'config.js', 'storage.js', 'identity.js', 'gates.js', 'jurisdiction.js', 'tools.js', 'life.js', 'runtime.js', 'runtime-manager.js', 'reme.js', 'prompts.js', 'im/bindings.js', 'im/say.js', 'settings/defaults.js', 'settings/errors.js', 'settings/home.js', 'settings/persona.js', 'settings/status.js', 'settings/im.js', 'settings/routes.js', 'settings/lifecycle.js',,, 'records.js', 'maintenance/state.js', 'maintenance/lock.js', 'maintenance/runs.js', 'maintenance/consumption.js', 'maintenance/cursors.js', 'maintenance/collect.js', 'maintenance/llm.js', 'maintenance/engine.js', 'maintenance/prompts.js']
+const required = [
+  'README.md', 'LICENSE', 'CHANGELOG.md', 'cordis.patch.yml', 'index.js', 'src/client/client.js', 'icon.svg',
+  'docs/presets.example.yml', 'docs/RELEASE.md',
+  'src/host/index.js', 'src/host/config.js', 'src/host/storage/index.js', 'src/host/identity.js',
+  'src/host/gates.js', 'src/host/jurisdiction.js', 'src/host/tools.js', 'src/host/life.js',
+  'src/host/runtime.js', 'src/host/runtime-manager.js', 'src/host/reme.js', 'src/host/prompts.js',
+  'src/host/records.js', 'src/host/im/bindings.js', 'src/host/im/say.js',
+  'src/host/settings/defaults.js', 'src/host/settings/errors.js', 'src/host/settings/home.js',
+  'src/host/settings/persona.js', 'src/host/settings/status.js', 'src/host/settings/im.js',
+  'src/host/settings/routes.js', 'src/host/settings/lifecycle.js',
+  'src/host/maintenance/state.js', 'src/host/maintenance/lock.js', 'src/host/maintenance/runs.js',
+  'src/host/maintenance/consumption.js', 'src/host/maintenance/cursors.js', 'src/host/maintenance/collect.js',
+  'src/host/maintenance/llm.js', 'src/host/maintenance/engine.js', 'src/host/maintenance/prompts.js',
+]
 for (const file of required) {
   if (!existsSync(join(root, file))) fail(`缺少发布文件: ${file}`)
 }
 
-const publicFiles = ['README.md', 'CHANGELOG.md', 'cordis.patch.yml', 'index.js', 'client.js', 'docs/presets.example.yml', 'settings/defaults.js', 'settings/errors.js', 'settings/home.js', 'settings/persona.js', 'settings/status.js', 'settings/im.js', 'settings/routes.js', 'settings/lifecycle.js',,, 'runtime-manager.js', 'records.js', 'maintenance/engine.js', 'maintenance/prompts.js']
+function walkText(dir) {
+  const out = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) out.push(...walkText(path))
+    else if (/\.(js|mjs|md|yml|yaml|json)$/.test(entry.name)) out.push(path)
+  }
+  return out
+}
+
+const publicFiles = [
+  'README.md', 'CHANGELOG.md', 'cordis.patch.yml', 'docs/presets.example.yml', 'src/client/client.js',
+  ...walkText(join(root, 'src')).map(file => file.slice(root.length + 1)),
+]
 for (const file of publicFiles) {
   const text = readFileSync(join(root, file), 'utf8')
   for (const needle of ['/home/lihuax', '/Users/', 'lihuax']) {

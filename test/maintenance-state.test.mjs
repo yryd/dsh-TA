@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { normalizeConfig } from '../config.js'
+import { normalizeConfig } from '../src/host/config.js'
 import {
   beginRun, emptyMaintenanceState, evaluateMaintenance, finishRun,
   readMaintenanceState, runIdFor, writeMaintenanceState,
-} from '../maintenance/state.js'
+} from '../src/host/maintenance/state.js'
 
 const NOW = Date.UTC(2026, 11, 4, 15, 5, 0) // 2026-12-04 23:05 Asia/Shanghai
 

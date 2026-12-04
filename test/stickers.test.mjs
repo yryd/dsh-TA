@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { activePack, listPacks } from '../stickers/load.js'
-import { selectSticker, stickerEmotions } from '../stickers/select.js'
-import { stickerTool } from '../stickers/tool.js'
+import { activePack, listPacks } from '../src/host/stickers/load.js'
+import { selectSticker, stickerEmotions } from '../src/host/stickers/select.js'
+import { stickerTool } from '../src/host/stickers/tool.js'
 import { apply } from '../index.js'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { UsageLedger, resetUsage } from '../usage/ledger.js'
-import { aggregateUsage, usageCsv } from '../usage/aggregate.js'
+import { UsageLedger, resetUsage } from '../src/host/usage/ledger.js'
+import { aggregateUsage, usageCsv } from '../src/host/usage/aggregate.js'
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-usage-'))

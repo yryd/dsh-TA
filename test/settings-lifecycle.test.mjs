@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   createLifecycleQueue, initializeHome, reincarnate,
-} from '../settings/lifecycle.js'
-import { ensureHome, readHomeMarker } from '../settings/home.js'
+} from '../src/host/settings/lifecycle.js'
+import { ensureHome, readHomeMarker } from '../src/host/settings/home.js'
 
 function tempDir(t) {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-lifecycle-'))

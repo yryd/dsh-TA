@@ -3,12 +3,12 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { normalizeConfig } from '../config.js'
-import { memoryGuidanceText } from '../prompts.js'
+import { normalizeConfig } from '../src/host/config.js'
+import { memoryGuidanceText } from '../src/host/prompts.js'
 import {
   acceptSoulProposal, addCorrection, addSoulProposal, currentSoulRevision,
   readCorrections, readProposals, rejectSoulProposal,
-} from '../records.js'
+} from '../src/host/records.js'
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'dsh-ta-records-'))

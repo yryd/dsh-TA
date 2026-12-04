@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Capture } from '../memory/capture.js'
-import { captureMessage, messagesDay } from '../memory/messages.js'
-import { Outbox } from '../memory/outbox.js'
-import { sendAutoMemory } from '../reme.js'
+import { Capture } from '../src/host/memory/capture.js'
+import { captureMessage, messagesDay } from '../src/host/memory/messages.js'
+import { Outbox } from '../src/host/memory/outbox.js'
+import { sendAutoMemory } from '../src/host/reme.js'
 
 function userEvent(seq, text) {
   return {

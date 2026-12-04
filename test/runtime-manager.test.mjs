@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { normalizeConfig } from '../config.js'
-import { ensureHome } from '../settings/home.js'
-import { RuntimeManager } from '../runtime-manager.js'
+import { normalizeConfig } from '../src/host/config.js'
+import { ensureHome } from '../src/host/settings/home.js'
+import { RuntimeManager } from '../src/host/runtime-manager.js'
 
 function fakeContext() {
   return {

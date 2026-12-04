@@ -3,12 +3,12 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { normalizeConfig } from '../config.js'
-import { emptyConsumption, markConsumed } from '../maintenance/consumption.js'
+import { normalizeConfig } from '../src/host/config.js'
+import { emptyConsumption, markConsumed } from '../src/host/maintenance/consumption.js'
 import {
   collectAllMaterials, collectAppraisalMaterials, collectChatMaterials, collectCorrectionMaterials,
   collectNoteMaterials, collectOutingMaterials, formatMaterialsForPrompt, trimMaterialsToBudget,
-} from '../maintenance/collect.js'
+} from '../src/host/maintenance/collect.js'
 
 const TA_HOME = '/tmp/fake-ta-home'
 const RUN_DATE = '2026-12-04'

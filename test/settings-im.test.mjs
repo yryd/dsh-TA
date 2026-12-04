@@ -5,7 +5,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readImState } from '../settings/im.js'
+import { readImState } from '../src/host/settings/im.js'
 
 /** 每个用例一个临时目录，绝不读取真实 ~/.dsh/dsh-im-connect。 */
 function fixture(t) {

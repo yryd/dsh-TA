@@ -1,5 +1,5 @@
 /**
- * 静态审计 client.js（0.4 四件套设置页，单文件）。
+ * 静态审计 src/client/client.js（0.4 四件套设置页，单文件）。
  *
  * 没有浏览器控制时，只做源码层断言：单文件约束与 10 个分区顺序、请求契约、
  * 生命周期超时、SOUL 单字段编辑、称呼 / 建议 / 维护轮询、主题 token，
@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const source = readFileSync(join(here, '..', 'client.js'), 'utf8')
+const source = readFileSync(join(here, '..', 'src', 'client', 'client.js'), 'utf8')
 
 function indexOfOrFail(needle) {
   const index = source.indexOf(needle)

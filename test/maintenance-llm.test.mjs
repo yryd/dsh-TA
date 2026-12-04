@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { normalizeConfig } from '../config.js'
+import { normalizeConfig } from '../src/host/config.js'
 import {
   classifyFinish, MaintenanceLlm, mapUsage, parseJsonOutput, validateDecision, validateEmotion,
   validateWriting,
-} from '../maintenance/llm.js'
+} from '../src/host/maintenance/llm.js'
 
 function home() {
   return mkdtempSync(join(tmpdir(), 'dsh-ta-llm-'))

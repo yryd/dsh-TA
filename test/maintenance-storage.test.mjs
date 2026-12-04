@@ -3,15 +3,15 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { normalizeConfig } from '../config.js'
+import { normalizeConfig } from '../src/host/config.js'
 import {
   acquireMaintenanceLock, maintenanceLockPath, readMaintenanceLock, releaseMaintenanceLock,
-} from '../maintenance/lock.js'
-import { appendRun, latestRun, readRuns, RUNS_LIMIT } from '../maintenance/runs.js'
+} from '../src/host/maintenance/lock.js'
+import { appendRun, latestRun, readRuns, RUNS_LIMIT } from '../src/host/maintenance/runs.js'
 import {
   consumedTargets, emptyConsumption, isConsumedFor, markConsumed,
   readConsumption, writeConsumption,
-} from '../maintenance/consumption.js'
+} from '../src/host/maintenance/consumption.js'
 
 function fixture() {
   const home = mkdtempSync(join(tmpdir(), 'dsh-ta-lock-'))

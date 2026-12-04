@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { normalizeConfig } from '../config.js'
-import { ensureHome } from '../settings/home.js'
-import { ROOT, dispatch, mountSettingsRoutes } from '../settings/routes.js'
+import { normalizeConfig } from '../src/host/config.js'
+import { ensureHome } from '../src/host/settings/home.js'
+import { ROOT, dispatch, mountSettingsRoutes } from '../src/host/settings/routes.js'
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8' }
 
@@ -526,7 +526,7 @@ test('GET/PUT /settings/address 读写称呼', async t => {
 
 test('GET /soul-proposals 与 accept/reject', async t => {
   const world = withWorld(t)
-  const { addSoulProposal } = await import('../records.js')
+  const { addSoulProposal } = await import('../src/host/records.js')
   const proposal = addSoulProposal(world.config, { text: '先问再答', reason: '减少误解' })
   const route = mountedRoute(world.host)
 
@@ -576,7 +576,7 @@ test('POST /maintenance/run 异步返回 202，运行中返回 409', async t => 
 
 test('GET /runs/latest 返回最近运行与状态', async t => {
   const world = withWorld(t)
-  const { appendRun } = await import('../maintenance/runs.js')
+  const { appendRun } = await import('../src/host/maintenance/runs.js')
   appendRun(world.config, { runId: 'run-1', runDate: '2026-12-04', status: 'ok', stages: [], artifacts: [] })
   const route = mountedRoute(world.host)
   const result = await call(route.handler, { method: 'GET', url: `${ROOT}/runs/latest` })

@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import {
   assertDestroyableHome, ensureHome, isSameOrInside, isTaHome, physicalPath,
   readHomeMarker, validateHomePath, validateNewHome, writeHomeMarker,
-} from '../settings/home.js'
-import { DEFAULT_SOUL_TEMPLATE, DEFAULT_USER_TEMPLATE, HOME_MARKER, REQUIRED_DIRS } from '../settings/defaults.js'
+} from '../src/host/settings/home.js'
+import { DEFAULT_SOUL_TEMPLATE, DEFAULT_USER_TEMPLATE, HOME_MARKER, REQUIRED_DIRS } from '../src/host/settings/defaults.js'
 
 function temporary() {
   return mkdtempSync(join(tmpdir(), 'dsh-ta-home-'))

@@ -6,9 +6,9 @@ import {
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { readStatus } from '../settings/status.js'
-import { writeHomeMarker } from '../settings/home.js'
-import { PERSONA_BUDGETS } from '../settings/defaults.js'
+import { readStatus } from '../src/host/settings/status.js'
+import { writeHomeMarker } from '../src/host/settings/home.js'
+import { PERSONA_BUDGETS } from '../src/host/settings/defaults.js'
 
 /** 不可达地址：连接会立刻被拒绝，用来模拟 ReMe 未启动。 */
 const UNREACHABLE = 'http://127.0.0.1:1'

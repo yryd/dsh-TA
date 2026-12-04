@@ -5,9 +5,9 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readPersona, writePersonaField } from '../settings/persona.js'
-import { PERSONA_BUDGETS, PERSONA_MAX_CHARS } from '../settings/defaults.js'
-import { sha256Revision } from '../storage.js'
+import { readPersona, writePersonaField } from '../src/host/settings/persona.js'
+import { PERSONA_BUDGETS, PERSONA_MAX_CHARS } from '../src/host/settings/defaults.js'
+import { sha256Revision } from '../src/host/storage/index.js'
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'dsh-ta-persona-'))

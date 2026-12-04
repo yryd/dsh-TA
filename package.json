@@ -18,7 +18,7 @@
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",
-    "./client": "./client.js",
+    "./client": "./src/client/client.js",
     "./icon": "./icon.svg"
   },
   "files": [
@@ -29,33 +29,8 @@
     "CHANGELOG.md",
     "LICENSE",
     "docs",
-    "client.js",
-    "memory",
     "icon.svg",
-    "config.js",
-    "storage.js",
-    "identity.js",
-    "gates.js",
-    "jurisdiction.js",
-    "tools.js",
-    "life.js",
-    "runtime.js",
-    "reme.js",
-    "prompts.js",
-    "im",
-    "usage",
-    "stickers",
-    "runtime-manager.js",
-    "settings/defaults.js",
-    "settings/errors.js",
-    "settings/home.js",
-    "settings/persona.js",
-    "settings/status.js",
-    "settings/im.js",
-    "settings/routes.js",
-    "settings/lifecycle.js",
-    "maintenance/",
-    "records.js"
+    "src"
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",

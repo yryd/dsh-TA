@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { findSayTarget, readFeishuBindings } from '../im/bindings.js'
-import { sayToFeishu } from '../im/say.js'
+import { findSayTarget, readFeishuBindings } from '../src/host/im/bindings.js'
+import { sayToFeishu } from '../src/host/im/say.js'
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-im-'))
@@ -75,7 +75,7 @@ test('malformed binding JSON fails clearly', () => {
 })
 
 test('imModeFor：关闭 imOwnerOnly 或多私聊绑定降级为 reduced', async () => {
-  const { imModeFor } = await import('../settings/im.js')
+  const { imModeFor } = await import('../src/host/settings/im.js')
   const { mkdirSync } = await import('node:fs')
   const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-immode-'))
   const home = join(dir, 'home')
