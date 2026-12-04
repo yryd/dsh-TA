@@ -19,7 +19,7 @@ npm pack --dry-run
 npm test && npm run check && npm pack --dry-run
 ```
 
-测试数量以 `npm test` 输出为准（2026-12-04 本机为 246 项通过）。不要直接把本文档里的数字抄进发布说明。
+测试数量以 `npm test` 输出为准（2026-12-04 本机为 247 项通过）。不要直接把本文档里的数字抄进发布说明。
 
 发布前还要确认 CI 工作流的语法检查路径已指向当前文件布局（`index.js`、`src/client/client.js`），不要继续检查已删除的根 `client.js`。
 

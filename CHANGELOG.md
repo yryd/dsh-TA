@@ -65,12 +65,12 @@
 - client 迁到单文件 `src/client/client.js`，内部按常量/样式/API/hooks/组件/四个页签/插件入口分区；DSH 客户端插件只接受 `exports["./client"]` 单文件，文件内不得 import 其他模块
 - `package.json` 的 `exports["./client"]` 指向 `src/client/client.js`，`files` 改为包含 `src`、不再包含根 `client.js`
 - 恢复最小周更：固定 `weeklyDay`（默认周日）自动整理 self/认识，状态页提供「立即整理人物与自我」强制跑一次；`self/history/` 保留最近 30 份
-- 测试从 277 项精简后再补回周更用例，当前 246 项；`npm run check` 通过
+- 测试从 277 项精简后再补回周更用例，当前 247 项；`npm run check` 通过
 - 包版本仍为 `0.4.0`，尚未发布
 
 ### 测试与发布
 
-- `npm test` 246 项通过（2026-12-04 本机实测）；`npm run check` 通过
+- `npm test` 247 项通过（2026-12-04 本机实测）；`npm run check` 通过
 - `package.json` 版本 0.4.0；发布清单包含 `index.js`、`src/host/`、`src/client/client.js`、`cordis.patch.yml`、`locale`、`docs`
 - 测试覆盖状态机/锁、素材收集、LLM 契约与引擎编排；另补四件套 identity、工具、设置路由、IM 降级与客户端静态约束
 
