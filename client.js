@@ -4,12 +4,12 @@
  * 顶部 SegmentedTabs 分四个页签：
  *   配置（默认）→ 人设 → 状态 → 高级
  *
- * 信息架构：
- *   - 配置：服务就绪条、长期记忆（ReMe）与 IM 检测两列卡片、
- *     折叠的“TA 的家”（初始化 / 转生）置顶，外部服务卡居中，服务就绪条置底。
- *   - 人设：SOUL 与 USER 两个独立编辑器，各自预览、保存、409 冲突与重新加载。
- *   - 状态：只读统计与花销卡；花销可二次确认清零。
- *   - 高级：configForms 捕获、夜间回顾、心跳、辖区、时区、表情频率。
+ * 信息架构（0.4 四件套）：
+ *   - 配置：折叠的“TA 的家”、每日维护、长期记忆（ReMe）与 IM 检测两列卡片、
+ *     服务就绪条置底。
+ *   - 人设：SOUL 单编辑器、称呼、旧 USER.md 迁移卡、SOUL 建议队列。
+ *   - 状态：四件套、维护、迁移提醒、连接、日记与花销卡；花销可二次确认清零。
+ *   - 高级：configForms 捕获、夜间任务、心跳、辖区、时区、表情频率。
  *
  * 约束：
  * - 只使用 --dsw-alias-* 主题 token，不写死颜色；全部样式 scoped 在 .ta- 前缀。
@@ -27,7 +27,29 @@ window.__ModuleLoader__.load({
     const DEFAULT_HOME_PATH = '~/TATA/home'
     const REQUEST_TIMEOUT_MS = 8000
     const PERSONA_MAX_CHARS = 5000
-    const DEFAULT_PERSONA_BUDGETS = { soul: 2000, user: 4000 }
+    const DEFAULT_PERSONA_BUDGETS = { soul: 2500 }
+    const ADDRESS_MAX_CHARS = 40
+    const MAINTENANCE_POLL_INTERVAL_MS = 2000
+    const MAINTENANCE_POLL_LIMIT_MS = 90000
+    const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+
+    const MAINTENANCE_EFFORTS = [
+      { value: 'off', label: 'off（关闭推理）' },
+      { value: 'low', label: 'low（低）' },
+      { value: 'high', label: 'high（高）' },
+      { value: 'max', label: 'max（最高）' },
+    ]
+
+    // 配置页维护卡可写字段；addressAs 走专用 /settings/address 接口。
+    const MAINTENANCE_CONFIG_FIELDS = [
+      'maintenanceEnabled',
+      'maintenanceTime',
+      'weeklyDay',
+      'weeklyUpdateEnabled',
+      'maintenanceReasoningEffort',
+      'maintenanceMaxAttempts',
+      'maintenanceRetryMinutes',
+    ]
 
     const ADVANCED_DEFAULTS = {
       remeEndpoint: 'http://127.0.0.1:2333',
@@ -44,6 +66,15 @@ window.__ModuleLoader__.load({
       timezone: 'Asia/Shanghai',
       stickerMinGapMinutes: 30,
       stickerMaxPerDay: 12,
+      maintenanceEnabled: true,
+      maintenanceTime: '23:00',
+      weeklyDay: 0,
+      weeklyUpdateEnabled: false,
+      maintenanceReasoningEffort: 'low',
+      maintenanceMaxAttempts: 2,
+      maintenanceRetryMinutes: 30,
+      addressAs: '',
+      imOwnerOnly: true,
     }
 
     // 高级页可提交字段：明确排除家路径；长期记忆地址在“配置”页的卡片里保存。
@@ -61,6 +92,15 @@ window.__ModuleLoader__.load({
       'timezone',
       'stickerMinGapMinutes',
       'stickerMaxPerDay',
+      'maintenanceEnabled',
+      'maintenanceTime',
+      'weeklyDay',
+      'weeklyUpdateEnabled',
+      'maintenanceReasoningEffort',
+      'maintenanceMaxAttempts',
+      'maintenanceRetryMinutes',
+      'addressAs',
+      'imOwnerOnly',
     ]
 
     // 读取配置时需要的全部字段（含 ReMe 地址）；ReMe 地址不出现于高级页。
@@ -228,7 +268,8 @@ window.__ModuleLoader__.load({
 
     /**
      * configForms 中 dsh-ta 节点的读取 / 编辑 / 保存状态。
-     * 配置页的 ReMe 地址与高级页共用同一个 draft；各自只提交自己负责的字段。
+     * 配置页的 ReMe / 维护 / IM 字段与高级页各自持有一份 draft，
+     * 但共用同一个 configForms 节点；保存时只提交自己负责的字段。
      */
     function useConfigForm(configForms) {
       const alive = useAlive()
@@ -752,36 +793,77 @@ window.__ModuleLoader__.load({
         return { label: '转生中', tone: 'business', hint: '正在准备新的家；完成后会自动刷新。' }
       }
       if (!status || !status.initialized) {
-        return { label: '未初始化', tone: 'idle', hint: '先创建 TA 的家，再写 SOUL 和 USER。' }
+        return { label: '未初始化', tone: 'idle', hint: '先创建 TA 的家，再写 SOUL；self、RECENT 和认识会随维护逐步生成。' }
       }
       const persona = status.persona || {}
       const soulBudget = Number(persona.soulBudget) || DEFAULT_PERSONA_BUDGETS.soul
-      const userBudget = Number(persona.userBudget) || DEFAULT_PERSONA_BUDGETS.user
-      const overBudget = (Number(persona.soulChars) || 0) > soulBudget
-        || (Number(persona.userChars) || 0) > userBudget
       const problems = []
       if (status.writable === false) problems.push('TA 的家当前不可写')
-      if (overBudget) problems.push('人设超出预算，超出部分不会被注入')
+      if ((Number(persona.soulChars) || 0) > soulBudget) problems.push('SOUL 超出预算，超出部分不会被注入')
       if (problems.length > 0) {
         return { label: '需要处理', tone: 'error', hint: `${problems.join('；')}。` }
       }
       const gaps = []
+      const migration = status.migration || {}
+      if (migration.legacyUserPresent === true && migration.legacyUserConfirmed !== true) {
+        gaps.push('旧 USER.md 待确认迁移，每日维护已暂停')
+      }
       if (!status.reme || status.reme.state !== 'connected') gaps.push(describeReme(status.reme))
       if (!imCompatible(status.im)) gaps.push(describeIm(status.im))
       if (gaps.length > 0) {
-        return { label: '降级可用', tone: 'warn', hint: `${gaps.join('；')}。补上后体验更完整，不影响现在使用。` }
+        return { label: '降级可用', tone: 'warn', hint: `${gaps.join('；')}。补齐后体验更完整，不影响现在聊天。` }
       }
-      return { label: '可用', tone: 'success', hint: '本地档案、ReMe 和 IM 都正常。' }
+      return { label: '可用', tone: 'success', hint: '本地四件套、ReMe 和 IM 都正常。' }
     }
 
-    function buildPersonaFieldPreview(field, text, budget) {
-      const title = field === 'soul' ? '# 你是谁' : '# 关于Ta'
+    function buildSoulPreview(text, budget) {
       const content = String(text == null ? '' : text).trim()
-      if (!content) return `${title}\n（空：实际不会注入这一节）`
+      if (!content) return '# 我的人格\n（空：实际不会注入这一节）'
       if (content.length > budget) {
-        return `${title}\n${content.slice(0, budget)}\n…（超出预算的 ${content.length - budget} 字在注入时被截断）`
+        return `# 我的人格\n${content.slice(0, budget)}\n…（超出预算的 ${content.length - budget} 字在注入时被截断）`
       }
-      return `${title}\n${content}`
+      return `# 我的人格\n${content}`
+    }
+
+    /** 称呼只保留单行并截到 40 字，与 Host 的归一化保持一致。 */
+    function trimAddress(value) {
+      return String(value == null ? '' : value)
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+        .slice(0, ADDRESS_MAX_CHARS)
+    }
+
+    function weekdayLabel(value) {
+      const index = Number(value)
+      return Number.isInteger(index) && index >= 0 && index <= 6 ? WEEKDAY_LABELS[index] : '未知'
+    }
+
+    function formatDateTime(value) {
+      if (!value) return ''
+      try {
+        const date = new Date(value)
+        if (Number.isNaN(date.getTime())) return ''
+        return date.toLocaleString('zh-CN', { hour12: false })
+      } catch {
+        return ''
+      }
+    }
+
+    function formatMoney(value) {
+      if (value == null) return ''
+      const number = Number(value)
+      return Number.isFinite(number) ? `¥${number.toFixed(3)}` : ''
+    }
+
+    function maintenanceRunLabel(value) {
+      if (value === 'ok') return '成功'
+      if (value === 'partial') return '部分成功'
+      if (value === 'failed') return '失败'
+      return value ? String(value) : '未知'
+    }
+
+    function describeImMode(mode) {
+      return mode === 'reduced' ? 'reduced（简化注入）' : 'owner（视为本人）'
     }
 
     const IM_REASON_LABELS = {
@@ -1101,12 +1183,6 @@ window.__ModuleLoader__.load({
             reme && reme.state === 'connected'
               ? 'ReMe 已连接：TA 会从现在开始把对话写入长期记忆。'
               : '不接 ReMe 也能正常聊天，但 TA 不会长期记住以前的事。接入后从接入时开始捕获，不会自动回填旧对话。'),
-          config.phase === 'unavailable'
-            ? h(Notice, {
-                tone: 'warn',
-                action: h(ActionButton, { onClick: config.reload }, '重新读取'),
-              }, config.message || '配置服务不可用，暂时不能修改 ReMe 地址。')
-            : null,
           config.phase === 'loading'
             ? h('p', { className: 'ta-muted', role: 'status', 'aria-busy': 'true' }, '正在读取 ReMe 地址…')
             : null,
@@ -1138,10 +1214,6 @@ window.__ModuleLoader__.load({
                 h(ActionButton, { disabled: testing || disabled, busy: testing, onClick: testConnection }, testing ? '检测中…' : '测试连接'),
                 dirty ? h('span', { className: 'ta-muted' }, '地址有未保存修改') : null)
             : null,
-          config.error ? h(Notice, { tone: 'error' }, config.error) : null,
-          config.message
-            ? h(Notice, { tone: config.message.indexOf('已保存') !== -1 ? 'success' : 'info' }, config.message)
-            : null,
           h('dl', { className: 'ta-facts' },
             h(Fact, { label: '当前地址', value: (reme && reme.endpoint) || (ready && endpoint) || '未配置' }),
             h(Fact, { label: '检测结果', value: describeRemeDetail(reme) })),
@@ -1156,11 +1228,23 @@ window.__ModuleLoader__.load({
          * 配置页 · IM 连接
          * -------------------------------------------------------------- */
 
-        function ImCard({ status, im, integrationsState, refreshConnections, alive }) {
+        function ImCard({ status, im, config, integrationsState, refreshConnections, alive }) {
           const [testing, setTesting] = React.useState(false)
           const testingRef = React.useRef(false)
           const accounts = im && Array.isArray(im.accounts) ? im.accounts : []
           const home = status && status.home
+          const bindings = Number(im && im.dmBindings) || accounts.filter(account => account && account.bound === true).length
+          const mode = im && im.mode === 'reduced' ? 'reduced' : 'owner'
+          const imWarning = im && typeof im.warning === 'string' && im.warning
+            ? im.warning
+            : bindings > 1
+              ? '检测到多个 IM 私聊绑定；已自动降级为 reduced（IM 不注入 self/RECENT/认识）'
+              : ''
+          const ready = Boolean(config) && config.phase === 'ready' && Boolean(config.draft)
+          const [optimisticOwnerOnly, setOptimisticOwnerOnly] = React.useState(null)
+          const savedOwnerOnly = config && config.draft ? config.draft.imOwnerOnly !== false : true
+          const ownerOnly = optimisticOwnerOnly == null ? savedOwnerOnly : optimisticOwnerOnly
+          const saving = Boolean(config && config.saving)
 
           async function testConnection() {
             if (testingRef.current) return
@@ -1174,12 +1258,47 @@ window.__ModuleLoader__.load({
             }
           }
 
+          async function changeOwnerOnly(next) {
+            if (!ready || !config || saving) return
+            const target = { ...(config.draft || {}), imOwnerOnly: next }
+            setOptimisticOwnerOnly(next)
+            try {
+              await config.save({
+                fields: ['imOwnerOnly'],
+                target,
+                successMessage: next
+                  ? '已切换为 owner：IM 会话按本人注入完整人设。'
+                  : '已切换为 reduced：IM 不注入 self/RECENT/认识。',
+              })
+            } finally {
+              if (alive.current) setOptimisticOwnerOnly(null)
+            }
+          }
+
           return h(Card, {
             title: 'IM 连接',
-            description: '在飞书等 IM 里找到 TA；设置页只做只读检测，不会修改 IM 配置。',
+            description: '在飞书等 IM 里找到 TA；设置页只做只读检测，不会修改 IM Connect 的配置。',
             badge: h(Badge, { tone: imTone(im) }, describeImShort(im)),
           },
           h('p', { className: 'ta-text' }, imGuidance(im)),
+          h('dl', { className: 'ta-facts' },
+            h(Fact, { label: '私聊绑定', value: `${bindings} 个` }),
+            h(Fact, { label: '注入模式', value: describeImMode(mode) })),
+          imWarning ? h(Notice, { tone: 'warn' }, imWarning) : null,
+          mode === 'reduced'
+            ? h(Notice, { tone: 'warn' },
+                '当前是 reduced 模式：IM 不注入 self/RECENT/认识，只注入 SOUL。')
+            : null,
+          h(Toggle, {
+            label: '把 IM 里的对方视为本人（owner）',
+            hint: ready
+              ? '关闭后进入 reduced：IM 不注入 self、RECENT-MEMORY 和认识，只注入 SOUL；多人共用一个账号时建议关闭。'
+              : '配置读取后可以修改。',
+            checked: ownerOnly,
+            disabled: !ready || saving,
+            onChange: value => { void changeOwnerOnly(value) },
+          }),
+          saving ? h('p', { className: 'ta-muted', role: 'status' }, '正在保存 IM 注入设置…') : null,
           h('div', { className: 'ta-callout' },
             h('strong', null, '新建账号时这样填'),
             h('p', { className: 'ta-hint' },
@@ -1208,6 +1327,144 @@ window.__ModuleLoader__.load({
             : null,
           h('div', { className: 'ta-actions' },
             h(ActionButton, { disabled: testing, busy: testing, onClick: testConnection }, testing ? '检测中…' : '重新检测')))
+        }
+
+        /* -------------------------------------------------------------- *
+         * 配置页 · 每日维护
+         * -------------------------------------------------------------- */
+
+        function MaintenanceSettingsCard({ status, config }) {
+          const draft = config.draft
+          const ready = config.phase === 'ready' && Boolean(draft)
+          const saving = Boolean(config.saving)
+          const maintenance = status && status.maintenance && typeof status.maintenance === 'object'
+            ? status.maintenance
+            : null
+          const dirty = Boolean(draft && config.baseline) && MAINTENANCE_CONFIG_FIELDS.some(name =>
+            JSON.stringify(draft[name]) !== JSON.stringify(config.baseline[name]))
+
+          async function saveMaintenance() {
+            if (!ready || saving) return
+            const time = String(draft.maintenanceTime == null ? '' : draft.maintenanceTime)
+            if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+              config.showError(`维护时间格式应为 HH:MM，当前是 ${time || '空'}。`)
+              return
+            }
+            if (!Number.isInteger(draft.weeklyDay) || draft.weeklyDay < 0 || draft.weeklyDay > 6) {
+              config.showError('周更日必须是 0（周日）到 6（周六）。')
+              return
+            }
+            if (!MAINTENANCE_EFFORTS.some(item => item.value === draft.maintenanceReasoningEffort)) {
+              config.showError('维护推理强度必须是 off、low、high 或 max。')
+              return
+            }
+            const attempts = Number(draft.maintenanceMaxAttempts)
+            if (!Number.isInteger(attempts) || attempts < 1 || attempts > 5) {
+              config.showError('每天最多尝试次数必须是 1–5 的整数。')
+              return
+            }
+            const retryMinutes = Number(draft.maintenanceRetryMinutes)
+            if (!Number.isInteger(retryMinutes) || retryMinutes < 1 || retryMinutes > 240) {
+              config.showError('失败后重试间隔必须是 1–240 分钟的整数。')
+              return
+            }
+            await config.save({
+              fields: MAINTENANCE_CONFIG_FIELDS,
+              successMessage: '维护设置已保存。',
+            })
+          }
+
+          return h(Card, {
+            title: '每日维护',
+            description: '插件内定时运行：写日记、更新 RECENT-MEMORY，并逐步积累 self / 认识。',
+            badge: h(Badge, {
+              tone: maintenance && maintenance.running ? 'business' : maintenance && maintenance.enabled ? 'success' : 'idle',
+            }, maintenance && maintenance.running
+              ? '运行中'
+              : maintenance
+                ? maintenance.enabled ? '已开启' : '已关闭'
+                : '未知'),
+          },
+          !maintenance
+            ? h(Notice, { tone: 'warn' }, '当前 Host 没有返回维护状态；升级并重启 DSH 后再试。')
+            : h(Notice, { tone: maintenance.enabled ? 'info' : 'warn' },
+                maintenance.enabled
+                  ? `每天 ${maintenance.time || '23:00'} 运行；周更${maintenance.weeklyUpdateEnabled ? `在${weekdayLabel(maintenance.weeklyDay)}运行` : '已关闭（0.4.0 默认关）'}。`
+                  : '维护已关闭：日记和四件套不会自动更新。'),
+          ready
+            ? h(React.Fragment, null,
+                h(Toggle, {
+                  label: '启用每日维护',
+                  hint: '关闭后维护不会自动运行，也不会写日记、RECENT 和认识。',
+                  checked: Boolean(draft.maintenanceEnabled),
+                  disabled: saving,
+                  onChange: value => config.update('maintenanceEnabled', value),
+                }),
+                h(Field, { label: '维护时间', hint: '24 小时制 HH:MM；到点后由插件内定时器运行。' },
+                  h('input', {
+                    className: 'ta-input ta-input--number',
+                    value: draft.maintenanceTime == null ? '' : draft.maintenanceTime,
+                    placeholder: '23:00',
+                    disabled: saving,
+                    onChange: event => config.update('maintenanceTime', event.target.value),
+                  })),
+                h(Field, { label: '每周更新日', hint: 'self/ME.md 与 认识/USER.md 的周更日；0=周日。' },
+                  h('select', {
+                    className: 'ta-input',
+                    value: String(draft.weeklyDay == null ? 0 : draft.weeklyDay),
+                    disabled: saving,
+                    onChange: event => config.update('weeklyDay', Number(event.target.value)),
+                  }, WEEKDAY_LABELS.map((label, index) => h('option', {
+                    key: index,
+                    value: String(index),
+                  }, `${index} · ${label}`)))),
+                h(Toggle, {
+                  label: '每周更新 self / 认识',
+                  hint: '0.4.0 默认关闭；打开后每周运行一次 self/认识 更新（0.4.1 起可用）。',
+                  checked: Boolean(draft.weeklyUpdateEnabled),
+                  disabled: saving,
+                  onChange: value => config.update('weeklyUpdateEnabled', value),
+                }),
+                h(Field, { label: '维护推理强度', hint: 'off 关闭推理；high / max 更慢但更细致。' },
+                  h('select', {
+                    className: 'ta-input',
+                    value: String(draft.maintenanceReasoningEffort == null ? 'low' : draft.maintenanceReasoningEffort),
+                    disabled: saving,
+                    onChange: event => config.update('maintenanceReasoningEffort', event.target.value),
+                  }, MAINTENANCE_EFFORTS.map(item => h('option', {
+                    key: item.value,
+                    value: item.value,
+                  }, item.label)))),
+                h(Field, { label: '每天最多尝试次数', hint: '1–5；失败后按重试间隔继续。' },
+                  h('input', {
+                    className: 'ta-input ta-input--number',
+                    type: 'number',
+                    min: 1,
+                    max: 5,
+                    value: draft.maintenanceMaxAttempts == null ? 2 : draft.maintenanceMaxAttempts,
+                    disabled: saving,
+                    onChange: event => config.update('maintenanceMaxAttempts', Number(event.target.value)),
+                  })),
+                h(Field, { label: '失败后重试间隔（分钟）', hint: '1–240。' },
+                  h('input', {
+                    className: 'ta-input ta-input--number',
+                    type: 'number',
+                    min: 1,
+                    max: 240,
+                    value: draft.maintenanceRetryMinutes == null ? 30 : draft.maintenanceRetryMinutes,
+                    disabled: saving,
+                    onChange: event => config.update('maintenanceRetryMinutes', Number(event.target.value)),
+                  })),
+                h('div', { className: 'ta-actions' },
+                  h(ActionButton, {
+                    variant: 'primary',
+                    disabled: saving || !dirty,
+                    busy: saving,
+                    onClick: saveMaintenance,
+                  }, saving ? '保存中…' : '保存维护设置'),
+                  dirty ? h('span', { className: 'ta-muted ta-actions-end' }, '有未保存修改') : null))
+            : h('p', { className: 'ta-muted', role: 'status' },
+                config.phase === 'loading' ? '正在读取维护设置…' : '配置服务不可用，暂时不能修改维护设置。'))
         }
 
         /* -------------------------------------------------------------- *
@@ -1492,7 +1749,7 @@ window.__ModuleLoader__.load({
                   : null,
                 hasHome && !initialized
                   ? h(Notice, { tone: 'info' },
-                      'TA 的家已经创建，可以去侧栏「去找Ta」；SOUL 或 USER 还是空的，可以稍后在「人设」页完善。')
+                      'TA 的家已经创建，可以去侧栏「去找Ta」；SOUL 还是空的，可以稍后在「人设」页填写，self、RECENT 和认识会由维护逐步写入。')
                   : null,
                 initialized
                   ? h(ReincarnatePanel, {
@@ -1536,8 +1793,18 @@ window.__ModuleLoader__.load({
             h(PageHeader, {
               overline: 'CONFIG',
               title: '配置',
-              description: '本地档案保存 TA 的人格和文件，长期记忆保存在 ReMe。ReMe 和 IM 都可以稍后再接，不影响聊天。',
+              description: '本地档案保存 TA 的人格和文件，长期记忆保存在 ReMe；维护由插件内定时器运行，不再创建回顾会话。ReMe 和 IM 都可以稍后再接。',
             }),
+            config.phase === 'unavailable'
+              ? h(Notice, {
+                  tone: 'warn',
+                  action: h(ActionButton, { onClick: config.reload }, '重新读取'),
+                }, config.message || '配置服务不可用，暂时不能修改配置。')
+              : null,
+            config.error ? h(Notice, { tone: 'error' }, config.error) : null,
+            config.message
+              ? h(Notice, { tone: config.message.indexOf('已保存') !== -1 ? 'success' : 'info' }, config.message)
+              : null,
             h(HomeCard, {
               status,
               call,
@@ -1547,9 +1814,10 @@ window.__ModuleLoader__.load({
               personaDirty,
               onBusyChange,
             }),
+            h(MaintenanceSettingsCard, { status, config }),
             h('div', { className: 'ta-grid ta-grid--2' },
               h(RemeCard, { reme, config, refreshConnections, alive }),
-              h(ImCard, { status, im, integrationsState, refreshConnections, alive })),
+              h(ImCard, { status, im, config, integrationsState, refreshConnections, alive })),
             h(ReadyStrip, { status, reme, im }))
         }
 
@@ -1557,9 +1825,8 @@ window.__ModuleLoader__.load({
          * 人设页
          * -------------------------------------------------------------- */
 
-        function PersonaFieldCard({
-          field, title, description, budget, status, resource, reload, call, alive,
-          blocked, hasHome, onDirtyChange, onSaved,
+        function SoulEditor({
+          status, resource, reload, call, alive, blocked, onDirtyChange, onSaved,
         }) {
           const data = resource.data
           const version = resource.version || 0
@@ -1572,7 +1839,6 @@ window.__ModuleLoader__.load({
           const [conflict, setConflict] = React.useState(false)
           const [notice, setNotice] = React.useState('')
           const [warnings, setWarnings] = React.useState([])
-          const [budgetFromSave, setBudgetFromSave] = React.useState(null)
           const savingRef = React.useRef(false)
           const syncedRef = React.useRef(-1)
           const forceReloadRef = React.useRef(false)
@@ -1581,42 +1847,43 @@ window.__ModuleLoader__.load({
           draftRef.current = draft
           baselineRef.current = baseline
 
-          const fileName = field === 'soul' ? 'SOUL.md' : 'USER.md'
-          const revisionKey = field === 'soul' ? 'soulRevision' : 'userRevision'
-          const effectiveBudget = Number(budgetFromSave) || Number(budget) || DEFAULT_PERSONA_BUDGETS[field]
+          const hasHome = Boolean(status && (status.existing || status.initialized))
+          const budget = Number(data && data.budget)
+            || Number(status && status.persona && status.persona.soulBudget)
+            || DEFAULT_PERSONA_BUDGETS.soul
+          const maxChars = Number(data && data.maxChars) || PERSONA_MAX_CHARS
           const dirty = Boolean(data) && hydrated && draft !== baseline.content
           const loading = !data && resource.phase === 'loading'
           const failed = !data && (resource.phase === 'error' || resource.phase === 'unavailable')
           const disabled = !hasHome || !data || saving || !hydrated || blocked
-          const overBudget = draft.length > effectiveBudget
-          const overMax = draft.length > PERSONA_MAX_CHARS
+          const overBudget = draft.length > budget
+          const overMax = draft.length > maxChars
 
           React.useEffect(() => {
-            if (typeof onDirtyChange === 'function') onDirtyChange(field, dirty)
-          }, [dirty, field, onDirtyChange])
+            if (typeof onDirtyChange === 'function') onDirtyChange('soul', dirty)
+          }, [dirty, onDirtyChange])
 
           React.useEffect(() => {
             if (!data) return
             if (syncedRef.current === version) return
             const dirtyNow = hydrated && draftRef.current !== baselineRef.current.content
             if (dirtyNow && !forceReloadRef.current) {
-              // 另一个编辑器或外部刷新：不要覆盖当前草稿。
+              // 外部刷新时不要覆盖用户正在编辑的草稿。
               syncedRef.current = version
               return
             }
-            const content = typeof data[field] === 'string' ? data[field] : ''
-            const revision = String(data[revisionKey] || '')
+            const content = typeof data.soul === 'string' ? data.soul : ''
             setDraft(content)
-            setBaseline({ content, revision })
+            setBaseline({ content, revision: String(data.revision || '') })
             setHydrated(true)
             setPreviewOpen(false)
             setSaveError('')
             setConflict(false)
             setNotice('')
-            setWarnings([])
+            setWarnings(Array.isArray(data.warnings) ? data.warnings.slice() : [])
             syncedRef.current = version
             forceReloadRef.current = false
-          }, [data, version, field, revisionKey, hydrated])
+          }, [data, version, hydrated])
 
           function update(value) {
             if (savingRef.current) return
@@ -1628,7 +1895,7 @@ window.__ModuleLoader__.load({
             setWarnings([])
           }
 
-          function reloadPersona() {
+          function reloadSoul() {
             if (savingRef.current) return
             forceReloadRef.current = true
             setSaveError('')
@@ -1652,7 +1919,7 @@ window.__ModuleLoader__.load({
           async function save() {
             if (!hasHome || !data || savingRef.current || blocked) return
             if (overMax) {
-              setSaveError(`${fileName} 最多 ${PERSONA_MAX_CHARS} 字（当前 ${draft.length} 字），保存会被拒绝。`)
+              setSaveError(`SOUL.md 最多 ${maxChars} 字（当前 ${draft.length} 字），保存会被拒绝。`)
               return
             }
             const submittedContent = draft
@@ -1666,24 +1933,20 @@ window.__ModuleLoader__.load({
             try {
               const saved = await call('/persona', {
                 method: 'PUT',
-                body: { field, content: submittedContent, revision: submittedRevision },
+                body: { field: 'soul', content: submittedContent, revision: submittedRevision },
               })
               if (!alive.current) return
               const nextRevision = saved && typeof saved.revision === 'string' && saved.revision
                 ? saved.revision
                 : submittedRevision
               setBaseline({ content: submittedContent, revision: nextRevision })
-              if (saved && saved.budgets && saved.budgets[field] != null) {
-                const nextBudget = Number(saved.budgets[field])
-                if (nextBudget > 0) setBudgetFromSave(nextBudget)
-              }
-              const nextWarnings = saved && Array.isArray(saved.warnings) ? saved.warnings : []
-              setWarnings(nextWarnings)
+              const savedWarnings = saved && Array.isArray(saved.warnings) ? saved.warnings : []
+              setWarnings(savedWarnings)
               setPreviewOpen(false)
-              setNotice(nextWarnings.length > 0
-                ? '已保存；请留意上方预算提示。'
+              setNotice(savedWarnings.length > 0
+                ? '已保存；请留意预算提示。'
                 : '已保存。之后开始的会话会使用更新后的内容。')
-              if (typeof onSaved === 'function') onSaved(field)
+              if (typeof onSaved === 'function') onSaved('soul')
             } catch (cause) {
               if (!alive.current || (cause && cause.cancelled)) return
               if ((cause && cause.status === 409) || (cause && cause.code === 'PERSONA_CONFLICT')) {
@@ -1700,54 +1963,54 @@ window.__ModuleLoader__.load({
           const placeholder = !hasHome
             ? '先创建 TA 的家'
             : loading
-              ? '正在读取人设…'
+              ? '正在读取 SOUL…'
               : !hydrated
-                ? '正在载入人设…'
+                ? '正在载入 SOUL…'
                 : failed
-                  ? '人设读取失败，重新加载后编辑'
+                  ? 'SOUL 读取失败，重新加载后编辑'
                   : ''
 
           return h(Card, {
-            title,
-            description,
-            badge: h('span', { className: 'ta-file-badge' }, fileName),
+            title: 'SOUL.md · TA 是谁',
+            description: 'SOUL.md：TA 的人格底色、在意的事和说话方式。设置页只编辑 SOUL；认识/USER.md 由维护逐步写入。',
+            badge: h('span', { className: 'ta-file-badge' }, 'SOUL.md'),
           },
-          !hasHome ? h(Notice, { tone: 'info' }, '先创建 TA 的家，之后才能编辑人设。') : null,
+          !hasHome ? h(Notice, { tone: 'info' }, '先创建 TA 的家，之后才能编辑 SOUL。') : null,
           data && resource.error
             ? h(Notice, {
                 tone: 'warn',
-                action: h(ActionButton, { onClick: reloadPersona }, '重新加载'),
-              }, `人设刷新失败：${resource.error}（显示的是上次读取的内容）`)
+                action: h(ActionButton, { onClick: reloadSoul }, '重新加载'),
+              }, `SOUL 刷新失败：${resource.error}（显示的是上次读取的内容）`)
             : null,
           failed
             ? h(Notice, {
                 tone: resource.phase === 'unavailable' ? 'warn' : 'error',
-                action: h(ActionButton, { onClick: reloadPersona }, '重新加载'),
-              }, `${resource.phase === 'unavailable' ? '人设接口不可用' : '人设读取失败'}：${resource.error || '请重试。'}`)
+                action: h(ActionButton, { onClick: reloadSoul }, '重新加载'),
+              }, `${resource.phase === 'unavailable' ? '人设接口不可用' : 'SOUL 读取失败'}：${resource.error || '请重试。'}`)
             : null,
           loading
             ? h('p', { className: 'ta-muted', role: 'status', 'aria-busy': 'true' }, '正在读取…')
             : null,
           h('textarea', {
             className: 'ta-textarea ta-textarea--tall',
-            rows: 10,
+            rows: 12,
             value: draft,
             placeholder,
             disabled,
-            'aria-label': `${title}（${fileName}）`,
+            'aria-label': 'SOUL.md（TA 是谁）',
             onChange: event => update(event.target.value),
           }),
           h('div', { className: 'ta-counter' },
-            h('span', { className: overBudget ? 'ta-counter-warn' : 'ta-muted' }, `${draft.length} / ${effectiveBudget} 字`),
+            h('span', { className: overBudget ? 'ta-counter-warn' : 'ta-muted' }, `${draft.length} / ${budget} 字`),
             overBudget
               ? h('span', { className: 'ta-counter-warn' },
-                  `超出预算 ${draft.length - effectiveBudget} 字，实际注入时只使用前 ${effectiveBudget} 字`)
+                  `超出预算 ${draft.length - budget} 字，实际注入时只使用前 ${budget} 字；仍可保存`)
               : null,
             !draft.length && data && hasHome
               ? h('span', { className: 'ta-muted' }, '尚未填写（可选）')
               : null,
             overMax
-              ? h('span', { className: 'ta-counter-error' }, `超过 ${PERSONA_MAX_CHARS} 字上限，无法保存`)
+              ? h('span', { className: 'ta-counter-error' }, `超过 ${maxChars} 字硬上限，无法保存`)
               : null,
             dirty ? h('span', { className: 'ta-counter-warn' }, '有未保存修改') : null),
           h('div', { className: 'ta-actions' },
@@ -1756,7 +2019,7 @@ window.__ModuleLoader__.load({
               disabled: !dirty || disabled,
               busy: saving,
               onClick: save,
-            }, saving ? '保存中…' : `保存 ${fileName}`),
+            }, saving ? '保存中…' : '保存 SOUL.md'),
             h(ActionButton, {
               disabled: !data || saving,
               onClick: () => setPreviewOpen(value => !value),
@@ -1769,26 +2032,26 @@ window.__ModuleLoader__.load({
             h('span', { className: 'ta-muted ta-actions-end' },
               saving ? '保存中…' : dirty ? '有未保存修改' : hydrated ? '已保存' : '')),
           blocked
-            ? h(Notice, { tone: 'info' }, 'TA 正在转生中，人设暂时不能保存；操作完成后会自动恢复。')
+            ? h(Notice, { tone: 'info' }, 'TA 正在转生中，SOUL 暂时不能保存；操作完成后会自动恢复。')
             : null,
           previewOpen
             ? h('div', { className: 'ta-preview-box' },
                 h('h4', { className: 'ta-subtitle' }, '保存后实际注入内容'),
-                h('p', { className: 'ta-hint' }, `按注入顺序预览这一个字段。预算 ${effectiveBudget} 字；超出预算的部分不会注入。`),
-                h('pre', { className: 'ta-preview' }, buildPersonaFieldPreview(field, draft, effectiveBudget)),
+                h('p', { className: 'ta-hint' }, `预算 ${budget} 字，硬上限 ${maxChars} 字；超出预算的部分不会注入。`),
+                h('pre', { className: 'ta-preview' }, buildSoulPreview(draft, budget)),
                 h('div', { className: 'ta-actions' },
                   h(ActionButton, {
                     variant: 'primary',
                     busy: saving,
                     disabled,
                     onClick: save,
-                  }, saving ? '保存中…' : `保存 ${fileName}`),
+                  }, saving ? '保存中…' : '保存 SOUL.md'),
                   h(ActionButton, { disabled: saving, onClick: () => setPreviewOpen(false) }, '返回修改')))
             : null,
           conflict
             ? h(Notice, {
                 tone: 'error',
-                action: h(ActionButton, { onClick: reloadPersona }, '重新加载'),
+                action: h(ActionButton, { onClick: reloadSoul }, '重新加载'),
               }, '这个文件已被其他会话修改。请先重新加载，再保存；当前草稿已保留。')
             : null,
           saveError ? h(Notice, { tone: 'error' }, saveError) : null,
@@ -1798,67 +2061,421 @@ window.__ModuleLoader__.load({
           notice ? h(Notice, { tone: 'success' }, notice) : null)
         }
 
+        function AddressCard({
+          resource, draft, baseline, saving, error, notice, blocked, onChange, onSave,
+        }) {
+          const dirty = String(draft || '') !== String(baseline || '')
+          const disabled = saving || blocked
+          return h(Card, {
+            title: '称呼',
+            description: 'TA 可以怎么称呼你；留空表示不在人设里注入称呼。',
+            badge: h(Badge, { tone: resource.data ? 'success' : 'idle' }, resource.data ? '已读取' : '未读取'),
+          },
+          resource.error
+            ? h(Notice, {
+                tone: resource.phase === 'unavailable' ? 'warn' : 'error',
+              }, resource.phase === 'unavailable'
+                ? '称呼接口不可用；升级并重启 Host 后可以在这里保存称呼。'
+                : `读取称呼失败：${resource.error}`)
+            : null,
+          h(Field, { label: '称呼', hint: '单行，最多 40 字；留空表示不注入。' },
+            h('input', {
+              className: 'ta-input',
+              value: draft,
+              maxLength: ADDRESS_MAX_CHARS,
+              placeholder: '例如：小林',
+              disabled,
+              onChange: event => onChange(event.target.value.replace(/[\r\n]+/g, '')),
+            })),
+          h('div', { className: 'ta-counter' },
+            h('span', { className: 'ta-muted' }, `${String(draft || '').length} / ${ADDRESS_MAX_CHARS} 字`),
+            String(draft || '').length === 0 ? h('span', { className: 'ta-muted' }, '空字符串表示不注入') : null,
+            dirty ? h('span', { className: 'ta-counter-warn' }, '有未保存修改') : null),
+          h('div', { className: 'ta-actions' },
+            h(ActionButton, {
+              variant: 'primary',
+              disabled: disabled || !dirty,
+              busy: saving,
+              onClick: onSave,
+            }, saving ? '保存中…' : '保存称呼'),
+            h('span', { className: 'ta-muted ta-actions-end' }, dirty ? '有未保存修改' : '已保存')),
+          error ? h(Notice, { tone: 'error' }, error) : null,
+          notice ? h(Notice, { tone: 'success' }, notice) : null)
+        }
+
+        function MigrationCard({
+          status, resource, call, alive, blocked, addressDraft, onAddressSynced, onDone,
+        }) {
+          const [soulRules, setSoulRules] = React.useState('')
+          const [soulOpen, setSoulOpen] = React.useState(false)
+          const [busy, setBusy] = React.useState('')
+          const [error, setError] = React.useState('')
+          const busyRef = React.useRef(false)
+          const data = resource.data
+          const content = data && typeof data.content === 'string' ? data.content.trim() : ''
+          const warnings = data && Array.isArray(data.warnings) ? data.warnings : []
+          const legacyWarnings = status && status.migration && Array.isArray(status.migration.warnings)
+            ? status.migration.warnings
+            : []
+
+          async function confirm(destination) {
+            if (busyRef.current || blocked) return
+            const body = { confirmed: true, destination }
+            if (destination === 'address') {
+              const value = trimAddress(addressDraft)
+              if (!value) {
+                setError('请先在下方「称呼」里填写要使用的称呼。')
+                return
+              }
+              body.addressAs = value
+            }
+            if (destination === 'soul') {
+              const rules = String(soulRules || '').trim()
+              if (!rules) {
+                setError('请先粘贴或填写要写进 SOUL 的规则。')
+                return
+              }
+              body.soulRules = rules
+            }
+            busyRef.current = true
+            setBusy(destination)
+            setError('')
+            try {
+              const result = await call('/migration/user', { method: 'POST', body })
+              if (!alive.current) return
+              if (destination === 'address' && typeof body.addressAs === 'string' && typeof onAddressSynced === 'function') {
+                onAddressSynced(body.addressAs)
+              }
+              if (typeof onDone === 'function') await onDone(result)
+            } catch (cause) {
+              if (alive.current && !(cause && cause.cancelled)) setError(errorMessage(cause))
+            } finally {
+              busyRef.current = false
+              if (alive.current) setBusy('')
+            }
+          }
+
+          return h(Card, {
+            title: '旧 USER.md 迁移',
+            description: '根目录 USER.md 不再由设置页编辑；确认去向之前，它只会以“待确认迁移”的身份只读注入。',
+            badge: h(Badge, { tone: 'warn' }, '待确认'),
+          },
+          h(Notice, { tone: 'warn' }, '迁移未确认，每日维护已暂停。确认后维护才会继续按计划运行。'),
+          resource.phase === 'loading'
+            ? h('p', { className: 'ta-muted', role: 'status', 'aria-busy': 'true' }, '正在读取旧 USER.md…')
+            : null,
+          resource.phase === 'unavailable'
+            ? h(Notice, { tone: 'warn' }, '迁移接口不可用；升级并重启 Host 后可以在这里确认旧 USER.md 的去向。')
+            : null,
+          resource.error && data
+            ? h('p', { className: 'ta-hint' }, `旧 USER.md 刷新失败：${resource.error}`)
+            : null,
+          h('p', { className: 'ta-text' },
+            '旧 USER.md 会在你确认去向之前继续以“待确认迁移”的身份只读注入。选择一种处理方式：'),
+          h('div', { className: 'ta-preview-box' },
+            h('h4', { className: 'ta-subtitle' }, '旧 USER.md 原文'),
+            h('p', { className: 'ta-hint' },
+              content
+                ? '下面是根目录 USER.md 的当前内容，仅供预览。'
+                : '旧 USER.md 为空或暂时无法读取；仍可以直接确认迁移。'),
+            h('pre', { className: 'ta-preview' }, content || '（空）')),
+          warnings.length > 0
+            ? h(Notice, { tone: 'warn' }, `迁移提示：${warnings.join('；')}`)
+            : null,
+          legacyWarnings.length > 0
+            ? h(Notice, { tone: 'warn' }, `迁移警告：${legacyWarnings.join('；')}`)
+            : null,
+          h('div', { className: 'ta-actions' },
+            h(ActionButton, {
+              variant: 'primary',
+              busy: busy === 'recognize',
+              disabled: Boolean(busy) || blocked,
+              onClick: () => { void confirm('recognize') },
+            }, '并入认识'),
+            h(ActionButton, {
+              busy: busy === 'address',
+              disabled: Boolean(busy) || blocked,
+              onClick: () => { void confirm('address') },
+            }, '设为称呼'),
+            h(ActionButton, {
+              busy: busy === 'soul',
+              disabled: Boolean(busy) || blocked,
+              onClick: () => {
+                setSoulOpen(value => !value)
+                setError('')
+              },
+            }, soulOpen ? '收起 SOUL 规则' : '写进 SOUL 规则')),
+          h('p', { className: 'ta-hint' },
+            `当前称呼输入：${trimAddress(addressDraft) || '（空）'}。选择“设为称呼”会使用这个值。`),
+          soulOpen
+            ? h('div', { className: 'ta-preview-box' },
+                h('h4', { className: 'ta-subtitle' }, '写进 SOUL 规则'),
+                h('p', { className: 'ta-hint' },
+                  '把旧 USER.md 里你希望 TA 长期遵守的规则粘贴到下面；确认后写入 SOUL.md 的「我遵守的规则」一节。'),
+                h('textarea', {
+                  className: 'ta-textarea',
+                  rows: 5,
+                  value: soulRules,
+                  placeholder: '每行一条规则，例如：不要替我做决定',
+                  disabled: Boolean(busy),
+                  onChange: event => {
+                    setSoulRules(event.target.value)
+                    setError('')
+                  },
+                }),
+                h('div', { className: 'ta-actions' },
+                  h(ActionButton, {
+                    disabled: Boolean(busy) || !content,
+                    onClick: () => setSoulRules(content),
+                  }, '填入旧 USER.md 原文'),
+                  h(ActionButton, {
+                    variant: 'primary',
+                    busy: busy === 'soul',
+                    disabled: Boolean(busy) || !String(soulRules).trim(),
+                    onClick: () => { void confirm('soul') },
+                  }, '确认写进 SOUL')))
+            : null,
+          error ? h(Notice, { tone: 'error' }, error) : null)
+        }
+
+        function SoulProposalsCard({
+          resource, pending, revision, call, alive, blocked, onAccepted, onRejected,
+        }) {
+          const [busy, setBusy] = React.useState('')
+          const [error, setError] = React.useState('')
+          const [notice, setNotice] = React.useState('')
+          const busyRef = React.useRef(false)
+          const data = resource.data
+          const reported = Number(data && data.pending)
+          const pendingCount = Number.isFinite(reported) && reported >= 0 ? reported : pending.length
+
+          async function handle(action, proposal) {
+            if (busyRef.current || blocked) return
+            if (action === 'accept' && !revision) {
+              setError('还没有读到当前 SOUL 版本，请先重新加载人设。')
+              return
+            }
+            busyRef.current = true
+            setBusy(`${action}:${proposal.id}`)
+            setError('')
+            setNotice('')
+            try {
+              const body = action === 'accept' ? { revision } : {}
+              await call(`/soul-proposals/${encodeURIComponent(proposal.id)}/${action}`, {
+                method: 'POST',
+                body,
+              })
+              if (!alive.current) return
+              setNotice(action === 'accept' ? '已接受建议，SOUL 已更新。' : '已拒绝这条建议。')
+              if (action === 'accept') {
+                if (typeof onAccepted === 'function') await onAccepted()
+              } else if (typeof onRejected === 'function') {
+                await onRejected()
+              }
+            } catch (cause) {
+              if (!alive.current || (cause && cause.cancelled)) return
+              if (action === 'accept' && cause && cause.code === 'PROPOSAL_STALE') {
+                setError('SOUL 已变化，请刷新后重新生成')
+              } else if (cause && cause.code === 'PROPOSAL_CLOSED') {
+                setError('这条建议已经处理过了，刷新后查看。')
+              } else {
+                setError(errorMessage(cause))
+              }
+            } finally {
+              busyRef.current = false
+              if (alive.current) setBusy('')
+            }
+          }
+
+          return h(Card, {
+            title: 'SOUL 建议',
+            description: '维护只会把建议写进队列；只有你在这里接受后，才会写进 SOUL.md。',
+            badge: h(Badge, { tone: pendingCount > 0 ? 'warn' : 'idle' }, `${pendingCount} 条待确认`),
+          },
+          resource.error
+            ? h(Notice, { tone: resource.phase === 'unavailable' ? 'warn' : 'error' },
+                resource.phase === 'unavailable'
+                  ? 'SOUL 建议接口不可用；升级并重启 Host 后可以在这里处理建议。'
+                  : `读取 SOUL 建议失败：${resource.error}`)
+            : null,
+          resource.phase === 'loading' && !data
+            ? h('p', { className: 'ta-muted', role: 'status', 'aria-busy': 'true' }, '正在读取 SOUL 建议…')
+            : null,
+          pending.length === 0
+            ? h('p', { className: 'ta-muted' }, '暂时没有待确认的 SOUL 建议。')
+            : h('ul', { className: 'ta-accounts' },
+                pending.map(proposal => h('li', {
+                  key: proposal.id,
+                  className: 'ta-account',
+                },
+                h('div', { className: 'ta-account-head' },
+                  h('strong', null, 'SOUL 建议'),
+                  proposal.createdAt ? h('span', { className: 'ta-muted' }, formatDateTime(proposal.createdAt)) : null),
+                h('p', { className: 'ta-text' }, proposal.text || '（空建议）'),
+                proposal.reason ? h('p', { className: 'ta-hint' }, `理由：${proposal.reason}`) : null,
+                h('div', { className: 'ta-actions' },
+                  h(ActionButton, {
+                    variant: 'primary',
+                    busy: busy === `accept:${proposal.id}`,
+                    disabled: Boolean(busy) || blocked,
+                    onClick: () => { void handle('accept', proposal) },
+                  }, '接受'),
+                  h(ActionButton, {
+                    busy: busy === `reject:${proposal.id}`,
+                    disabled: Boolean(busy) || blocked,
+                    onClick: () => { void handle('reject', proposal) },
+                  }, '拒绝'))))),
+          error ? h(Notice, { tone: 'error' }, error) : null,
+          notice ? h(Notice, { tone: 'success' }, notice) : null)
+        }
+
         function PersonaPage({
           status, statusState, resource, reload, call, alive, blocked, onDirtyChange, onSaved, onRetryStatus,
         }) {
+          const [addressResource, reloadAddress] = useResource('/settings/address', call, alive)
+          const [proposalResource, reloadProposals] = useResource('/soul-proposals', call, alive)
+          const [migrationResource, reloadMigration] = useResource('/migration/user', call, alive)
+          const [addressDraft, setAddressDraft] = React.useState('')
+          const [addressBaseline, setAddressBaseline] = React.useState('')
+          const [addressSaving, setAddressSaving] = React.useState(false)
+          const [addressError, setAddressError] = React.useState('')
+          const [addressNotice, setAddressNotice] = React.useState('')
+          const [migrationNotice, setMigrationNotice] = React.useState('')
+          const addressSyncedRef = React.useRef(-1)
+          const addressSavingRef = React.useRef(false)
+
+          React.useEffect(() => {
+            const data = addressResource.data
+            if (!data || addressSyncedRef.current === addressResource.version) return
+            const value = typeof data.addressAs === 'string' ? data.addressAs : ''
+            setAddressDraft(value)
+            setAddressBaseline(value)
+            addressSyncedRef.current = addressResource.version
+          }, [addressResource.data, addressResource.version])
+
+          async function saveAddress() {
+            if (addressSavingRef.current || blocked) return
+            const value = trimAddress(addressDraft)
+            addressSavingRef.current = true
+            setAddressSaving(true)
+            setAddressError('')
+            setAddressNotice('')
+            try {
+              const saved = await call('/settings/address', {
+                method: 'PUT',
+                body: { addressAs: value },
+              })
+              if (!alive.current) return
+              const next = saved && typeof saved.addressAs === 'string' ? saved.addressAs : value
+              setAddressDraft(next)
+              setAddressBaseline(next)
+              setAddressNotice('称呼已保存。')
+            } catch (cause) {
+              if (alive.current && !(cause && cause.cancelled)) setAddressError(errorMessage(cause))
+            } finally {
+              addressSavingRef.current = false
+              if (alive.current) setAddressSaving(false)
+            }
+          }
+
+          async function handleProposalAccepted() {
+            setMigrationNotice('')
+            await Promise.allSettled([reloadProposals(), reload()])
+            if (typeof onSaved === 'function') onSaved('soul')
+          }
+
+          async function handleProposalRejected() {
+            await reloadProposals()
+          }
+
+          async function handleMigrationDone(result) {
+            const statements = result && Array.isArray(result.statements) ? result.statements : []
+            setMigrationNotice(statements.length > 0 ? statements.join('；') : '旧 USER.md 迁移已确认。')
+            await Promise.allSettled([reloadMigration(), reload(), reloadProposals()])
+            if (typeof onSaved === 'function') onSaved('migration')
+          }
+
+          function syncAddress(value) {
+            setAddressDraft(value)
+            setAddressBaseline(value)
+          }
+
           if (!status) {
             return h(LoadPlaceholder, {
               overline: 'PERSONA',
               title: '人设',
-              description: 'TA 是谁和关于你，分开编辑、分别保存。',
+              description: 'SOUL、称呼与旧 USER.md 迁移。',
               state: statusState,
               onRetry: onRetryStatus,
             })
           }
-          const hasHome = Boolean(status.existing || status.initialized)
-          const data = resource.data
-          const personaStatus = status.persona || {}
-          const budgets = {
-            soul: Number(data && data.budgets && data.budgets.soul)
-              || Number(personaStatus.soulBudget)
-              || DEFAULT_PERSONA_BUDGETS.soul,
-            user: Number(data && data.budgets && data.budgets.user)
-              || Number(personaStatus.userBudget)
-              || DEFAULT_PERSONA_BUDGETS.user,
-          }
+          const migration = status.migration && typeof status.migration === 'object' ? status.migration : {}
+          const migrationPending = migration.legacyUserPresent === true && migration.legacyUserConfirmed !== true
+          const proposalData = proposalResource.data
+          const pendingProposals = proposalData && Array.isArray(proposalData.proposals)
+            ? proposalData.proposals.filter(item => item && item.status === 'pending')
+            : []
+          const soulRevision = resource.data && typeof resource.data.revision === 'string'
+            ? resource.data.revision
+            : ''
+
           return h('div', { className: 'ta-page' },
             h(PageHeader, {
               overline: 'PERSONA',
               title: '人设',
-              description: 'TA 是谁（SOUL）和关于你（USER）分开编辑、分别保存；保存一个不会影响另一个。',
+              description: 'SOUL 由你编辑；称呼单独保存；self、RECENT-MEMORY 和认识由维护逐步写入。',
+            }),
+            migrationNotice ? h(Notice, { tone: 'success' }, migrationNotice) : null,
+            migrationPending
+              ? h(MigrationCard, {
+                  status,
+                  resource: migrationResource,
+                  call,
+                  alive,
+                  blocked,
+                  addressDraft,
+                  onAddressSynced: syncAddress,
+                  onDone: handleMigrationDone,
+                })
+              : null,
+            h(SoulEditor, {
+              status,
+              resource,
+              reload,
+              call,
+              alive,
+              blocked,
+              onDirtyChange,
+              onSaved,
             }),
             h('div', { className: 'ta-grid ta-grid--2' },
-              h(PersonaFieldCard, {
-                field: 'soul',
-                title: 'TA 是谁',
-                description: 'SOUL.md：TA 的人格底色、在意的事和说话方式。',
-                budget: budgets.soul,
-                status,
-                resource,
-                reload,
-                call,
-                alive,
+              h(AddressCard, {
+                resource: addressResource,
+                draft: addressDraft,
+                baseline: addressBaseline,
+                saving: addressSaving,
+                error: addressError,
+                notice: addressNotice,
                 blocked,
-                hasHome,
-                onDirtyChange,
-                onSaved,
+                onChange: value => {
+                  setAddressDraft(value)
+                  setAddressNotice('')
+                  setAddressError('')
+                },
+                onSave: saveAddress,
               }),
-              h(PersonaFieldCard, {
-                field: 'user',
-                title: '关于你',
-                description: 'USER.md：关于你的事，TA 会一直记得。',
-                budget: budgets.user,
-                status,
-                resource,
-                reload,
+              h(SoulProposalsCard, {
+                resource: proposalResource,
+                pending: pendingProposals,
+                revision: soulRevision,
                 call,
                 alive,
                 blocked,
-                hasHome,
-                onDirtyChange,
-                onSaved,
+                onAccepted: handleProposalAccepted,
+                onRejected: handleProposalRejected,
               })))
         }
+
 
         /* -------------------------------------------------------------- *
          * 状态页（只读统计 + 花销清零）
@@ -1885,7 +2502,172 @@ window.__ModuleLoader__.load({
             over ? h('span', { className: 'ta-counter-warn' }, '超出预算的部分不会注入') : null)
         }
 
-        function StatusPage({ status, statusState, integrations, onRetry }) {
+        function CoreFileCard({ title, description, info, fallback }) {
+          const record = info && typeof info === 'object' ? info : null
+          const chars = Number(record && record.chars)
+          const cap = Number(record && record.cap)
+          const hasCounts = Number.isFinite(chars) && Number.isFinite(cap) && cap > 0
+          const exists = Boolean(record && record.exists)
+          return h(Card, {
+            title,
+            description,
+            badge: h(Badge, { tone: exists ? 'success' : 'idle' }, exists ? '已有内容' : '空'),
+          },
+          record
+            ? h(React.Fragment, null,
+                hasCounts
+                  ? h(UsageBar, { label: '字数', value: chars, budget: cap })
+                  : h('p', { className: 'ta-muted' }, '字数未知'),
+                h('dl', { className: 'ta-facts' },
+                  h(Fact, {
+                    label: '状态',
+                    value: record.truncated
+                      ? '超过 cap，注入时会截断'
+                      : exists
+                        ? '正常注入'
+                        : '空文件不注入',
+                  }),
+                  h(Fact, { label: '路径', value: record.path || title })))
+            : h('p', { className: 'ta-muted' }, fallback || '旧版 Host 没有返回这个文件的状态。'))
+        }
+
+        function MaintenanceStatusCard({ maintenance, active, call, onRefresh }) {
+          const alive = useAlive()
+          const [starting, setStarting] = React.useState(false)
+          const [tracking, setTracking] = React.useState(false)
+          const [notice, setNotice] = React.useState('')
+          const [error, setError] = React.useState('')
+          const startingRef = React.useRef(false)
+          const watching = Boolean(maintenance && maintenance.running) || tracking
+          const enabled = Boolean(maintenance && maintenance.enabled)
+
+          async function runNow() {
+            if (startingRef.current || watching) return
+            startingRef.current = true
+            setStarting(true)
+            setError('')
+            setNotice('')
+            try {
+              const result = await call('/maintenance/run', { method: 'POST', body: {} })
+              if (!alive.current) return
+              setNotice(`维护已开始${result && result.runId ? `（${result.runId}）` : ''}，正在每 2 秒检查进度…`)
+              setTracking(true)
+            } catch (cause) {
+              if (alive.current && !(cause && cause.cancelled)) setError(errorMessage(cause))
+            } finally {
+              startingRef.current = false
+              if (alive.current) setStarting(false)
+            }
+          }
+
+          // Host 对 POST /maintenance/run 立即返回 202；这里每 2s 轮询，最多 90s。
+          // 切换页签或卸载时由 effect cleanup 停止轮询。
+          React.useEffect(() => {
+            if (!tracking || !active) return undefined
+            let cancelled = false
+            const startedAt = Date.now()
+            let timer = null
+            const tick = async () => {
+              if (cancelled) return
+              try {
+                const latest = await call('/runs/latest')
+                if (cancelled) return
+                const state = latest && latest.state && typeof latest.state === 'object' ? latest.state : null
+                const isRunning = state && typeof state.running === 'boolean'
+                  ? state.running
+                  : Boolean(latest && latest.run && !latest.run.finishedAt)
+                if (!isRunning) {
+                  setTracking(false)
+                  setNotice('维护已结束，正在刷新状态…')
+                  await onRefresh()
+                  if (!cancelled) setNotice('维护已结束。')
+                  return
+                }
+              } catch (cause) {
+                if (cancelled || (cause && cause.cancelled)) return
+                setTracking(false)
+                setError(`读取维护进度失败：${errorMessage(cause)}。可稍后刷新状态查看结果。`)
+                return
+              }
+              if (Date.now() - startedAt >= MAINTENANCE_POLL_LIMIT_MS) {
+                setTracking(false)
+                setNotice('维护仍在运行，请稍后刷新状态查看结果。')
+                return
+              }
+              timer = setTimeout(tick, MAINTENANCE_POLL_INTERVAL_MS)
+            }
+            timer = setTimeout(tick, MAINTENANCE_POLL_INTERVAL_MS)
+            return () => {
+              cancelled = true
+              if (timer) clearTimeout(timer)
+            }
+          }, [tracking, active, call, onRefresh])
+
+          const lastRun = maintenance && maintenance.lastRun && typeof maintenance.lastRun === 'object'
+            ? maintenance.lastRun
+            : null
+          const lastRunCost = lastRun && lastRun.usage && lastRun.usage.costCny != null
+            ? lastRun.usage.costCny
+            : null
+          const lastRunText = lastRun
+            ? [
+                lastRun.runDate || '未知日期',
+                maintenanceRunLabel(lastRun.status),
+                lastRunCost != null ? formatMoney(lastRunCost) : '',
+                lastRun.model ? String(lastRun.model) : '',
+              ].filter(Boolean).join(' · ')
+            : '还没有运行记录'
+
+          return h(Card, {
+            title: '维护',
+            description: '插件内定时运行：日记、RECENT-MEMORY、self / 认识更新；不再创建回顾会话。',
+            badge: h(Badge, { tone: watching ? 'business' : enabled ? 'success' : 'idle' },
+              watching ? '运行中' : enabled ? '已开启' : '已关闭'),
+          },
+          !maintenance
+            ? h(Notice, { tone: 'warn' }, '旧版 Host 没有返回维护状态；升级并重启 DSH 后再试。')
+            : null,
+          maintenance
+            ? h('dl', { className: 'ta-facts' },
+                h(Fact, { label: '每日维护', value: enabled ? `开启 · 每天 ${maintenance.time || '23:00'}` : '已关闭' }),
+                h(Fact, {
+                  label: '周更',
+                  value: maintenance.weeklyUpdateEnabled === true
+                    ? `开启 · ${weekdayLabel(maintenance.weeklyDay)}`
+                    : '关闭（0.4.0 默认关）',
+                }),
+                h(Fact, { label: '当前', value: watching ? '运行中' : '空闲' }),
+                h(Fact, { label: '上次成功', value: maintenance.lastSuccessDate || '还没有成功记录' }),
+                h(Fact, { label: '上次运行', value: lastRunText }),
+                h(Fact, {
+                  label: '上次尝试',
+                  value: maintenance.lastAttemptAt ? formatDateTime(maintenance.lastAttemptAt) : '无',
+                }),
+                h(Fact, {
+                  label: '下次重试',
+                  value: maintenance.nextRetryAt ? formatDateTime(maintenance.nextRetryAt) : '无',
+                }),
+                h(Fact, { label: '连续失败', value: `${Number(maintenance.consecutiveFailures) || 0} 次` }))
+            : null,
+          tracking
+            ? h(Notice, { tone: 'info' }, '维护正在运行，正在每 2 秒检查进度…')
+            : null,
+          notice ? h(Notice, { tone: 'success' }, notice) : null,
+          error ? h(Notice, { tone: 'error' }, error) : null,
+          h('div', { className: 'ta-actions' },
+            h(ActionButton, {
+              variant: 'primary',
+              busy: starting || watching,
+              disabled: starting || watching || !maintenance,
+              onClick: runNow,
+            }, watching ? '运行中…' : starting ? '正在启动…' : '立即运行维护'),
+            h('span', { className: 'ta-muted ta-actions-end' },
+              watching ? '运行中' : '手动运行不需要等 8 秒')))
+        }
+
+        function StatusPage({
+          status, statusState, integrations, active, call, onRetry, onRefresh, onOpenPersona,
+        }) {
           if (!status) {
             return h(LoadPlaceholder, {
               overline: 'STATUS',
@@ -1897,27 +2679,109 @@ window.__ModuleLoader__.load({
           }
           const overall = overallStatus(status)
           const persona = status.persona || {}
+          const core = status.core && typeof status.core === 'object' ? status.core : {}
           const generated = status.generated || {}
+          const maintenance = status.maintenance && typeof status.maintenance === 'object'
+            ? status.maintenance
+            : null
+          const migration = status.migration && typeof status.migration === 'object' ? status.migration : {}
+          const proposals = status.soulProposals && typeof status.soulProposals === 'object'
+            ? status.soulProposals
+            : {}
           const reme = (integrations && integrations.reme) || status.reme || null
           const im = (integrations && integrations.im) || status.im || null
-          const soulChars = Number(persona.soulChars) || 0
-          const userChars = Number(persona.userChars) || 0
-          const soulBudget = Number(persona.soulBudget) || DEFAULT_PERSONA_BUDGETS.soul
-          const userBudget = Number(persona.userBudget) || DEFAULT_PERSONA_BUDGETS.user
           const diaryCount = Number(generated.diaryCount) || 0
           const hasHome = Boolean(status.existing || status.initialized)
+          const soulInfo = core.soul || (persona.soul
+            ? {
+                path: 'SOUL.md',
+                exists: true,
+                chars: Number(persona.soulChars) || 0,
+                cap: Number(persona.soulBudget) || DEFAULT_PERSONA_BUDGETS.soul,
+                truncated: persona.soulTruncated === true,
+              }
+            : null)
+          const coreCards = [
+            { key: 'soul', title: 'SOUL.md', description: 'TA 的人格底色。', info: soulInfo },
+            { key: 'self', title: 'self/ME.md', description: 'TA 对自己的理解。', info: core.self },
+            { key: 'recent', title: 'RECENT-MEMORY.md', description: 'TA 最近记着的事。', info: core.recent },
+            { key: 'user', title: '认识/USER.md', description: 'TA 对对方逐步形成的认识。', info: core.user },
+          ]
+          const migrationPaused = migration.maintenancePaused === true
+          const legacyPresent = migration.legacyUserPresent === true
+          const legacyConfirmed = migration.legacyUserConfirmed === true
+          const migrationWarnings = Array.isArray(migration.warnings) ? migration.warnings : []
+          const pendingProposals = Number(proposals.pending) || 0
+          const imBindings = im ? Number(im.dmBindings) || 0 : 0
+          const imMode = im && im.mode === 'reduced' ? 'reduced' : 'owner'
+          const hostImWarning = im && typeof im.warning === 'string' ? im.warning : ''
+          const imWarning = hostImWarning || (imBindings > 1
+            ? '检测到多个 IM 私聊绑定；已自动降级为 reduced（IM 不注入 self/RECENT/认识）'
+            : '')
 
           return h('div', { className: 'ta-page' },
             h(PageHeader, {
               overline: 'STATUS',
               title: '状态',
-              description: '生命周期、本地档案、人设、生成物和连接情况；除花销清零外，这里不改动任何内容。',
+              description: '四件套、维护、迁移与连接情况；除花销清零外，这里不改动任何内容。',
             }),
             h(UsageCard, null),
             h('div', { className: 'ta-status-hero' },
               h(Badge, { tone: overall.tone }, overall.label),
               h('span', { className: 'ta-muted' }, overall.hint)),
+            migrationPaused
+              ? h(Notice, {
+                  tone: 'warn',
+                  action: h(ActionButton, { onClick: onOpenPersona }, '去确认迁移'),
+                }, '迁移未确认，每日维护已暂停。请先在「人设」页确认旧 USER.md 的去向。')
+              : null,
             h('div', { className: 'ta-grid ta-grid--2' },
+              coreCards.map(item => h(CoreFileCard, {
+                key: item.key,
+                title: item.title,
+                description: item.description,
+                info: item.info,
+                fallback: '旧版 Host 没有返回这个文件的状态。',
+              }))),
+            h(MaintenanceStatusCard, {
+              maintenance,
+              active: Boolean(active),
+              call,
+              onRefresh,
+            }),
+            h('div', { className: 'ta-grid ta-grid--2' },
+              h(Card, { title: '迁移与提醒', description: '需要你手动处理的事项。' },
+                h('dl', { className: 'ta-facts' },
+                  h(Fact, {
+                    label: '旧 USER.md',
+                    value: legacyPresent ? (legacyConfirmed ? '已确认迁移' : '待确认迁移') : '不存在',
+                  }),
+                  h(Fact, {
+                    label: 'SOUL 建议',
+                    value: pendingProposals > 0 ? `${pendingProposals} 条待确认` : '无',
+                  }),
+                  h(Fact, { label: '迁移状态', value: migrationPaused ? '维护已暂停' : '正常' })),
+                migrationWarnings.length > 0
+                  ? h(Notice, { tone: 'warn' }, `迁移警告：${migrationWarnings.join('；')}`)
+                  : null,
+                migrationPaused || pendingProposals > 0
+                  ? h('div', { className: 'ta-actions' },
+                      h(ActionButton, { onClick: onOpenPersona }, '去「人设」页处理'))
+                  : null),
+              h(Card, { title: '连接', description: 'ReMe 和 IM 都是可选的。' },
+                h('div', { className: 'ta-status-line' },
+                  h(Badge, { tone: remeTone(reme) }, describeRemeShort(reme)),
+                  h('span', { className: 'ta-muted' }, (reme && reme.endpoint) || '地址未配置')),
+                h('div', { className: 'ta-status-line' },
+                  h(Badge, { tone: imTone(im) }, describeImShort(im)),
+                  h('span', { className: 'ta-muted' }, describeImSummary(im))),
+                h('dl', { className: 'ta-facts' },
+                  h(Fact, { label: 'IM 绑定', value: `${imBindings} 个 · ${imMode}` }),
+                  h(Fact, { label: '注入模式', value: describeImMode(imMode) })),
+                imWarning ? h(Notice, { tone: 'warn' }, imWarning) : null,
+                imMode === 'reduced'
+                  ? h(Notice, { tone: 'warn' }, '当前是 reduced 模式：IM 不注入 self/RECENT/认识，只注入 SOUL。')
+                  : null),
               h(Card, { title: '本地档案', description: 'TA 的人格、日记和本地文件。' },
                 h('dl', { className: 'ta-facts' },
                   h(Fact, {
@@ -1928,26 +2792,26 @@ window.__ModuleLoader__.load({
                           h('span', null, status.home))
                       : '尚未创建',
                   }),
-                  h(Fact, { label: '生命周期', value: status.lifecycle === 'reincarnating' ? '转生中' : status.initialized ? '已初始化' : hasHome ? '待填写人设' : '未初始化' }),
-                  h(Fact, { label: '可写', value: status.writable === false ? '不可写' : status.writable === true ? '可写' : '未知' }),
-                  h(Fact, { label: '标记', value: status.homeMarked === false ? '缺少 .ta-home（会自动补写）' : '正常' }))),
-              h(Card, { title: '人设', description: 'SOUL.md 与 USER.md 的字数与预算。' },
-                h(UsageBar, { label: 'SOUL', value: soulChars, budget: soulBudget }),
-                h(UsageBar, { label: 'USER', value: userChars, budget: userBudget })),
-              h(Card, { title: '生成物', description: '由夜间回顾自动生成，只读展示。' },
+                  h(Fact, {
+                    label: '生命周期',
+                    value: status.lifecycle === 'reincarnating'
+                      ? '转生中'
+                      : status.initialized ? '已初始化' : hasHome ? '待填写人设' : '未初始化',
+                  }),
+                  h(Fact, {
+                    label: '可写',
+                    value: status.writable === false ? '不可写' : status.writable === true ? '可写' : '未知',
+                  }),
+                  h(Fact, {
+                    label: '标记',
+                    value: status.homeMarked === false ? '缺少 .ta-home（会自动补写）' : '正常',
+                  }))),
+              h(Card, { title: '日记', description: '维护生成的日记，只读展示。' },
                 h('dl', { className: 'ta-facts' },
-                  h(Fact, { label: 'MEMORY.md', value: generated.memory ? '已生成' : '尚未生成' }),
-                  h(Fact, { label: 'self/', value: generated.self ? '已生成' : '尚未生成' }),
-                  h(Fact, { label: '日记', value: `${diaryCount} 篇${generated.latestDiary ? ` · 最新 ${generated.latestDiary}` : ''}` }))),
-              h(Card, { title: '连接', description: 'ReMe 和 IM 都是可选的。' },
-                h('div', { className: 'ta-status-line' },
-                  h(Badge, { tone: remeTone(reme) }, describeRemeShort(reme)),
-                  h('span', { className: 'ta-muted' }, (reme && reme.endpoint) || '地址未配置')),
-                h('div', { className: 'ta-status-line' },
-                  h(Badge, { tone: imTone(im) }, describeImShort(im)),
-                  h('span', { className: 'ta-muted' }, describeImSummary(im))),
-                h('p', { className: 'ta-hint' }, 'ReMe 和 IM 不阻塞聊天。'))))
+                  h(Fact, { label: '篇数', value: `${diaryCount} 篇` }),
+                  h(Fact, { label: '最新', value: generated.latestDiary || '尚无' })))))
         }
+
 
         /* -------------------------------------------------------------- *
          * 高级页（configForms）
@@ -2003,7 +2867,10 @@ window.__ModuleLoader__.load({
           function restoreDefaults() {
             if (!draft || saving) return
             const next = { ...draft }
+            const configPageOnly = new Set([...MAINTENANCE_CONFIG_FIELDS, 'addressAs', 'imOwnerOnly'])
             for (const name of ADVANCED_FIELDS) {
+              // 维护/称呼/IM 注入在「配置」「人设」页维护，高级页的“恢复默认值”不覆盖它们。
+              if (configPageOnly.has(name)) continue
               next[name] = Array.isArray(ADVANCED_DEFAULTS[name])
                 ? ADVANCED_DEFAULTS[name].slice()
                 : ADVANCED_DEFAULTS[name]
@@ -2039,7 +2906,7 @@ window.__ModuleLoader__.load({
             h(PageHeader, {
               overline: 'ADVANCED',
               title: '高级',
-              description: '通常不需要修改。这里的设置写入当前 profile，保存后即时生效；家路径和 ReMe 数据目录不在普通设置里。',
+              description: '通常不需要修改。维护设置在「配置」页；这里的设置写入当前 profile，保存后即时生效；家路径和 ReMe 数据目录不在普通设置里。',
             }),
             config.phase === 'unavailable'
               ? h(Notice, {
@@ -2415,8 +3282,8 @@ window.__ModuleLoader__.load({
           const [integrationsState, reloadIntegrations] = useResource('/integrations', call, alive)
           const [tab, setTab] = React.useState('config')
           const [operationBusy, setOperationBusy] = React.useState(false)
-          const [dirtyMap, setDirtyMap] = React.useState({ soul: false, user: false })
-          const remeConfig = useConfigForm(configForms)
+          const [dirtyMap, setDirtyMap] = React.useState({ soul: false })
+          const configTabForm = useConfigForm(configForms)
           const advancedConfig = useConfigForm(configForms)
 
           const refreshAll = React.useCallback(() => {
@@ -2428,6 +3295,10 @@ window.__ModuleLoader__.load({
           const refreshConnections = React.useCallback(async () => {
             await Promise.allSettled([reloadStatus(), reloadIntegrations()])
           }, [reloadStatus, reloadIntegrations])
+
+          const refreshStatus = React.useCallback(() => {
+            void reloadStatus()
+          }, [reloadStatus])
 
           const handlePersonaDirty = React.useCallback((field, dirty) => {
             setDirtyMap(previous => previous[field] === dirty ? previous : { ...previous, [field]: dirty })
@@ -2457,10 +3328,10 @@ window.__ModuleLoader__.load({
           const status = statusState.data
           const lifecycleBusy = Boolean(status && status.lifecycle === 'reincarnating')
           const blocked = operationBusy || lifecycleBusy
-          const personaDirty = Boolean(dirtyMap.soul || dirtyMap.user)
+          const personaDirty = Boolean(dirtyMap.soul)
 
           function changeTab(next) {
-            remeConfig.clearNotices()
+            configTabForm.clearNotices()
             advancedConfig.clearNotices()
             setTab(next)
           }
@@ -2489,7 +3360,7 @@ window.__ModuleLoader__.load({
                 alive,
                 refreshAll,
                 refreshConnections,
-                config: remeConfig,
+                config: configTabForm,
                 blocked,
                 personaDirty,
                 onBusyChange: setOperationBusy,
@@ -2513,7 +3384,11 @@ window.__ModuleLoader__.load({
                 status,
                 statusState,
                 integrations: integrationsState.data,
+                active: tab === 'status',
+                call,
                 onRetry: () => { void reloadStatus() },
+                onRefresh: refreshStatus,
+                onOpenPersona: () => changeTab('persona'),
               })),
             h(Panel, { id: 'ta-panel-advanced', labelledBy: 'ta-tab-advanced', active: tab === 'advanced' },
               h(AdvancedPage, { config: advancedConfig })))

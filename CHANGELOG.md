@@ -1,5 +1,78 @@
 # Changelog
 
+## 0.4.0 — 2026-12-04
+
+### 四件套与迁移
+
+- 常驻注入改为 `SOUL.md`（2,500）→ `self/ME.md`（2,500）→ `RECENT-MEMORY.md`（1,200）→ `认识/USER.md`（1,200）→ 称呼（`addressAs`）；空文件不输出标题，超限截断并标「已截断」
+- 读取统一经 `withinHome` realpath，symlink 越界不读；旧 `self/我.md` 双读兜底，`self/history/` 保留最近 30 份
+- 新家不再创建根 `USER.md`，改为创建空模板 `认识/USER.md`；`RECENT-MEMORY.md` 与 `self/ME.md` 不随初始化创建，由维护任务按需生成
+- 旧家迁移写 `state/migration.json`：旧 `MEMORY.md` 全文复制到 `认识/USER.md`、旧 `self/我.md` 全文复制到 `self/ME.md`；目标已有内容时不覆盖，写 `legacy/` 副本并记 warning；旧文件一个都不删
+- 旧根 `USER.md` 保留：设置页确认前只读注入并标「旧用户设定（待确认迁移）」；确认（并入认识 / 设为称呼 / 写入 SOUL 规则）后停止注入
+- 旧家未确认迁移前每日维护自动暂停；升级时先删除旧回顾日程任务，`ta-review` 预设保留兼容但不再调度
+
+### 直调维护引擎与状态机
+
+- 删除「创建回顾会话」路径：不再依赖 DSH schedule 与 `ta-review` 预设；插件内 `setInterval(60s)` 到点直调 `ctx.llm`，一次性调用不产生 Session、不 capture、不进搜索
+- 默认每天 `maintenanceTime=23:00` 一次，`maintenanceEnabled` 默认 true；单日最多 2 次尝试，失败后 `maintenanceRetryMinutes=30` 重试，第二次失败当天停止；`lastSuccessDate` 只在所有必跑阶段 ok/skipped 时写
+- 阶段 `collect → emotion（当天有 appraisal 才跑）→ diary（有聊天/出门/笔记素材才跑）→ recent →（周更 self/认识）→ finalize`；每阶段独立 try/catch，失败保留旧文件，`runs.jsonl` 每阶段一行并保留最近 400 行
+- 两段式：判断输出 JSON（`NO_UPDATE`/`DECAY_UPDATE`/`UPDATE`），写作输出完整 Markdown；校验长度、标题和「作为 AI」，失败重试 1 次后保留旧文件
+- `state/maintenance.lock` 用 `openSync('wx')` 原子创建，pid 不存在或超过 2 小时视为陈旧；只释放自己的 runId；转生/删旧家前 abort 并等待维护 idle
+- LLM 契约按 P0 实测：每次尝试重新 `prepareCall`，`finish.kind` 为 stop 才算成功，`max-tokens`/`aborted`/`error` 都失败；启动期 `NO_ADAPTER`/`MISSING_CREDENTIAL` 短退避重试；显式传 `reasoningEffort`（默认 `low`）
+- 22:45 辖区出门未结束时最多等 10 分钟，仍在进行则记 `outing-active` 继续，日记提示出门记录可能不完整
+
+### 素材消费与增量会话
+
+- 聊天按 `sessionQuery.filterSessions([{kind:'cwd', values:[TA_HOME]}])` 列举，再用 header 筛 `origin === undefined` / `agentPreset === 'ta'` / internal / IM；`state/session-cursors.json` 增量读取，`listEvents`/`readEvent` 优先、`readSession` 兜底
+- 按「会话 × 本地日」切片，单片 ≤4,000 字、总素材 ≤12,000 字，超出按时间倒序截断并标记
+- 素材有稳定 id（聊天、出门、日记、笔记、ReMe、纠正、情绪）；消费账本 `state/material-consumption.json` 粒度改为 `(materialId, targetFile)`，只有成功写出的 artifact 才记账；已消费素材仍进候选但标为背景
+- 周更用 `runs.jsonl` 的 `sourceIds` 按来源归并，同一来源只算一次
+
+### 情绪 v2 与 appraisal
+
+- `ta_feel` 写 `state/appraisals.jsonl` 和 `state/mood.json`（label/valence/energy/attention），带每 turn、每 session、全局限频
+- 维护 emotion 阶段只在当天有 appraisal 时运行；无 appraisal 记 `skipped`，不调用模型
+- 旧 mood 字段兼容读取，mood 衰减与标签保留按修复方案实现
+
+### 工具变更
+
+- 新增 `ta_feel`、`ta_correction_record`、`ta_soul_propose`、`ta_wiki_list`、`ta_wiki_read`
+- 移除 `ta_diary_write`、`ta_self_write`、`ta_impression_write`、`ta_mood_set`（`ta_recent_write` 本来不存在）
+- `ta_wiki_write` 拒绝 `认识/USER.md`；`ta_outing_finish` frontmatter 增加 `id`/`session_id`
+- 纠正写 `state/pending-corrections.json`，下一次对话注入；SOUL 建议写 `state/soul-proposals.jsonl`（带 `baseRevision`），只有设置页接受才写 SOUL
+
+### 设置 API 与页面
+
+- `PUT /persona` 只接受 `{field:'soul', content, revision}`，旧 `{soul,user}` 返回 400；不再由设置页写根 `USER.md`
+- 新路由：`GET/PUT /settings/address`、`GET /soul-proposals`、`POST /soul-proposals/:id/accept|reject`、`GET/POST /migration/user`、`POST /maintenance/run`（异步 202）、`GET /runs/latest`；参数路由用正则匹配
+- `GET /status` 扩展为 `core`/`maintenance`/`migration`/`soulProposals`/`im`（含 dmBindings 与 mode）；设置页显示四件套字数与上限、维护状态、迁移提示和建议数
+- 设置项新增 `maintenanceEnabled`/`maintenanceTime`/`weeklyDay`/`weeklyUpdateEnabled`/`maintenanceReasoningEffort`/`maintenanceMaxAttempts`/`maintenanceRetryMinutes`/`addressAs`/`imOwnerOnly`；`presets` 默认只 `['ta']`，`reviewScheduleEnabled` 默认 false 且只用于清理旧任务
+
+### IM 降级
+
+- `imOwnerOnly=false` 或多私聊绑定 → `reduced`，只注入 SOUL；`owner` 才注入四件套 + 称呼
+- 维护收集在 `reduced` 时跳过 IM 会话；设置页展示绑定数与降级 warning
+- 能力段改成事实描述：只读权限不是目录隔离，不声称只能读 `$TA_HOME`
+
+### usage callId
+
+- 维护调用写 `category:"maintenance"`、`sessionId:"maintenance"`、`turn:<runId>`、唯一 `callId:<runId>:<stage>:<attempt>`
+- 聚合去重键包含 `callId`，同一 run 的多次模型调用不会被误合并
+- 运行账本 `runs.jsonl` 记录阶段级 `sourceIds`、`status` 与 `uncachedInput/cacheRead/cacheWrite/output/costCny` usage
+
+### 测试与发布
+
+- `npm test` 277 项通过（2026-12-04 本机实测）；`npm run check` 通过
+- `package.json` 版本 0.4.0；发布清单加入 `maintenance/`、`records.js`、`settings/migration.js`，发布检查覆盖这些文件
+- 维护相关测试覆盖状态机/锁、素材收集、LLM 契约与引擎编排；另补四件套 identity、迁移、工具、设置路由与 IM 降级
+
+### 0.4.1 计划（未实现）
+
+- 打开 self/认识周更（`weeklyUpdateEnabled`）
+- 纠正自动整合：周更写入后把被引用的纠正标 `integrated`
+- SOUL 建议队列 UI 完善（列表、接受/拒绝交互）
+- 真机维护与发布验收
+
 ## 0.3.0 — 2026-12-04
 
 - 设置页 Host API：统一前缀 `/api/dsh-ta`，提供 `GET /status`、`GET|PUT /persona`、`POST /home/init`、`POST /lifecycle/reincarnate`、`GET /integrations`；全部要求认证，只接受 JSON，body 上限 64 KiB，统一 `{ ok, data }` / `{ ok: false, error }`，覆盖 400/404/405/409/413/415/500，不向前端返回内部堆栈

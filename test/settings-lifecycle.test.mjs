@@ -479,3 +479,30 @@ test('reincarnate 删除旧家前取消并等待旧家会话', async t => {
   assert.equal(canceled.length, 1)
   assert.equal(waited.length, 1)
 })
+
+test('reincarnate 删除旧家前等待维护引擎 idle', async t => {
+  const dir = tempDir(t)
+  const home = join(dir, 'old-home')
+  ensureHome(home)
+  const newHome = join(dir, 'new-home')
+  const events = []
+  const runtime = {
+    running: true,
+    starts: 0,
+    stops: 0,
+    rebinds: 0,
+    start() { this.starts += 1; this.running = true; return this },
+    stop() { this.stops += 1; this.running = false; events.push('stop') },
+    rebind() { this.rebinds += 1; this.running = true; events.push('rebind'); return this },
+    whenIdle() {
+      events.push('whenIdle')
+      return Promise.resolve(null)
+    },
+  }
+  const host = makeHost({ home, runtime, schedule: makeSchedule() })
+  await reincarnate(host, { newHome, confirm: '转生', deleteOldHome: true, deleteConfirm: '删除旧家' })
+  // 停止 → 等待 idle → 新家 rebind；旧家删除发生在 idle 之后（旧家此时已不存在）。
+  assert.ok(events.indexOf('whenIdle') < events.indexOf('rebind'))
+  assert.equal(existsSync(home), false)
+  assert.equal(existsSync(newHome), true)
+})

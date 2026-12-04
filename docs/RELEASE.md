@@ -1,8 +1,8 @@
-# Release
+# 发布
 
-This package is plain JavaScript. A release is a versioned npm package and a matching Git tag.
+本包是纯 JavaScript，发布就是版本化的 npm 包加对应的 Git tag。
 
-## 1. Prepare
+## 1. 准备
 
 ```bash
 npm ci
@@ -11,82 +11,90 @@ npm run check
 npm pack --dry-run
 ```
 
-`npm test` currently runs 161 tests (2026-12-04). Confirm the current count
-from the output before release rather than copying this number into release notes.
-
-`npm run check` verifies:
-
-- package metadata and license
-- `dsh.bundle` / web client manifest
-- required public files
-- no local absolute paths in shipped documentation or configuration
-
-## 2. Version and changelog
-
-1. Update `package.json` `version`.
-2. Add the same version to `CHANGELOG.md`.
-3. Commit the changes.
-
-Use semantic versioning:
-
-- `0.x.y` while the public surface is still moving
-- `x.y.z` once the settings/config surface is stable
-
-## 3. Tag and publish
+发布前完整跑一遍：
 
 ```bash
-git tag v0.3.0
-git push origin v0.3.0
+npm test && npm run check && npm pack --dry-run
 ```
 
-`.github/workflows/publish.yml` runs on `v*` tags:
+测试数量以 `npm test` 输出为准（2026-12-04 本机为 277 项通过）。不要直接把本文档里的数字抄进发布说明。
 
-1. checks that the tag equals `package.json.version`
-2. skips a version already present on npm
-3. installs dependencies, runs tests and release checks
-4. publishes with npm trusted publishing (OIDC)
+`npm run check` 验证：
 
-Prereleases such as `0.2.0-beta.1` publish under the `next` dist-tag. Stable
-versions publish under `latest`.
+- package 元数据与 license
+- `dsh.bundle` 与 web client manifest
+- 必需的发布文件
+- 发布的文档与配置中没有本机绝对路径
 
-No `NPM_TOKEN` is stored in the repository by default. The workflow supports
-two authentication paths:
+另外确认 `npm pack --dry-run` 的文件列表里包含：
 
-- **Trusted publishing (recommended after the first publish):** configure the
-  npm package's trusted publisher for this GitHub repository and workflow.
-  The workflow uses OIDC; no long-lived token is needed.
-- **First publish by tag:** add a repository secret named `NPM_TOKEN` with an
-  npm granular/automation token that can publish `dsh-ta`. The publish step
-  exports it as `NODE_AUTH_TOKEN` for that run only.
+- `maintenance/`（维护引擎、状态机、素材收集、LLM 封装、锁与账本）
+- `records.js`（纠正与 SOUL 建议队列）
+- `settings/migration.js`（旧家迁移）
 
-npm trusted publishing can only be configured for a package that already
-exists, so the first release usually needs either one manual `npm publish`
-after `npm login`, or the `NPM_TOKEN` secret for the tag workflow. Later
-releases can use OIDC trusted publishing.
+## 2. 版本与 changelog
 
-## 4. After publish
+1. 更新 `package.json` 的 `version`。
+2. 在 `CHANGELOG.md` 顶部加同版本条目。
+3. 提交改动。
 
-Verify:
+语义化版本：
+
+- `0.x.y`：公开接口仍在变化
+- `x.y.z`：设置/配置接口稳定后
+
+## 3. 打 tag 与发布
 
 ```bash
-npm view dsh-ta@0.3.0 version
+git tag v0.4.0
+git push origin v0.4.0
 ```
 
-Install the published version in a clean DSH profile:
+`.github/workflows/publish.yml` 在 `v*` tag 上运行：
+
+1. 校验 tag 与 `package.json.version` 一致
+2. 跳过 npm 上已存在的版本
+3. 安装依赖、跑测试与发布检查
+4. 通过 npm trusted publishing（OIDC）发布
+
+预发布版本（如 `0.4.0-beta.1`）发布到 `next` dist-tag，正式版本发布到 `latest`。
+
+仓库默认不保存长期 `NPM_TOKEN`。工作流支持两种认证方式：
+
+- **Trusted publishing（首次发布后推荐）**：在 npm 包上配置本 GitHub 仓库与 workflow 的 trusted publisher，工作流使用 OIDC，不需要长期 token。
+- **首次 tag 发布**：在仓库添加名为 `NPM_TOKEN` 的 secret，填入能发布 `dsh-ta` 的 npm granular/automation token；发布步骤只在本次运行中把它导出为 `NODE_AUTH_TOKEN`。
+
+npm trusted publishing 只能为已经存在的包配置，所以首次发布通常需要二选一：`npm login` 后手动 `npm publish`，或用 `NPM_TOKEN` secret 走 tag 工作流。之后的版本可以改用 OIDC trusted publishing。
+
+## 4. 发布后
+
+验证：
+
+```bash
+npm view dsh-ta@0.4.0 version
+```
+
+在干净的 DSH profile 里安装发布版本：
 
 ```bash
 dsh plugin --profile <profile> add dsh-ta
 ```
 
-Then open **Settings → TA 的家** and confirm the panel can read and save the
-config, and that the status, persona and connection cards load.
+然后打开 **设置 → TA 的家**，确认：
 
-## Rollback
+- 配置能读写并即时生效；
+- 状态页能显示四件套状态、维护状态与最近运行；
+- 人设页只编辑 SOUL 与称呼；
+- 旧家迁移卡片和 SOUL 建议队列按预期出现。
 
-Never republish the same version. If a release is broken:
+0.4 的维护不创建回顾会话；升级后还要确认旧回顾日程任务已被清理。
+
+## 回滚
+
+不要重复发布同一个版本。发布坏了：
 
 ```bash
-npm deprecate dsh-ta@0.3.0 "use 0.3.1"
+npm deprecate dsh-ta@0.4.0 "use 0.4.1"
 ```
 
-Publish a fixed patch version instead.
+然后发布修复后的 patch 版本。

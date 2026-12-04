@@ -1,25 +1,25 @@
 # dsh-TA
 
-一个运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里的个人助理适配器，当前版本 **0.3.0**。
+一个运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里的个人助理适配器，当前版本 **0.4.0**。
 
 > GitHub: [yryd/dsh-TA](https://github.com/yryd/dsh-TA)
 
-Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日记、自述、笔记和主题知识；日常聊天、飞书私聊、夜间回顾、主动消息和辖区查看都围绕同一份文件与记忆展开。
+Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日记、自我理解和主题认识；日常聊天、飞书私聊、插件内维护、主动消息和辖区查看都围绕同一份文件与记忆展开。
 
-## 能力（0.3.0）
+## 能力（0.4.0）
 
-- **四标签设置页**：设置 → 「TA 的家」分为配置 / 人设 / 状态 / 高级；配置页把折叠的本地档案置顶，ReMe 长期记忆和 IM 检测并列，服务就绪条置底；状态页以只读统计为主，花销可清零
-- **自动建家与标记**：插件创建标准目录、默认 `SOUL.md` / `USER.md` 和 `.ta-home` 标记，已有文件不覆盖
-- **远程编辑人设**：SOUL 与 USER 分开编辑、分别保存；各自有 revision 冲突保护、保存前预览和预算提示，保存一个不会覆盖另一个
-- **连接只读检测**：ReMe 地址、健康检查和重置说明；IM Connect 只读账号兼容性检测和安装引导；两者都可选，不阻塞聊天
-- **路径锁定**：家的路径创建后锁定，普通设置不显示、不提交 `taHome`
-- **转生**：保留 ReMe 记忆，换一个全新的空家；默认保留旧家，勾选后可以删除旧家本地档案
-- **长期记忆由 ReMe 管理**：设置页只连接 ReMe，不会删除 ReMe 数据；要重置记忆请在 ReMe 部署里自行操作
-- **运行期 rebind**：换家后 Capture、Outbox 和全部定时器切到新家，不再写旧家
-- **回顾任务迁移**：转生时停用旧家的回顾任务，并为新家创建任务
+- **四件套常驻**：`SOUL.md`（2,500）→ `self/ME.md`（2,500）→ `RECENT-MEMORY.md`（1,200）→ `认识/USER.md`（1,200）→ 称呼（`addressAs`）；空文件不输出标题，超限截断并标「已截断」；读取经 `withinHome` realpath，symlink 越界不读
+- **直调维护，不建会话**：插件内每 60 秒检查一次；默认每天 23:00 直调 `ctx.llm` 跑 `collect → emotion → diary → recent →（周更 self/认识）→ finalize`，不产生 Session、不 capture、不进搜索
+- **状态机与有界重试**：单日单次主运行（默认最多 2 次尝试），失败 30 分钟后重试，第二次失败当天停止；`state/maintenance-state.json` + 原子 `state/maintenance.lock`；每阶段独立 try/catch，失败保留旧文件
+- **两段式更新**：判断输出 JSON（`NO_UPDATE`/`DECAY_UPDATE`/`UPDATE`），写作输出完整 Markdown；校验长度、标题和「作为 AI」，失败重试 1 次后保留旧文件
+- **素材消费与增量会话**：聊天按 `cwd` 过滤 + `state/session-cursors.json` 增量读取，按「会话 × 本地日」切片（单片 ≤4,000 字、总素材 ≤12,000 字）；消费粒度 `(materialId, targetFile)`，只有成功写出的 artifact 才记账，已消费素材仍进候选但标为背景
+- **情绪 v2 与 appraisal**：`ta_feel` 写 `state/appraisals.jsonl` 与 `state/mood.json`；维护只在当天有 appraisal 时整合情绪
+- **旧家迁移**：`state/migration.json` 记录迁移状态；旧 MEMORY 全文进 `认识/USER.md`、旧 self 全文进 `self/ME.md`，目标已有内容不覆盖并写 `legacy/`；旧文件一个都不删；旧根 `USER.md` 确认前只读注入
+- **纠正与 SOUL 建议**：`ta_correction_record` 写 `state/pending-corrections.json`，下一次对话注入；`ta_soul_propose` 写 `state/soul-proposals.jsonl`（带 `baseRevision`），只有设置页接受才写 SOUL
+- **IM 降级**：`imOwnerOnly=false` 或多私聊绑定 → `reduced`，只注入 SOUL；`owner` 才注入四件套 + 称呼
+- **设置页四件套状态**：状态页显示四件套存在/字数/上限、最近维护、迁移提示和 SOUL 建议数；人设页只编辑 SOUL 和称呼，不再编辑根 `USER.md`
 - 默认只读，不提供 shell / terminal / 通用写文件
-- 人格与文件绑定在 Ta 的 home 内；受控工具是唯一写入入口
-- 夜间回顾写日记，辖区查看为回顾提供当天材料
+- 维护写日记，辖区查看为维护提供当天材料
 - 支持 Web 入口和飞书私聊
 - 最小表情能力：Ta 偶尔发一张本地表情
 - DSH agent 花销账本、导出与本地清零
@@ -47,13 +47,9 @@ Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日�
 dsh plugin --profile <profile> add <path-to-plugin>
 ```
 
-dsh-TA 的 bundle patch 自带：
+dsh-TA 的 bundle patch 自带 `dsh-ta` 插件行和 `ta` Agent preset，安装 bundle 就会自动添加，卸载时一起移除；`ta-review` preset 只作为旧家兼容保留，不再调度。**不需要手动编辑 profile patch**；`docs/presets.example.yml` 只作为自定义 preset 的参考。
 
-- `dsh-ta` 插件行
-- `ta` Agent preset
-- `ta-review` Agent preset
-
-所以安装 bundle 就会自动添加 preset，卸载 bundle 时这三行一起移除。**不需要手动编辑 profile patch**；`docs/presets.example.yml` 只作为自定义 preset 的参考。
+0.4 起维护由插件内定时器直调模型，不再创建或调度 `ta-review` 回顾任务；升级时旧回顾日程任务会被迁移清理。
 
 npm 包名必须使用小写 `dsh-ta`，这是 npm 的命名规则；DSH 中显示的名称是 `dsh-TA`。
 
@@ -66,46 +62,63 @@ npm 包名必须使用小写 `dsh-ta`，这是 npm 的命名规则；DSH 中显�
 在配置页顶部展开 **TA 的家 · 本地档案**，确认路径，然后点击 **创建 TA 的家**：
 
 - 默认路径是 `~/TATA/home`；首次创建时允许改成别的绝对路径，创建后路径即锁定
-- 空目录会创建标准目录、默认 `SOUL.md` / `USER.md` 模板和 `.ta-home` 标记
-- 路径已存在时会识别并接管已有内容：**不覆盖**已有的 `SOUL.md` / `USER.md` 和任何其他文件
+- 空目录会创建标准目录、默认 `SOUL.md`、空的 `认识/USER.md` 模板和 `.ta-home` 标记
+- 0.4 不再创建根 `USER.md`；`RECENT-MEMORY.md` 与 `self/ME.md` 也不随初始化创建，由维护任务按需生成
+- 路径已存在时会识别并接管已有内容：**不覆盖**已有的 `SOUL.md` / `认识/USER.md` 和任何其他文件
 - 创建失败会显示具体原因，可以修改路径后重试
 
 创建后的家结构：
 
 ```text
 $TA_HOME/
-├── .ta-home          # 家标记；删除旧家只允许删除带有效标记的家
-├── SOUL.md           # TA 是谁；空家创建时写入默认模板
-├── USER.md           # 关于你；空家创建时写入默认模板
-├── MEMORY.md         # 回顾生成后出现
-├── self/             # 回顾生成后出现
-├── diary/            # 回顾生成
-├── notes/            # 短笔记
-├── 认识/             # 主题知识
-├── outings/          # 出门记录
-├── inbox/            # 待跟进
-└── state/            # 插件状态
+├── .ta-home              # 家标记；删除旧家只允许删除带有效标记的家
+├── SOUL.md               # 我是谁；空家创建时写入默认模板
+├── 认识/
+│   ├── USER.md           # 我认识的这个人；空家创建时写入空模板
+│   └── <主题>.md         # 主题认识，由 ta_wiki_write 维护
+├── RECENT-MEMORY.md      # 每日维护按需生成
+├── self/
+│   ├── ME.md             # 维护按需生成
+│   └── history/          # self 旧版本，保留最近 30 份
+├── diary/                # 维护生成的日记
+├── notes/                # 短笔记
+├── outings/              # 出门记录
+├── inbox/                # 待跟进
+├── legacy/               # 迁移时目标已有内容才写入的副本
+└── state/                # 插件状态、维护账本、迁移状态
 ```
 
 插件只创建 `$TA_HOME`，不会创建 ReMe 的部署目录或数据目录。家创建后初始化就完成了，不需要再点额外的「完成设置」。
 
-### 4. 写「TA 是谁 / 关于你」
+### 4. 写「TA 是谁 / 称呼」
 
-家创建后，切到 **人设** 标签，在 **TA 是谁** 和 **关于你** 两个独立编辑器里编辑；不填写也可以先用默认模板：
+家创建后，切到 **人设** 标签：
 
-- `SOUL.md` 建议预算 2000 字，`USER.md` 建议预算 4000 字；超预算显示提示，但**保存时不截断**
-- 单文件硬上限 5000 字，超过时保存会被拒绝
+- **TA 是谁**：编辑 `SOUL.md`，建议预算 2,500 字；超预算显示提示，但**保存时不截断**，注入时截断
+- **称呼**：填写对方希望你使用的称呼（`addressAs`，最多 40 字），会作为四件套之后的一行注入
+- `认识/USER.md` 由维护任务写，设置页不再直接编辑；旧根 `USER.md` 有内容时，人设页会出现迁移确认卡片
+- SOUL 单文件硬上限 5,000 字，超过时保存会被拒绝
 - 保存前会先展示「实际注入内容」预览：超预算的部分按预算截断并在预览中标记
 - 保存使用 revision 校验：如果文件已被其他会话或手工编辑修改，会提示冲突并保留当前草稿
 - 保存成功后，之后开始的 TA 会话使用新内容
 
-也可以直接编辑 `$TA_HOME/SOUL.md` / `USER.md`，文件仍是真源。区别是设置页提供预览、预算提示和冲突保护。
+也可以直接编辑 `$TA_HOME/SOUL.md`，文件仍是真源。区别是设置页提供预览、预算提示和冲突保护。
 
 ### 5. 开始使用
 
 家创建后，点击侧栏的 **去找Ta** 打开 TA 的工作区（`ta` preset）。如果这个家还没有注册为 DSH 工作区，插件会按路径先注册（注册的是已有目录，不会创建或移动文件），然后打开。
 
 ReMe 长期记忆、IM、人设和高级配置都有默认值，可以之后慢慢完善，不阻塞开始使用。
+
+### 从 0.3 升级到 0.4
+
+- 打开设置或插件启动时自动执行旧家迁移（状态写入 `state/migration.json`），可重复执行；已有文件不覆盖
+- 旧 `MEMORY.md` 全文复制到 `认识/USER.md`、旧 `self/我.md` 全文复制到 `self/ME.md`；目标已有内容时不覆盖，写 `legacy/` 副本并记 warning；旧文件一个都不删
+- 旧根 `USER.md` 保留。设置页「人设」中的迁移卡片确认前，它只读注入并标「旧用户设定（待确认迁移）」；确认后停止注入，可选择并入 `认识/USER.md`、设为称呼或写入 SOUL 规则
+- **旧家未确认迁移前，每日维护不会自动运行**（状态卡显示暂停），避免按旧语义写四件套；确认后恢复自动运行
+- 旧回顾日程任务在迁移时删除；`ta-review` 预设保留兼容但不再调度，也不再创建回顾会话；`presets` 默认改为 `['ta']`
+- 旧 `self/我.md` 仍会双读兜底；`self/history/` 保留最近 30 份；旧日记、出门、笔记和 ReMe 记忆不迁移也不删除
+- 老用户缺少 `.ta-home` 标记时会按人设文件识别并补写，不覆盖已有文件
 
 ### 已有 TA 的升级（0.2.x → 0.3.0）
 
@@ -123,7 +136,6 @@ TA 只有两种生命周期动作：**初始化**、**转生**。路径一旦锁
 - **TA 的家（本地档案）**：`$TA_HOME` 里的人设、日记、笔记、认识、出门记录、表情包和插件状态。它决定 TA 的本地文件和人格。
 - **长期记忆（ReMe）**：独立的 ReMe 服务保存的对话记忆，由所有 TA 家共享，不在 `$TA_HOME` 里。
 
-
 | 动作 | 含义 | ReMe 记忆 | 旧家 |
 |---|---|---|---|
 | 初始化 | 第一次创建 TA 的家 | 从空开始 | 不需要 |
@@ -131,9 +143,9 @@ TA 只有两种生命周期动作：**初始化**、**转生**。路径一旦锁
 
 ### 初始化
 
-首次创建家。默认 `~/TATA/home`，允许首次改一次；空目录写入标准目录和默认模板，已有目录只补缺失项、不覆盖；初始化只取决于家，SOUL/USER 和外部连接都可以稍后补；初始化完成后路径锁定。
+首次创建家。默认 `~/TATA/home`，允许首次改一次；空目录写入标准目录、默认 `SOUL.md`、空的 `认识/USER.md` 模板和 `.ta-home` 标记；已有目录只补缺失项、不覆盖；初始化只取决于家，SOUL 和外部连接都可以稍后补；初始化完成后路径锁定。
 
-插件还会在老用户打开设置时自动补齐缺失的标记或目录，这一步不会覆盖已有文件。
+插件还会在老用户打开设置时自动补齐缺失的标记或目录，并在旧家执行迁移；这一步不会覆盖已有文件。
 
 ### 转生
 
@@ -146,7 +158,8 @@ TA 只有两种生命周期动作：**初始化**、**转生**。路径一旦锁
 - **旧家默认保留**；勾选「同时删除旧家（本地档案）」并输入 **删除旧家** 后，切换成功才会删除旧家
 - 删除旧家会一并删除旧家的人设、日记、笔记、认识、出门记录、本地表情包、待发送记忆和插件状态；不可恢复
 - ReMe 长期记忆始终保留；设置页不会删除 ReMe 数据
-- 切换 `taHome` 后运行期自动 rebind；旧家的回顾任务停止，新家创建新的回顾任务（`reviewScheduleEnabled: false` 时只清理旧任务，不创建新任务）
+- 切换 `taHome` 后运行期自动 rebind；旧家的回顾日程任务会被清理，新家不再创建回顾任务（维护由插件内定时器执行）
+- 转生/删旧家前会先停止并等待当前维护运行退出
 - 旧 IM 账号不会被自动改写：它仍指向旧工作目录，需要新建一个窗口才会重新指向新家
 - 操作前需要输入确认文字 **转生**；删除旧家还需要额外输入 **删除旧家**
 
@@ -173,7 +186,7 @@ TA 只有两种生命周期动作：**初始化**、**转生**。路径一旦锁
 
 远程部署请到对应服务器操作。ReMe 是所有 TA 家共享的长期记忆；重置它会影响所有窗口。
 
-### 路径锁定### 路径锁定
+### 路径锁定
 
 家创建后，设置页显示 `🔒 路径`。普通设置不显示家路径输入框，也不提交 `taHome`；点击锁定路径可以看到转生入口。`taHome` 只由初始化和转生流程写入 profile 配置。
 
@@ -185,7 +198,7 @@ TA 只有两种生命周期动作：**初始化**、**转生**。路径一旦锁
 
 - 请求 `<remeEndpoint>/health_check`，最多等待 1.5 秒
 - 显示已连接 / 未连接 / 异常，失败只降级为状态提示，不影响聊天
-- 地址在页面底部的「高级配置」里修改
+- 地址在配置页的「长期记忆（ReMe）」卡片里修改
 - 未连接时 TA 仍然可用；后接 ReMe 从接入时开始捕获，不自动回填旧对话
 - ReMe 数据不随 TA 家搬迁；转生继续使用原来的 ReMe
 
@@ -213,6 +226,7 @@ cd ~/TATA/reme && docker compose up -d
 - 只展示安全字段（账号名、平台、cwd、preset、权限、绑定状态），不返回 App Secret、chatId 等内部信息
 - 不满足时显示具体原因；设置页只给「新建会话 / 打开 IM 设置」的引导
 - 旧 IM 会话不会被追溯改成 TA
+- `imOwnerOnly=false` 或检测到多个私聊绑定时自动进入 `reduced`：IM 会话只注入 SOUL，不注入 self / RECENT / 认识 / 称呼；设置页会显示绑定数和 warning
 
 飞书不是 dsh-TA 的 npm 依赖，而是可选的 IM 插件：
 
@@ -237,13 +251,14 @@ dsh plugin --profile <profile> add @michengai/dsh-im-connect
 
 「高级配置（通常不需要修改）」默认折叠，修改会写入当前 profile 并即时生效。包含：
 
-- ReMe 地址（长期记忆服务）
 - 对话捕获开关与批次间隔
-- 夜间回顾：22:30 ReMe 整理、02:00 清理旧出门记录、22:45 辖区人格化查看及时间
+- 22:30 ReMe 整理、02:00 清理旧出门记录、22:45 辖区人格化查看及时间
 - 心跳开关与活跃时段
 - 只读辖区
 - 时区
 - 表情频率：两次表情最小间隔、每个会话每天上限
+
+维护开关/时间/重试与周更日在配置页的「每日维护」卡片；称呼在人设页；ReMe 地址在配置页。0.4.0 的 self/认识周更默认关闭（0.4.1 打开）。
 
 普通设置**不显示家路径编辑**，`taHome` 只走初始化 / 转生。
 
@@ -257,9 +272,9 @@ Ta 只会对以下会话生效：
 
 - `origin` 为 undefined（不是 subagent / side）
 - 当前工作目录是 `$TA_HOME`
-- 当前 preset 是 `ta` 或 `ta-review`
+- 当前 preset 是 `ta`
 
-其他工作区不会注入 Ta 的人格，也不会出现 `ta_*` 工具。
+其他工作区不会注入 Ta 的人格，也不会出现 `ta_*` 工具。`ta-review` 旧会话不再用于维护，也不会注册写工具。
 
 ### 记忆
 
@@ -287,25 +302,38 @@ $TA_HOME/state/capture/outbox/
 
 辖区内容只读，不写入记忆；使用这些工具的 turn 会跳过 capture。
 
-### 夜间回顾
+### 每日维护
 
-默认时间线：
+0.4 起不再创建回顾会话。默认时间线：
 
 | 时间 | 任务 |
 |---|---|
 | 22:30 | ReMe `auto_dream` |
 | 22:45 | 辖区 life 会话：Ta 带人格看当天辖区，写一份辖区 outing |
-| 23:00 | 回顾会话：读当天 outings，写日记/自述/笔记/认识 |
-| 02:00 | 清理已被回顾消费的旧 outing |
+| 23:00 | 插件内维护：直调模型整理情绪、日记、RECENT、认识/self（周更开启时） |
+| 02:00 | 清理已被维护消费的旧 outing |
 
-回顾需要 `ta-review` preset。写工具只在回顾会话暴露：
+维护阶段：
 
-- `ta_diary_write`
-- `ta_self_write`
-- `ta_wiki_write`
-- `ta_impression_write`
-- `ta_note_add`
-- `ta_mood_set`
+```text
+collect（素材收集，必须成功）
+emotion（当天有 appraisal 才跑）
+diary（有当天聊天/出门/笔记素材才跑）
+recent（每天判断一次，按需写作）
+self / 认识（周更，0.4.0 默认关闭）
+finalize（runs/consumption/state/lock）
+```
+
+行为要点：
+
+- 插件每 60 秒检查一次，到点才真正启动；不依赖 DSH schedule，不使用 `ta-review` preset
+- 维护开关、时间、单日尝试次数、重试间隔、推理强度与周更日在设置 → 配置页的「每日维护」卡片里修改
+- 默认每天一次，单日最多 2 次尝试；失败 30 分钟后重试，第二次失败当天停止；`lastSuccessDate` 只在所有必跑阶段 ok/skipped 时写
+- 每个阶段独立失败；失败保留旧文件，下一次尝试再补
+- 运行记录写 `$TA_HOME/state/runs.jsonl`（最近 400 行），素材消费写 `$TA_HOME/state/material-consumption.json`
+- 22:45 辖区出门未结束时最多等 10 分钟；仍在进行则继续维护，日记提示出门记录可能不完整
+- `state/maintenance.lock` 是跨进程互斥；陈旧锁按 pid 和开始时间（2 小时）判定
+- 旧家未确认迁移前，维护不会自动运行
 
 ### 主动消息
 
@@ -332,40 +360,45 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 
 「状态」页的花销卡片显示 DSH agent 的 token、估算 CNY、轮数和类别汇总；可以导出，也可以在二次确认后清零本地花销记录。账本与价格表说明见 [docs/USAGE.md](docs/USAGE.md)。
 
-只统计 DSH 内的 Ta 会话；ReMe 自己的 LLM 调用、余额和充值不在范围内。
+维护的直接模型调用也写进同一份账本（`category: maintenance`、`sessionId: maintenance`、每个阶段调用带唯一 `callId`），同一 run 的多次调用不会被去重合并。
+
+只统计 DSH 内的 Ta 会话和维护调用；ReMe 自己的 LLM 调用、余额和充值不在范围内。
 
 ## 工具清单
 
 | 工具 | 用途 | 会话 |
 |---|---|---|
-| `ta_search` | 检索 ReMe 长期记忆 | ta / ta-review |
-| `ta_memory_find` | 搜历史原话 | ta / ta-review |
-| `ta_memory_read` | 按路径读文件 | ta / ta-review |
-| `ta_diary_read` | 读某天日记 | ta / ta-review |
-| `ta_note_add` | 追加短笔记（最多 80 条） | ta / ta-review |
-| `ta_capabilities` | 列出当前实际工具 | ta / ta-review |
-| `ta_say` | 主动对飞书说一句 | ta / ta-review |
-| `ta_visit` | 只读辖区文件/目录 | ta / ta-review |
-| `ta_recent` | 今天辖区文件和对话 | ta / ta-review |
-| `ta_read_session` | 只读辖区 DSH 会话 | ta / ta-review |
+| `ta_search` | 检索 ReMe 长期记忆 | ta |
+| `ta_memory_find` | 搜历史原话 | ta |
+| `ta_memory_read` | 按路径读文件 | ta |
+| `ta_diary_read` | 读某天日记 | ta |
+| `ta_note_add` | 追加短笔记（最多 80 条） | ta |
+| `ta_capabilities` | 列出当前实际工具 | ta |
+| `ta_say` | 主动对飞书说一句 | ta |
+| `ta_visit` | 只读辖区文件/目录 | ta |
+| `ta_recent` | 今天辖区文件和对话 | ta |
+| `ta_read_session` | 只读辖区 DSH 会话 | ta |
+| `ta_wiki_list` | 列出主题认识页 | ta |
+| `ta_wiki_read` | 读一张主题认识页 | ta |
+| `ta_wiki_write` | 写主题认识页；拒绝 `认识/USER.md` | ta |
+| `ta_feel` | 记录一次情绪评价（appraisal + mood） | ta |
+| `ta_correction_record` | 记录对方对自身偏好/事实/规则的纠正 | ta |
+| `ta_soul_propose` | 写 SOUL 修改建议，不直接改 SOUL | ta |
 | `ta_outing_start` | 开始一次出门 | ta |
-| `ta_outing_finish` | 写一张出门记录 | ta |
-| `ta_diary_write` | 写今天日记 | ta-review |
-| `ta_self_write` | 更新自我理解 | ta-review |
-| `ta_wiki_write` | 写认识页 | ta-review |
-| `ta_impression_write` | 更新长期印象 | ta-review |
-| `ta_mood_set` | 更新心情/精力/注意力 | ta-review |
+| `ta_outing_finish` | 写一张出门记录（frontmatter 带 `id`/`session_id`） | ta |
 | `ta_sticker` | 按情绪发一张本地表情 | ta |
+
+0.4 移除了 `ta_diary_write`、`ta_self_write`、`ta_impression_write`、`ta_mood_set`：日记、self、认识、心情由维护任务或 `ta_feel` 更新。
 
 ## 配置参考
 
-`taHome` 由设置页的初始化 / 转生写入；其余字段可在高级配置里修改。
+`taHome` 由设置页的初始化 / 转生写入；其余字段在设置页对应的配置卡里修改。
 
 | 配置 | 默认值 | 说明 |
 |---|---|---|
 | `taHome` | `~/TATA/home` | Ta 的家目录；必须与 Agent preset 会话 cwd 一致；普通设置不可编辑 |
 | `remeEndpoint` | `http://127.0.0.1:2333` | ReMe HTTP 地址；只建议本机回环 |
-| `presets` | `[ta, ta-review]` | 视为 Ta 的 preset |
+| `presets` | `['ta']` | 视为 Ta 的 preset；0.4 不再包含 `ta-review` |
 | `permissionPreset` | `read-only` | 对 Ta 会话应用的权限 |
 | `captureEnabled` | `true` | 是否捕获完成的聊天 turn |
 | `captureInterval` | `5` | 每几个完成 turn 封一批 |
@@ -376,7 +409,16 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 | `jurisdictions` | `[~/dsh]` | 只读辖区根目录 |
 | `heartbeatEnabled` | `false` | 是否启用心跳 |
 | `heartbeatActiveStart` / `heartbeatActiveEnd` | `08:00` / `23:00` | 心跳活跃时段 |
-| `reviewScheduleEnabled` | `true` | 是否为当前家创建每日回顾任务 |
+| `maintenanceEnabled` | `true` | 每日维护开关 |
+| `maintenanceTime` | `23:00` | 每日维护时间 |
+| `maintenanceMaxAttempts` | `2` | 单日最多尝试次数 |
+| `maintenanceRetryMinutes` | `30` | 失败后重试间隔 |
+| `maintenanceReasoningEffort` | `low` | 维护直调模型的推理强度 |
+| `weeklyDay` | `0`（周日） | self/认识周更日 |
+| `weeklyUpdateEnabled` | `false` | self/认识周更开关；0.4.0 默认关闭，0.4.1 打开 |
+| `addressAs` | 空 | 对方的称呼；一行，最多 40 字 |
+| `imOwnerOnly` | `true` | IM 视为本人；关闭后 IM 降级为 `reduced` |
+| `reviewScheduleEnabled` | `false` | 只用于清理旧回顾日程任务，不再创建任务 |
 | `dreamEnabled` | `true` | 是否在 22:30 调用 ReMe auto_dream |
 | `outingCleanupEnabled` | `true` | 是否在 02:00 清理 outing |
 | `jurisdictionOutingEnabled` | `true` | 是否在 22:45 创建辖区 life 外出 |
@@ -392,8 +434,10 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 - 默认 `read-only`，没有 shell / terminal / jobs / run_code
 - 通用 `write` / `edit` 不在 ta preset 中
 - 文本写入只通过 `ta_*` 受控工具，路径限制在 `$TA_HOME`
+- 四件套读取统一走 `withinHome` realpath 校验；symlink 指向家外的文件不会被注入
+- 只读权限不是目录隔离：模型可以读取当前只读工具允许的路径；能力段按这一事实描述，不声称只能读 `$TA_HOME`
 - 设置页 Host API 统一在 `/api/dsh-ta` 前缀下，全部要求认证，只接受 JSON，body 上限 64 KiB，不向前端返回内部堆栈
-- 人设 API 只读写 `SOUL.md` / `USER.md`，全部经 `withinHome` 校验；写入使用原子替换
+- 人设 API 只编辑 `SOUL.md`，全部经 `withinHome` 校验；根 `USER.md` 只在迁移确认前只读注入；写入使用原子替换
 - 生命周期接口必须带显式确认文字；转生只接受当前 `taHome`，不接受任意旧家路径
 - 删除旧家是转生的可选动作：需要额外确认文字，要求存在有效 `.ta-home` 标记，并拒绝根目录、用户主目录、当前工作目录（cwd 为 HOME 时例外）、DSH profile / 安装目录、已注册工作区及其祖先
 - 辖区只读；辖区 turn 不 capture
@@ -409,20 +453,24 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 npm test
 ```
 
-测试覆盖：
+2026-12-04 本机实测 277 项通过。测试覆盖：
 
 - origin / cwd / preset 门控
-- 工具注册与 review 工具面
+- 四件套注入顺序、标签、截断与 symlink 越界
+- 旧家迁移、旧 USER 确认前注入、`legacy/` 副本
+- 工具注册与 0.4 工具面
 - capture、outbox、去重与 ack
-- 当天辖区文件过滤
-- 辖区对话提取
-- mood 状态
-- outing 与清理
+- 辖区文件过滤与辖区对话提取
+- mood v2、appraisal、`ta_feel` 限频
+- outing、出门 id 与清理
+- 维护状态机、锁、runs、消费账本、会话游标
+- 素材收集、预算裁剪与两段式 LLM 校验
+- 情绪整合、日记、维护引擎编排与失败保留
 - 家初始化、标记与已有文件不覆盖
-- 人设 revision、预算与预览
-- ReMe / IM 状态派生
-- 设置路由、生命周期与路径保护
-- 回顾任务识别与迁移
+- 人设 revision、预算与预览；`PUT /persona` 只写 SOUL
+- ReMe / IM 状态派生与 IM 降级
+- 设置路由（称呼、建议、迁移、手动维护）、生命周期与路径保护
+- usage 账本、callId 去重与本地清零
 - runtime rebind
 
 ## 发布
@@ -438,8 +486,8 @@ npm pack --dry-run
 发布使用 tag 触发：
 
 ```bash
-git tag v0.3.0
-git push origin v0.3.0
+git tag v0.4.0
+git push origin v0.4.0
 ```
 
 `.github/workflows/ci.yml` 在 push/PR 时验证语法、单测、发布检查和 tarball 内容；`.github/workflows/publish.yml` 只在 `v*` tag 上发布。预发布版本走 `next` dist-tag，正式版本走 `latest`。
@@ -447,7 +495,7 @@ git push origin v0.3.0
 首次发布可以二选一：
 
 - 先手动 `npm login && npm publish`，再在 npm 配置 trusted publisher；
-- 在 GitHub 仓库添加 `NPM_TOKEN` secret，然后直接推 `v0.3.0` tag，由工作流发布。
+- 在 GitHub 仓库添加 `NPM_TOKEN` secret，然后直接推 `v0.4.0` tag，由工作流发布。
 
 首次发布后建议改用 OIDC trusted publishing；此后的 tag 不再需要长期 token。
 
@@ -456,9 +504,16 @@ git push origin v0.3.0
 - `package.json` 版本与 tag 一致；
 - `package.json` 没有 `private: true`；
 - `README.md`、`CHANGELOG.md`、`LICENSE` 都在包里；
+- `maintenance/`、`records.js`、`settings/migration.js` 在 `package.json files` 和 tarball 里；
 - `cordis.patch.yml` 和 `docs/presets.example.yml` 没有本机绝对路径。
 
 变更记录见 [CHANGELOG.md](CHANGELOG.md)。完整发布步骤见 [docs/RELEASE.md](docs/RELEASE.md)。
+
+## 后续版本（0.4.1 计划，未开启）
+
+- **self/认识周更**：`weeklyUpdateEnabled` 目前默认 false；0.4.1 打开周期更新
+- **纠正自动整合**：当前纠正写入后会在对话中注入，但不会自动标 `integrated`；0.4.1 由周更整合并标记
+- **SOUL 建议队列 UI 完善**：当前只有建议队列与接受/拒绝 API，0.4.1 完善列表与 diff 交互
 
 ## 表情包
 
@@ -478,7 +533,7 @@ Pack 格式、manifest 示例和安装步骤见 [docs/PACKS.md](docs/PACKS.md)�
 
 ### 看不到 Ta preset
 
-确认 `ta` / `ta-review` 已加入 profile patch，并且 preset 的 `id` 正确。修改后重启 DSH。
+确认 `ta` 已加入 profile patch，并且 preset 的 `id` 正确。修改后重启 DSH。0.4 不再需要 `ta-review` preset 来执行维护。
 
 ### Ta 加载失败
 
@@ -489,8 +544,12 @@ Pack 格式、manifest 示例和安装步骤见 [docs/PACKS.md](docs/PACKS.md)�
 检查：
 
 - cwd 是否是 `$TA_HOME`
-- 当前 preset 是否是 `ta` / `ta-review`
+- 当前 preset 是否是 `ta`
 - 是否通过 subagent 或 side 创建
+
+### 升级到 0.4 后维护没有自动运行
+
+先看设置页状态卡：旧根 `USER.md` 尚未确认迁移时，维护会暂停。到 **人设** 标签完成迁移确认（并入认识 / 设为称呼 / 写入 SOUL 规则）后，维护会在下一个检查周期恢复。也确认 `maintenanceEnabled` 为 true、当前时间已过 `maintenanceTime`。
 
 ### 设置页提示“设置接口不可用”
 
@@ -504,7 +563,7 @@ Pack 格式、manifest 示例和安装步骤见 [docs/PACKS.md](docs/PACKS.md)�
 
 ### “去找Ta”打不开
 
-如果这个家还没有注册为工作区，0.3.0 会按路径自动注册后打开；如果仍然失败，确认 `taHome` 与设置页显示的家一致，并刷新页面。未初始化时按钮会提示先去 **设置 → TA 的家** 完成初始化。
+如果这个家还没有注册为工作区，0.4.0 会按路径自动注册后打开；如果仍然失败，确认 `taHome` 与设置页显示的家一致，并刷新页面。未初始化时按钮会提示先去 **设置 → TA 的家** 完成初始化。
 
 ### ReMe 不可用
 
@@ -515,7 +574,7 @@ curl -X POST http://127.0.0.1:2333/health_check \
   -H 'content-type: application/json' -d '{}'
 ```
 
-再检查高级配置里的 ReMe 地址。
+再检查配置页「长期记忆（ReMe）」卡片里的地址。
 
 ### 飞书没有回复
 
@@ -531,7 +590,7 @@ curl -X POST http://127.0.0.1:2333/health_check \
 
 ### 转生后新 TA 不记得旧日记
 
-这是预期行为。转生只保留 ReMe 里的记忆，不复制旧家的 `SOUL.md`、`USER.md`、`diary/`、`notes/`、`state/`；旧家默认仍在旧路径下，除非你在转生时勾选删除旧家。
+这是预期行为。转生只保留 ReMe 里的记忆，不复制旧家的 `SOUL.md`、`认识/USER.md`、`diary/`、`notes/`、`state/`；旧家默认仍在旧路径下，除非你在转生时勾选删除旧家。
 
 ### 删除旧家后旧对话还能看吗
 
@@ -544,7 +603,7 @@ DSH 的热更新不保证替换已注册到 Agent 的工具闭包。修改插件
 ## 卸载
 
 1. 在 Plugin Manager 中禁用或移除 `dsh-TA` bundle；
-2. bundle patch 自带 `ta` / `ta-review` preset，移除 bundle 时会自动移除；只有你另外创建的 preset 才需要手动删；
+2. bundle patch 自带的 `ta` preset 会随 bundle 一起移除；只有你另外创建的 preset 才需要手动删；
 3. 卸载 bundle 本身不会删除 TA 家。要删除本地档案，可在转生时勾选「同时删除旧家」，或在卸载后自行处理家目录。
 
 ## License
