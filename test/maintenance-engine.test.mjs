@@ -228,27 +228,6 @@ test('已有当天日记时跳过而不是覆盖', async () => {
   assert.equal(run.stages.find(stage => stage.stage === 'diary').reason, 'diary-exists')
 })
 
-test('周更打开后写 self/认识，并归档旧 self', async () => {
-  const { home, config, engine } = fixture({
-    configExtra: { weeklyUpdateEnabled: true, weeklyDay: 5 }, // 2026-12-04 是周五
-  })
-  mkdirSync(join(home, 'self'), { recursive: true })
-  writeFileSync(join(home, 'self/ME.md'), '# 旧的我\n')
-  engine.runNow({ nowMs: NOW })
-  const result = await engine.whenIdle()
-  assert.equal(result.status, 'ok')
-  assert.match(readFileSync(join(home, 'self/ME.md'), 'utf8'), /我现在的样子/)
-  assert.match(readFileSync(join(home, '认识/USER.md'), 'utf8'), /我认识的这个人/)
-  const history = readFileSync(join(home, 'self/history', readDirOf(join(home, 'self/history'))[0]), 'utf8')
-  assert.match(history, /旧的我/)
-  const state = readMaintenanceState(config)
-  assert.equal(state.weekly.lastSuccessAnchor, '2026-12-04')
-})
-
-function readDirOf(path) {
-  return readdirSync(path).sort()
-}
-
 test('锁被占用时跳过且不记一次运行', async () => {
   const { config, engine } = fixture()
   acquireMaintenanceLock(config, { runId: 'other', runDate: RUN_DATE })
@@ -296,14 +275,4 @@ test('手动运行在当天已成功后仍可触发', async () => {
   const again = engine.runNow({ nowMs: NOW + 60_000 })
   assert.equal(again.started, true)
   await engine.whenIdle()
-})
-
-test('旧家 USER.md 未确认迁移前不自动跑维护', async () => {
-  const { home, engine } = fixture()
-  writeFileSync(join(home, 'state/migration.json'), JSON.stringify({
-    version: 1, legacyUserPresent: true, legacyUserConfirmed: false, warnings: [],
-  }))
-  const result = await engine.tick(NOW)
-  assert.equal(result.skipped, 'legacy-confirm-pending')
-  assert.equal(readRuns({ taHome: home }).length, 0)
 })

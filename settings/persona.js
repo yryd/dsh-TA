@@ -111,33 +111,3 @@ export function writePersonaField(config, input) {
     return personaRecord(content)
   })
 }
-
-/** 兼容旧入口：{ soul, soulRevision }；不再接受 user。 */
-export function writePersona(config, input) {
-  return enqueueWrite(async () => {
-    requireExistingHome(config)
-    if (input && typeof input === 'object' && input.user !== undefined) {
-      throw badRequest('PERSONA_FIELD_INVALID', 'USER.md 不再由设置页编辑；请使用 field:"soul"')
-    }
-    const content = requireText(input?.soul, 'SOUL.md')
-    const revision = requireRevision(input?.soulRevision, 'SOUL.md')
-    assertWithinMaxChars(content)
-    if (revision !== sha256Revision(readSoul(config))) throw personaConflict()
-    writeAtomic(soulPath(config), content)
-    return personaRecord(content)
-  })
-}
-
-/** 保存前预览实际注入的 SOUL 段。 */
-export function personaPreview(config, input) {
-  requireHome(config)
-  const soul = typeof input?.soul === 'string' ? input.soul : readSoul(config)
-  assertWithinMaxChars(soul)
-  const trimmed = soul.trim()
-  const cap = PERSONA_BUDGETS.soul
-  const text = trimmed.length > cap ? `${trimmed.slice(0, cap)}\n…（已截断）` : trimmed
-  return {
-    text: text ? `# 我的人格\n${text}` : '',
-    truncated: { soul: trimmed.length > cap },
-  }
-}

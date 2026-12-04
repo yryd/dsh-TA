@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  appendAppraisal, appraisalCountForDay, moodLine, readMood, recordFeel, setMood, writeMood,
+  appendAppraisal, appraisalCountForDay, moodLine, readMood, recordFeel, writeMood,
 } from '../index.js'
 
 const HOUR = 3_600_000
@@ -22,7 +22,7 @@ test('默认情绪是平静/0/0.6/0.6，并按 v2 schema 写入', () => {
   assert.equal(initial.valence, 0)
   assert.equal(initial.energy, 0.6)
   assert.equal(initial.attention, 0.6)
-  setMood(config, { label: '专注', energy: 0.8, attention: 0.9 })
+  writeMood(config, { label: '专注', energy: 0.8, attention: 0.9 })
   const stored = JSON.parse(readFileSync(join(config.taHome, 'state/mood.json'), 'utf8'))
   assert.equal(stored.current.label, '专注')
   assert.equal(stored.baseline.label, '平静')
@@ -51,20 +51,6 @@ test('label 保留 12 小时，之后按数值生成默认 label', () => {
   const later = readMood(config, now + 13 * HOUR)
   assert.notEqual(later.label, '低落')
   assert.ok(typeof later.label === 'string' && later.label.length > 0)
-})
-
-test('兼容旧 mood.json 格式', () => {
-  const dir = home()
-  writeFileSync(join(dir, 'state/mood.json'), JSON.stringify({
-    mood: '有精神',
-    energy: 0.9,
-    attention: 0.7,
-    baseline: { mood: '平静', energy: 0.6, attention: 0.6 },
-    updatedAt: new Date().toISOString(),
-  }))
-  const mood = readMood({ taHome: dir, timezone: 'Asia/Shanghai' })
-  assert.equal(mood.label, '有精神')
-  assert.ok(mood.energy > 0.85)
 })
 
 test('缺失 updatedAt 按已过 24 小时处理', () => {

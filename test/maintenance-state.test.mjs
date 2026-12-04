@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalizeConfig } from '../config.js'
 import {
-  beginRun, emptyMaintenanceState, evaluateMaintenance, finishRun, markWeeklyResult,
-  readMaintenanceState, runIdFor, weeklyAnchor, weeklyDue, writeMaintenanceState,
+  beginRun, emptyMaintenanceState, evaluateMaintenance, finishRun,
+  readMaintenanceState, runIdFor, writeMaintenanceState,
 } from '../maintenance/state.js'
 
 const NOW = Date.UTC(2026, 11, 4, 15, 5, 0) // 2026-12-04 23:05 Asia/Shanghai
@@ -121,26 +121,4 @@ test('状态文件原子写入并可按 schema 读回', () => {
   assert.equal(readMaintenanceState(config).lastSuccessDate, '2026-12-04')
   writeFileSync(join(home, 'state/maintenance-state.json'), '{broken')
   assert.deepEqual(readMaintenanceState(config), emptyMaintenanceState())
-})
-
-test('周更锚点是最临近的 weeklyDay，且周更开关默认关闭', () => {
-  const { config } = fixture({ weeklyDay: 0 })
-  assert.equal(weeklyAnchor(config, '2026-12-04'), '2026-11-29')
-  assert.equal(weeklyAnchor(config, '2026-12-06'), '2026-12-06')
-  const state = emptyMaintenanceState()
-  assert.deepEqual(weeklyDue(state, config, NOW), {
-    due: false, reason: 'weekly-disabled', anchor: '2026-11-29',
-  })
-})
-
-test('打开周更后在当周只补做，成功后不重复', () => {
-  const { config } = fixture({ weeklyDay: 0, weeklyUpdateEnabled: true })
-  const state = emptyMaintenanceState()
-  assert.equal(weeklyDue(state, config, NOW).due, true)
-  markWeeklyResult(state, { anchor: '2026-11-29', success: true })
-  assert.equal(weeklyDue(state, config, NOW).reason, 'weekly-done')
-
-  const failed = emptyMaintenanceState()
-  for (let index = 0; index < 3; index += 1) markWeeklyResult(failed, { anchor: '2026-11-29', success: false })
-  assert.equal(weeklyDue(failed, config, NOW).reason, 'weekly-exhausted')
 })

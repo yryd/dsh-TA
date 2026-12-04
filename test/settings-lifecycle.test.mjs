@@ -9,7 +9,6 @@ import {
   createLifecycleQueue, initializeHome, reincarnate,
 } from '../settings/lifecycle.js'
 import { ensureHome, readHomeMarker } from '../settings/home.js'
-import { REVIEW_TITLE } from '../prompts.js'
 
 function tempDir(t) {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-lifecycle-'))
@@ -88,7 +87,6 @@ function makeHost({
   const config = {
     taHome: home,
     timezone: 'Asia/Shanghai',
-    reviewScheduleEnabled: true,
     remeEndpoint: 'http://127.0.0.1:2333',
     ...extraConfig,
   }
@@ -116,15 +114,6 @@ function makeHost({
   }
 }
 
-function reviewTask(id, cwd) {
-  return {
-    id,
-    title: REVIEW_TITLE,
-    status: 'active',
-    target: { kind: 'new_once', create: { cwd } },
-  }
-}
-
 test('initializeHome 为未初始化路径建家、rebind，不再创建回顾任务', async t => {
   const dir = tempDir(t)
   const home = join(dir, 'home')
@@ -132,7 +121,7 @@ test('initializeHome 为未初始化路径建家、rebind，不再创建回顾�
   const runtime = makeRuntime()
   const host = makeHost({ home, runtime, schedule })
 
-  const result = await initializeHome(host, { path: home })
+  const result = await initializeHome(host, { path: home, confirmAdopt: true })
 
   assert.equal(result.initialized, true)
   assert.equal(result.home, home)
@@ -145,7 +134,6 @@ test('initializeHome 为未初始化路径建家、rebind，不再创建回顾�
   assert.equal(runtime.rebinds, 1)
   // 0.4：不再创建回顾日程，迁移只做一次记录。
   assert.equal(schedule.created.length, 0)
-  assert.equal(existsSync(join(home, 'state/migration.json')), true)
 })
 
 test('initializeHome 未初始化时允许选择不同于配置的新路径并写配置', async t => {
@@ -164,10 +152,9 @@ test('initializeHome 未初始化时允许选择不同于配置的新路径并�
   assert.equal(existsSync(join(newHome, 'SOUL.md')), true)
   assert.equal(runtime.rebinds, 1)
   assert.equal(schedule.created.length, 0)
-  assert.equal(existsSync(join(newHome, 'state/migration.json')), true)
 })
 
-test('initializeHome 对已有 TA 只补标记和缺失模板，不覆盖已有文件', async t => {
+test('initializeHome 对无 marker 的已有目录需确认接管，不覆盖已有文件', async t => {
   const dir = tempDir(t)
   const home = join(dir, 'home')
   mkdirSync(home, { recursive: true })
@@ -177,15 +164,15 @@ test('initializeHome 对已有 TA 只补标记和缺失模板，不覆盖已有�
 
   const runtime = makeRuntime()
   const host = makeHost({ home, runtime, schedule: makeSchedule() })
-  const result = await initializeHome(host, { path: home })
+  const result = await initializeHome(host, { path: home, confirmAdopt: true })
 
   assert.equal(result.initialized, true)
   assert.equal(result.configChanged, false)
   assert.equal(readHomeMarker(home).valid, true)
   assert.equal(readFileSync(join(home, 'SOUL.md'), 'utf8'), '我自己写的灵魂\n')
   assert.equal(readFileSync(join(home, 'USER.md'), 'utf8'), '我自己写的档案\n')
-  assert.equal(runtime.rebinds, 0)
-  assert.equal(runtime.starts, 1)
+  assert.equal(runtime.rebinds, 1)
+  assert.equal(runtime.starts, 0)
   assert.equal(runtime.running, true)
 })
 
@@ -267,17 +254,13 @@ test('reincarnate 确认文字错误时返回 400', async t => {
   assert.equal(runtime.stops, 0)
 })
 
-test('reincarnate 成功：建新家、改配置、rebind、迁回顾任务，旧家保留', async t => {
+test('reincarnate 成功：建新家、改配置、rebind，旧家保留', async t => {
   const dir = tempDir(t)
   const home = join(dir, 'old-home')
   ensureHome(home)
   const newHome = join(dir, 'new-home')
-  const schedule = makeSchedule([
-    reviewTask('old-review', home),
-    { id: 'user-task', title: '喝水', status: 'active', target: { kind: 'new_once', create: { cwd: home } } },
-  ])
   const runtime = makeRuntime({ running: true })
-  const host = makeHost({ home, runtime, schedule })
+  const host = makeHost({ home, runtime })
 
   const result = await reincarnate(host, { newHome, confirm: '转生' })
 
@@ -291,12 +274,6 @@ test('reincarnate 成功：建新家、改配置、rebind、迁回顾任务，�
   assert.equal(existsSync(join(newHome, 'SOUL.md')), true)
   assert.equal(runtime.rebinds, 1)
   assert.equal(host.lifecycle.operation, null)
-
-  // 0.4：新家不再创建回顾任务；旧家的回顾任务被清掉，用户任务保留。
-  const ids = schedule.items.map(item => item.id).sort()
-  assert.deepEqual(ids, ['user-task'])
-  assert.equal(schedule.items.some(item => item.id === 'old-review'), false)
-  assert.equal(existsSync(join(newHome, 'state/migration.json')), true)
 })
 
 test('reincarnate configEditor 失败时恢复旧 runtime，并清理本次创建的新家', async t => {
@@ -325,27 +302,6 @@ test('reincarnate configEditor 失败时恢复旧 runtime，并清理本次创�
   // 配置没有切换，本次新建的空家被清理，旧家继续可用。
   assert.equal(existsSync(newHome), false)
   assert.equal(host.lifecycle.operation, null)
-})
-
-test('reviewScheduleEnabled=false 时转生只清旧回顾任务，不创建新任务', async t => {
-  const dir = tempDir(t)
-  const home = join(dir, 'old-home')
-  ensureHome(home)
-  const newHome = join(dir, 'new-home')
-  const schedule = makeSchedule([reviewTask('old-review', home)])
-  const runtime = makeRuntime({ running: true })
-  const host = makeHost({
-    home,
-    runtime,
-    schedule,
-    extraConfig: { reviewScheduleEnabled: false },
-  })
-
-  const result = await reincarnate(host, { newHome, confirm: '转生' })
-
-  assert.equal(result.home, newHome)
-  assert.equal(schedule.items.some(item => item.id === 'old-review'), false)
-  assert.equal(schedule.created.length, 0)
 })
 
 test('createLifecycleQueue 串行执行，前一个失败不影响后续', async () => {
@@ -397,7 +353,7 @@ test('reincarnate 默认保留旧家：oldHomeDeleted=false，旧家仍在', asy
   const home = join(dir, 'old-home')
   ensureHome(home)
   const newHome = join(dir, 'new-home')
-  const host = makeHost({ home, schedule: makeSchedule([reviewTask('old-review', home)]) })
+  const host = makeHost({ home })
 
   const result = await reincarnate(host, { newHome, confirm: '转生' })
   assert.equal(result.oldHomeDeleted, false)
@@ -435,7 +391,7 @@ test('reincarnate 勾选删除旧家：新家存在、旧家删除、ReMe 不参
   const home = join(dir, 'old-home')
   ensureHome(home)
   const newHome = join(dir, 'new-home')
-  const host = makeHost({ home, schedule: makeSchedule([reviewTask('old-review', home)]) })
+  const host = makeHost({ home })
   let remeTouched = 0
   host.resetReme = async () => { remeTouched += 1; return { reset: true, warnings: [] } }
 

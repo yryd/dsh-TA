@@ -6,8 +6,6 @@
  * lastSuccessDate 只在所有必跑阶段 ok/skipped 时写。
  */
 
-import { readdirSync, unlinkSync } from 'node:fs'
-import { resolve } from 'node:path'
 import {
   localDateText, readTextIfExists, startOfLocalDay, withinHome, writeAtomic, zonedIso,
 } from '../storage.js'
@@ -16,7 +14,6 @@ import {
 } from '../life.js'
 import { calculateCost, loadPricing } from '../usage/pricing.js'
 import { imModeFor } from '../settings/im.js'
-import { readMigrationState } from '../settings/migration.js'
 import { collectAllMaterials, formatMaterialsForPrompt } from './collect.js'
 import { readConsumption, writeConsumption, markConsumed } from './consumption.js'
 import { readSessionCursors, writeSessionCursors } from './cursors.js'
@@ -27,8 +24,7 @@ import {
   diaryPrompt, emotionPrompt, judgmentPrompt, soulValueSection, writingPrompt,
 } from './prompts.js'
 import {
-  beginRun, evaluateMaintenance, finishRun, markWeeklyResult, readMaintenanceState, runIdFor,
-  weeklyDue, writeMaintenanceState,
+  beginRun, evaluateMaintenance, finishRun, readMaintenanceState, runIdFor, writeMaintenanceState,
 } from './state.js'
 import { appendRun } from './runs.js'
 
@@ -36,7 +32,6 @@ const HOUR_MS = 3_600_000
 export const DEFAULT_TICK_MS = 60_000
 export const DEFAULT_OUTING_WAIT_MS = 10 * 60_000
 export const DEFAULT_OUTING_POLL_MS = 15_000
-const SELF_HISTORY_LIMIT = 30
 
 function emptyUsage() {
   return { uncachedInput: 0, cacheRead: 0, cacheWrite: 0, output: 0, costCny: 0 }
@@ -127,15 +122,12 @@ export class MaintenanceEngine {
     return {
       enabled: this.config.maintenanceEnabled === true,
       time: this.config.maintenanceTime,
-      weeklyDay: this.config.weeklyDay,
-      weeklyUpdateEnabled: this.config.weeklyUpdateEnabled === true,
       running: this.isRunning(),
       lastSuccessDate: state.lastSuccessDate,
       nextRetryAt: state.nextRetryAt,
       consecutiveFailures: state.consecutiveFailures,
       currentRun: state.currentRun,
       lastRun: state.lastRun,
-      weekly: state.weekly,
     }
   }
 
@@ -143,11 +135,6 @@ export class MaintenanceEngine {
   async tick(nowMs = this.now()) {
     if (this.isRunning()) return { skipped: 'running' }
     if (this.config.maintenanceEnabled !== true) return { skipped: 'disabled' }
-    const migration = readMigrationState(this.config)
-    // 旧家升级：旧 USER.md 未确认迁移前不自动跑维护，避免按旧语义写四件套。
-    if (migration.legacyUserPresent === true && migration.legacyUserConfirmed !== true) {
-      return { skipped: 'legacy-confirm-pending' }
-    }
     const state = readMaintenanceState(this.config)
     const evaluation = evaluateMaintenance(state, this.config, nowMs)
     if (!evaluation.due) return { skipped: evaluation.reason, evaluation }
@@ -224,8 +211,6 @@ export class MaintenanceEngine {
     let collectFailed = false
     try {
       const outingNote = await this.waitForOuting(controller.signal)
-      const weeklyState = weeklyDue(state, config, nowMs)
-      const weeklyPlanned = weeklyState.due === true
       const imMode = imModeFor(config)
       try {
         collection = await collectAllMaterials({
@@ -236,9 +221,6 @@ export class MaintenanceEngine {
           nowMs,
           runDate,
           imMode,
-          weekly: weeklyPlanned,
-          remeTopics: weeklyPlanned ? this.remeTopics() : [],
-          logger: this.logger,
         })
         run.materials = collection.materials.map(material => ({
           id: material.id,
@@ -309,36 +291,6 @@ export class MaintenanceEngine {
           nowMs,
         }))
 
-        // 周更：self 与 认识/USER，默认关闭
-        if (weeklyPlanned) {
-          const selfStage = await this.updateTarget({
-            spec: TARGET_SPECS.self,
-            materials,
-            soulValue,
-            recentText,
-            materialsText,
-            runId,
-            runDate,
-            controller,
-            nowMs,
-            archiveSelf: true,
-          })
-          addStage(selfStage)
-          const userStage = await this.updateTarget({
-            spec: TARGET_SPECS.user,
-            materials,
-            soulValue,
-            recentText,
-            materialsText,
-            runId,
-            runDate,
-            controller,
-            nowMs,
-          })
-          addStage(userStage)
-          const weeklyOk = selfStage.status !== 'failed' && userStage.status !== 'failed'
-          markWeeklyResult(state, { anchor: weeklyState.anchor, success: weeklyOk })
-        }
       }
     } catch (error) {
       addStage({
@@ -403,17 +355,6 @@ export class MaintenanceEngine {
       if (!readOutingActive(this.config)) return null
     }
     return 'outing-active'
-  }
-
-  remeTopics() {
-    const recent = this.readCore('RECENT-MEMORY.md')
-    const headings = recent.split(/\r?\n/)
-      .filter(line => /^##\s+/.test(line) && !/截至/.test(line))
-      .map(line => line.replace(/^##\s+/, '').trim())
-      .filter(Boolean)
-      .slice(0, 3)
-    const notes = this.readCore('notes/note.md').split(/\r?\n/).filter(Boolean).slice(-3)
-    return [...headings, ...notes].slice(0, 3)
   }
 
   async runEmotion({ runId, runDate, controller, nowMs }) {
@@ -513,7 +454,7 @@ export class MaintenanceEngine {
    * 判断失败/写作失败都保留旧文件；只有成功落盘才返回 artifact。
    */
   async updateTarget({
-    spec, materials, soulValue, recentText, materialsText, runId, runDate, controller, nowMs, archiveSelf = false,
+    spec, materials, soulValue, recentText, materialsText, runId, runDate, controller, nowMs,
   }) {
     const relative = spec.path
     const target = withinHome(relative, this.config)
@@ -584,7 +525,6 @@ export class MaintenanceEngine {
       }
       const validated = validateWriting(result.text, { cap: spec.cap, headings: spec.headings })
       if (validated.ok) {
-        if (archiveSelf) this.archiveSelf(current, nowMs)
         writeAtomic(target, validated.text + '\n')
         return {
           stage: spec.stage, target: relative, status: 'ok', decision: judgment.decision,
@@ -600,26 +540,6 @@ export class MaintenanceEngine {
     }
   }
 
-  /** self 写入前保留旧版本，最多 30 份。 */
-  archiveSelf(previous, nowMs) {
-    if (!String(previous ?? '').trim()) return
-    try {
-      const stamp = new Date(nowMs).toISOString().replace(/[:.]/g, '-')
-      const relative = `self/history/${stamp}.md`
-      writeAtomic(withinHome(relative, this.config), previous)
-      const directory = resolve(this.config.taHome, 'self/history')
-      const names = readdirSync(directory).filter(name => name.endsWith('.md')).sort()
-      for (const name of names.slice(0, Math.max(0, names.length - SELF_HISTORY_LIMIT))) {
-        try {
-          unlinkSync(resolve(directory, name))
-        } catch {
-          /* 清理失败留给下次 */
-        }
-      }
-    } catch (error) {
-      this.warn(`self 历史归档失败：${describe(error)}`)
-    }
-  }
 }
 
 function describe(cause) {

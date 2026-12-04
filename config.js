@@ -28,16 +28,8 @@ export const Config = z.object({
   heartbeatEnabled: z.boolean().default(false).volatile(),
   heartbeatActiveStart: z.string().default('08:00').volatile(),
   heartbeatActiveEnd: z.string().default('23:00').volatile(),
-  /**
-   * 0.4 起维护改由插件内定时器执行，不再创建回顾会话。
-   * 该开关保留一个版本，只用于“是否创建/清理旧回顾日程任务”。
-   */
-  reviewScheduleEnabled: z.boolean().default(false).volatile(),
   maintenanceEnabled: z.boolean().default(true).volatile(),
   maintenanceTime: z.string().default(DEFAULT_MAINTENANCE_TIME).volatile(),
-  weeklyDay: z.number().step(1).min(0).max(6).default(0).volatile(),
-  /** 0.4.0 先关周更；0.4.1 打开 self/认识 周更。 */
-  weeklyUpdateEnabled: z.boolean().default(false).volatile(),
   maintenanceReasoningEffort: z.string().default(DEFAULT_MAINTENANCE_EFFORT).volatile(),
   maintenanceMaxAttempts: z.number().step(1).min(1).max(5).default(DEFAULT_MAINTENANCE_ATTEMPTS).volatile(),
   maintenanceRetryMinutes: z.number().step(1).min(1).max(240).default(DEFAULT_MAINTENANCE_RETRY_MINUTES).volatile(),
@@ -136,17 +128,11 @@ export function normalizeConfig(input = {}) {
     return Number.isFinite(value) && value > 0 ? value : 120000
   })
   define('dreamEnabled', () => read('dreamEnabled') !== false)
-  define('reviewScheduleEnabled', () => read('reviewScheduleEnabled') === true)
   define('maintenanceEnabled', () => read('maintenanceEnabled') !== false)
   define('maintenanceTime', () => {
     const value = read('maintenanceTime')
     return typeof value === 'string' && /^\d{2}:\d{2}$/.test(value) ? value : DEFAULT_MAINTENANCE_TIME
   })
-  define('weeklyDay', () => {
-    const value = read('weeklyDay')
-    return Number.isSafeInteger(value) && value >= 0 && value <= 6 ? value : 0
-  })
-  define('weeklyUpdateEnabled', () => read('weeklyUpdateEnabled') === true)
   define('maintenanceReasoningEffort', () => {
     const value = read('maintenanceReasoningEffort')
     return ['off', 'low', 'high', 'max'].includes(value) ? value : DEFAULT_MAINTENANCE_EFFORT

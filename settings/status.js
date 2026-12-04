@@ -1,5 +1,5 @@
 /**
- * 设置页状态聚合：四件套、维护、迁移、SOUL 建议、IM。
+ * 设置页状态聚合：四件套、维护、SOUL 建议、IM。
  *
  * 状态全部从文件、配置与 im-connect 派生，不写任何状态文件。
  * ReMe 健康检查最多等 1.5s，任何失败都降级为状态值，不向上抛错。
@@ -9,10 +9,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { coreFileSummary } from '../identity.js'
 import { isWritableDirectory, readTextIfExists } from '../storage.js'
-import { PERSONA_BUDGETS } from './defaults.js'
 import { readHomeMarker } from './home.js'
 import { readImState, imModeFor } from './im.js'
-import { readMigrationState } from './migration.js'
 import { readMaintenanceState } from '../maintenance/state.js'
 import { readRuns } from '../maintenance/runs.js'
 
@@ -149,14 +147,11 @@ function maintenanceState(config, host) {
   return {
     enabled: config?.maintenanceEnabled === true,
     time: config?.maintenanceTime ?? '23:00',
-    weeklyDay: config?.weeklyDay ?? 0,
-    weeklyUpdateEnabled: config?.weeklyUpdateEnabled === true,
     running: runtimeStatus?.running ?? Boolean(stored.currentRun),
     lastSuccessDate: stored.lastSuccessDate,
     lastAttemptAt: stored.lastAttemptAt,
     nextRetryAt: stored.nextRetryAt,
     consecutiveFailures: stored.consecutiveFailures,
-    weekly: stored.weekly,
     lastRun: latest ?? stored.lastRun,
   }
 }
@@ -174,9 +169,6 @@ export async function readStatus(host) {
   const core = existing ? coreFileSummary(config) : {}
   const initialized = existing && (homeMarked || Boolean(core?.soul?.exists))
   const generated = existing ? generatedState(home) : generatedState('')
-  const migration = existing
-    ? readMigrationState(config)
-    : { legacyUserPresent: false, legacyUserConfirmed: false, warnings: [] }
   const [reme, im] = await Promise.all([checkReme(config), Promise.resolve(imState(config))])
   const operation = host?.lifecycle?.operation ?? null
   return {
@@ -187,23 +179,8 @@ export async function readStatus(host) {
     writable,
     existing,
     core,
-    persona: {
-      soul: Boolean(core?.soul?.exists),
-      soulChars: core?.soul?.chars ?? 0,
-      soulBudget: PERSONA_BUDGETS.soul,
-      soulTruncated: core?.soul?.truncated ?? false,
-    },
     generated,
     maintenance: maintenanceState(config, host),
-    migration: {
-      legacyUserPresent: migration.legacyUserPresent === true,
-      legacyUserConfirmed: migration.legacyUserConfirmed === true,
-      legacyMemoryMoved: migration.legacyMemoryMoved === true,
-      legacySelfMoved: migration.legacySelfMoved === true,
-      reviewScheduleRemoved: migration.reviewScheduleRemoved === true,
-      warnings: migration.warnings ?? [],
-      maintenancePaused: migration.legacyUserPresent === true && migration.legacyUserConfirmed !== true,
-    },
     soulProposals: { pending: existing ? pendingProposalCount(config, home) : 0 },
     reme,
     im,

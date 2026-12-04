@@ -47,57 +47,10 @@ export const RECENT_TEMPLATE = [
   '- ',
 ].join('\n')
 
-export const SELF_TEMPLATE = [
-  '# 我现在的样子',
-  '',
-  '## 我的性子',
-  '- ',
-  '',
-  '## 我在意什么',
-  '- ',
-  '',
-  '## 我怎么说话做事',
-  '- ',
-  '',
-  '## 我最近的变化',
-  '- ',
-  '',
-  '## 我如何看待这段生活',
-  '- ',
-].join('\n')
-
-export const USER_TEMPLATE = [
-  '# 我认识的这个人',
-  '',
-  '## 对方告诉我的',
-  '- ',
-  '',
-  '## 我观察到的',
-  '- ',
-  '',
-  '## 我们之间',
-  '- ',
-  '',
-  '## 还不确定',
-  '- ',
-].join('\n')
-
 const RECENT_CRITERIA = [
   '- 出现新的、还热着的事才 UPDATE；旧内容失去当前意义用 DECAY_UPDATE；都没有就 NO_UPDATE。',
   '- 只写蒸馏后的事，不写流水账、不写待办。',
   '- 不用当前 mood 判断长期意义。',
-].join('\n')
-
-const SELF_CRITERIA = [
-  '- 只有出现真实的、能带回未来情境的自我理解变化才 UPDATE；一次事件不够。',
-  '- 允许保留矛盾，不强迫解释圆满；不把一次经历升格为性格结论。',
-  '- 没有变化就 NO_UPDATE；不用当前 mood 改写自己。',
-].join('\n')
-
-const USER_CRITERIA = [
-  '- 稳定模式、明确纠正或关系变化才 UPDATE；一次情绪或一次事件不够。',
-  '- 对方明确说过的话优先于旧印象；不确定的写到“还不确定”。',
-  '- 不写用户小传；不用当前 mood 判断。',
 ].join('\n')
 
 export const TARGET_SPECS = {
@@ -109,27 +62,7 @@ export const TARGET_SPECS = {
     headings: ['# 最近记着的事', '## 还热着', '## 还没放下', '## 当前在意', '## 最近改变我的', '## 还带着的上下文'],
     template: RECENT_TEMPLATE,
     criteria: RECENT_CRITERIA,
-    context: '写作时参考 SOUL 价值段、最近素材与当前 RECENT；不要写成用户档案。',
-  },
-  self: {
-    stage: 'self',
-    path: 'self/ME.md',
-    cap: 2500,
-    maxTokens: 3600,
-    headings: ['# 我现在的样子', '## 我的性子', '## 我在意什么', '## 我怎么说话做事', '## 我最近的变化', '## 我如何看待这段生活'],
-    template: SELF_TEMPLATE,
-    criteria: SELF_CRITERIA,
-    context: '写作时参考 SOUL 约束、当前 self、最近 7 天素材与当前 RECENT；这是选择透镜，不是命令。',
-  },
-  user: {
-    stage: 'user',
-    path: '认识/USER.md',
-    cap: 1200,
-    maxTokens: 2200,
-    headings: ['# 我认识的这个人', '## 对方告诉我的', '## 我观察到的', '## 我们之间', '## 还不确定'],
-    template: USER_TEMPLATE,
-    criteria: USER_CRITERIA,
-    context: '写作时参考 SOUL 关系段、当前认识、对方明确表达与待整合纠正；标题注入时会换成“我怎么看这个人”。',
+    context: '写作时参考 SOUL 价值段与最近素材；不要写成用户档案。',
   },
   diary: {
     stage: 'diary',
@@ -162,7 +95,7 @@ export function soulValueSection(soulText) {
   return section || text.slice(0, 800)
 }
 
-export function judgmentPrompt({ spec, current, materialsText, bundleNote }) {
+export function judgmentPrompt({ spec, current, materialsText }) {
   return [
     `目标文件：${spec.path}`,
     '当前版本：',
@@ -171,7 +104,6 @@ export function judgmentPrompt({ spec, current, materialsText, bundleNote }) {
     '候选素材（同一批次内的文件互不当作独立证据；已消费素材只作背景，不算新证据）：',
     materialsText?.trim() ? materialsText : '（没有新素材）',
     '',
-    ...(bundleNote ? [`共享来源提示：\n${bundleNote}`, ''] : []),
     '更新标准：',
     spec.criteria,
     '',
@@ -184,7 +116,7 @@ export function judgmentPrompt({ spec, current, materialsText, bundleNote }) {
     '不要输出新版本正文。',
     '不要因为窗口到了就强行更新。',
     '不要用当前 mood 判断长期意义。',
-  ].filter(line => line !== undefined).join('\n')
+  ].join('\n')
 }
 
 export function writingPrompt({ spec, current, decision, context }) {

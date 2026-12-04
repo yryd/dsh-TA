@@ -1,7 +1,7 @@
 /**
  * 用户纠正与 SOUL 建议的记录/队列。
  *
- * - 纠正写入 state/pending-corrections.json，下一次对话注入；周更整合后标 integrated；
+ * - 纠正写入 state/pending-corrections.json，下一次对话注入；
  * - SOUL 建议写入 state/soul-proposals.jsonl，带 baseRevision；只有设置页接受才写 SOUL。
  */
 
@@ -46,7 +46,7 @@ export function addCorrection(config, {
   if (!normalized) throw new Error('text is required')
   const allowedKind = CORRECTION_KINDS.includes(kind) ? kind : 'preference'
   const ledger = readCorrections(config)
-  const existing = ledger.items.find(item => item && item.text === normalized && item.integrated !== true)
+  const existing = ledger.items.find(item => item && item.text === normalized)
   if (existing) {
     existing.repeatedAt = now.toISOString()
     existing.repeatCount = Number(existing.repeatCount ?? 1) + 1
@@ -58,30 +58,12 @@ export function addCorrection(config, {
     text: normalized.slice(0, 500),
     kind: allowedKind,
     createdAt: now.toISOString(),
-    integrated: false,
     ...(sessionId ? { sessionId: String(sessionId) } : {}),
     ...(turn !== undefined ? { turn: String(turn) } : {}),
   }
   ledger.items.push(item)
   writeAtomic(correctionsPath(config), JSON.stringify(ledger, null, 2) + '\n')
   return item
-}
-
-/** 标记被引用的纠正已整合。返回标记条数。 */
-export function markCorrectionsIntegrated(config, ids = []) {
-  const wanted = new Set(ids.map(String))
-  if (wanted.size === 0) return 0
-  const ledger = readCorrections(config)
-  let count = 0
-  for (const item of ledger.items) {
-    if (!item || item.integrated === true) continue
-    if (!wanted.has(String(item.id))) continue
-    item.integrated = true
-    item.integratedAt = new Date().toISOString()
-    count += 1
-  }
-  if (count > 0) writeAtomic(correctionsPath(config), JSON.stringify(ledger, null, 2) + '\n')
-  return count
 }
 
 export function proposalsPath(config) {

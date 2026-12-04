@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { apply, identityText, isTaSession, personaText } from '../index.js'
+import { apply, capabilityText, isTaSession, personaText } from '../index.js'
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-test-'))
@@ -53,7 +53,7 @@ test('身份注入按四件套顺序，空文件不输出标题', () => {
 
 test('能力段写事实，不声称目录隔离', () => {
   const { ctx, session, config } = fixture()
-  const text = identityText(ctx, session, config)
+  const text = capabilityText(ctx, session, config)
   assert.match(text, /# 我的能力边界/)
   assert.match(text, /只读权限不是目录隔离/)
   assert.match(text, /不能/)
@@ -67,25 +67,6 @@ test('称呼在人格段末尾注入，单行清洗', () => {
   const cleaned = personaText(ctx, session, { ...config, addressAs: '小禾\n第二行' })
   assert.match(cleaned, /「小禾」/)
   assert.doesNotMatch(cleaned, /第二行/)
-})
-
-test('旧 USER.md 在迁移确认前只读注入，确认后停止', () => {
-  const { dir, ctx, session, config } = fixture()
-  writeFileSync(join(dir, 'USER.md'), '旧的用户设定')
-  mkdirSync(join(dir, 'state'), { recursive: true })
-  writeFileSync(join(dir, 'state/migration.json'), JSON.stringify({
-    version: 1, legacyUserPresent: true, legacyUserConfirmed: false, warnings: [],
-  }))
-  const pending = personaText(ctx, session, config)
-  assert.match(pending, /# 旧用户设定（待确认迁移）/)
-  assert.match(pending, /旧的用户设定/)
-
-  writeFileSync(join(dir, 'state/migration.json'), JSON.stringify({
-    version: 1, legacyUserPresent: true, legacyUserConfirmed: true, warnings: [],
-  }))
-  const confirmed = personaText(ctx, session, config)
-  assert.doesNotMatch(confirmed, /待确认迁移/)
-  assert.doesNotMatch(confirmed, /旧的用户设定/)
 })
 
 test('超限截断并标记“已截断”', () => {

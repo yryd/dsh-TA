@@ -7,7 +7,7 @@ import { normalizeConfig } from '../config.js'
 import { memoryGuidanceText } from '../prompts.js'
 import {
   acceptSoulProposal, addCorrection, addSoulProposal, currentSoulRevision,
-  markCorrectionsIntegrated, readCorrections, readProposals, rejectSoulProposal,
+  readCorrections, readProposals, rejectSoulProposal,
 } from '../records.js'
 
 function fixture(t) {
@@ -18,26 +18,21 @@ function fixture(t) {
   return { root, config: normalizeConfig({ taHome: root, timezone: 'Asia/Shanghai' }) }
 }
 
-test('纠正写入 pending 并在记忆段注入，整合后停止注入', t => {
+test('纠正写入 pending 并在记忆段注入，同文本去重', t => {
   const { config } = fixture(t)
   const first = addCorrection(config, { text: '我不喝咖啡' })
   const duplicate = addCorrection(config, { text: '我不喝咖啡', kind: 'fact' })
   assert.equal(first.id, duplicate.id)
   assert.equal(readCorrections(config).items.length, 1)
   assert.match(memoryGuidanceText(config), /我不喝咖啡/)
-  assert.equal(markCorrectionsIntegrated(config, [first.id]), 1)
-  assert.equal(readCorrections(config).items[0].integrated, true)
-  assert.doesNotMatch(memoryGuidanceText(config), /我不喝咖啡/)
 })
 
-test('未被引用的纠正不会因为整合别的条目而消失', t => {
+test('多条纠正都注入，最多取最近三条', t => {
   const { config } = fixture(t)
   addCorrection(config, { text: '第一件事' })
   addCorrection(config, { text: '第二件事' })
-  const items = readCorrections(config).items
-  markCorrectionsIntegrated(config, [items[0].id])
   const text = memoryGuidanceText(config)
-  assert.doesNotMatch(text, /第一件事/)
+  assert.match(text, /第一件事/)
   assert.match(text, /第二件事/)
 })
 

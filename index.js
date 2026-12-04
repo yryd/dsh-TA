@@ -5,13 +5,11 @@
  * settings/lifecycle API, and the settings surface shared with the client half.
  */
 
-import { existsSync } from 'node:fs'
 import { disposeAgent, syncAgent } from './tools.js'
 import { moodLine } from './life.js'
-import { capabilityText, identityText, personaText } from './identity.js'
+import { capabilityText, personaText } from './identity.js'
 import { normalizeConfig } from './config.js'
 import { isTaSession } from './gates.js'
-import { migrateHome } from './settings/migration.js'
 import { createLifecycleQueue } from './settings/lifecycle.js'
 import { mountSettingsRoutes } from './settings/routes.js'
 import { RuntimeManager } from './runtime-manager.js'
@@ -25,17 +23,16 @@ import { stickerGuidance } from './stickers/select.js'
 export { Config, normalizeConfig } from './config.js'
 export { realPath, todayText, withinHome, writeAtomic } from './storage.js'
 export { isTaSession } from './gates.js'
-export { capabilityText, coreFileSummary, identityText, isImSession, personaText } from './identity.js'
+export { capabilityText, coreFileSummary, isImSession, personaText } from './identity.js'
 export { readJurisdictionSession, recentConversations, recentJurisdiction, visitJurisdiction } from './jurisdiction.js'
 export {
   addNote, appendAppraisal, appraisalCountForDay, cleanupOutings, finishOuting, moodLine,
-  readAppraisals, readMood, recordFeel, setMood, startOuting, writeMood,
+  readAppraisals, readMood, recordFeel, startOuting, writeMood,
 } from './life.js'
 export { aggregateUsage, usageCsv } from './usage/aggregate.js'
 export { ensureHome, readHomeMarker } from './settings/home.js'
-export { readPersona, writePersona, writePersonaField } from './settings/persona.js'
+export { readPersona, writePersonaField } from './settings/persona.js'
 export { readStatus } from './settings/status.js'
-export { readMigrationState, migrateHome } from './settings/migration.js'
 export { imModeFor } from './settings/im.js'
 export { readImState } from './settings/im.js'
 export { initializeHome, reincarnate } from './settings/lifecycle.js'
@@ -172,10 +169,6 @@ export function apply(ctx, input = {}) {
     /* usage accounting is optional */
   }
 
-  // 0.4：旧回顾日程只清理、不再创建；迁移在新家/旧家启动时 best-effort 执行。
-  if (existsSync(config.taHome)) {
-    void migrateHome({ config, ctx, logger: ctx.logger }).catch(() => {})
-  }
 
   // HMR/reload: agents that already exist never emit agent/created again.
   try {

@@ -7,9 +7,7 @@
 
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import {
-  addLocalDays, localClockText, localDateText, localWeekday, writeAtomic, zonedIso,
-} from '../storage.js'
+import { localClockText, localDateText, writeAtomic, zonedIso } from '../storage.js'
 
 export const MAINTENANCE_STATE_FILE = 'state/maintenance-state.json'
 
@@ -28,7 +26,6 @@ export function emptyMaintenanceState() {
     consecutiveFailures: 0,
     currentRun: null,
     lastRun: null,
-    weekly: { anchor: null, lastSuccessAnchor: null, retryCount: 0 },
   }
 }
 
@@ -43,7 +40,6 @@ function integerOrZero(value) {
 export function normalizeMaintenanceState(value) {
   const base = emptyMaintenanceState()
   if (!value || typeof value !== 'object' || Array.isArray(value)) return base
-  const weekly = value.weekly && typeof value.weekly === 'object' ? value.weekly : {}
   return {
     version: 1,
     lastSuccessDate: textOrNull(value.lastSuccessDate),
@@ -68,11 +64,6 @@ export function normalizeMaintenanceState(value) {
         finishedAt: textOrNull(value.lastRun.finishedAt),
       }
       : null,
-    weekly: {
-      anchor: textOrNull(weekly.anchor),
-      lastSuccessAnchor: textOrNull(weekly.lastSuccessAnchor),
-      retryCount: integerOrZero(weekly.retryCount),
-    },
   }
 }
 
@@ -96,46 +87,29 @@ export function runIdFor(config, nowMs = Date.now()) {
   return `run-${date}-${clock}`
 }
 
-/** 最近一个 weeklyDay 的本地日期（含今天）。 */
-export function weeklyAnchor(config, dateText = localDateText(config), weeklyDay = config.weeklyDay) {
-  const weekday = localWeekday(dateText, config.timezone)
-  const back = (weekday - Number(weeklyDay ?? 0) + 7) % 7
-  return addLocalDays(dateText, -back)
-}
-
-export function weeklyDue(state, config, nowMs = Date.now()) {
-  const anchor = weeklyAnchor(config, localDateText(config, nowMs))
-  if (config.weeklyUpdateEnabled !== true) return { due: false, reason: 'weekly-disabled', anchor }
-  if (state.weekly.lastSuccessAnchor === anchor) return { due: false, reason: 'weekly-done', anchor }
-  const retryCount = state.weekly.anchor === anchor ? state.weekly.retryCount : 0
-  if (retryCount >= 3) return { due: false, reason: 'weekly-exhausted', anchor, retryCount }
-  return { due: true, anchor, retryCount }
-}
-
 /**
  * 判断当前是否应当启动一次主运行。
  * 返回 { due, reason, runDate, attemptsToday, weekly }；不修改传入的 state。
  */
 export function evaluateMaintenance(state, config, nowMs = Date.now()) {
   const runDate = localDateText(config, nowMs)
-  const weekly = weeklyDue(state, config, nowMs)
   const clock = localClockText(config, nowMs)
-  if (config.maintenanceEnabled !== true) return { due: false, reason: 'disabled', runDate, weekly }
-  if (state.currentRun) return { due: false, reason: 'run-in-progress', runDate, weekly }
-  if (clock < config.maintenanceTime) return { due: false, reason: 'before-time', runDate, weekly }
-  if (state.lastSuccessDate === runDate) return { due: false, reason: 'already-succeeded', runDate, weekly }
+  if (config.maintenanceEnabled !== true) return { due: false, reason: 'disabled', runDate }
+  if (state.currentRun) return { due: false, reason: 'run-in-progress', runDate }
+  if (clock < config.maintenanceTime) return { due: false, reason: 'before-time', runDate }
+  if (state.lastSuccessDate === runDate) return { due: false, reason: 'already-succeeded', runDate }
 
   const attempts = state.attemptDate === runDate ? state.attemptsToday : 0
   if (attempts >= config.maintenanceMaxAttempts) {
-    return { due: false, reason: 'attempts-exhausted', runDate, weekly, attemptsToday: attempts }
+    return { due: false, reason: 'attempts-exhausted', runDate, attemptsToday: attempts }
   }
   if (state.nextRetryAt) {
     const retryAt = Date.parse(state.nextRetryAt)
     if (Number.isFinite(retryAt) && retryAt > nowMs) {
-      return { due: false, reason: 'retry-wait', runDate, weekly, retryAt: state.nextRetryAt, attemptsToday: attempts }
+      return { due: false, reason: 'retry-wait', runDate, retryAt: state.nextRetryAt, attemptsToday: attempts }
     }
   }
-  return { due: true, reason: 'due', runDate, weekly, attemptsToday: attempts }
+  return { due: true, reason: 'due', runDate, attemptsToday: attempts }
 }
 
 /** 记一次尝试，返回新的 state（原地修改）。 */
@@ -177,17 +151,5 @@ export function finishRun(config, state, {
   state.nextRetryAt = attempts < config.maintenanceMaxAttempts
     ? zonedIso(config, nowMs + config.maintenanceRetryMinutes * 60_000)
     : null
-  return state
-}
-
-/** 周更结果写回；anchor 与本次运行一致。 */
-export function markWeeklyResult(state, { anchor, success }) {
-  if (!anchor) return state
-  if (success) {
-    state.weekly = { anchor, lastSuccessAnchor: anchor, retryCount: 0 }
-  } else {
-    const retryCount = state.weekly.anchor === anchor ? state.weekly.retryCount + 1 : 1
-    state.weekly = { anchor, lastSuccessAnchor: state.weekly.lastSuccessAnchor, retryCount }
-  }
   return state
 }

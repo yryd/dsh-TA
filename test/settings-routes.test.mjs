@@ -555,32 +555,6 @@ test('GET /soul-proposals 与 accept/reject', async t => {
   assert.doesNotMatch(readFileSync(join(world.home, 'SOUL.md'), 'utf8'), /不要熬夜/)
 })
 
-test('GET/POST /migration/user 确认旧 USER.md 迁移', async t => {
-  const world = withWorld(t)
-  writeFileSync(join(world.home, 'USER.md'), '旧的用户设定全文')
-  mkdirSync(join(world.home, 'state'), { recursive: true })
-  writeFileSync(join(world.home, 'state/migration.json'), JSON.stringify({
-    version: 1, legacyUserPresent: true, legacyUserConfirmed: false, warnings: ['旧记录'],
-  }))
-  const route = mountedRoute(world.host)
-
-  const info = await call(route.handler, { method: 'GET', url: `${ROOT}/migration/user` })
-  assert.equal(info.status, 200)
-  assert.equal(info.json.data.present, true)
-  assert.equal(info.json.data.confirmed, false)
-  assert.equal(info.json.data.content, '旧的用户设定全文')
-
-  const result = await call(route.handler, jsonCall('POST', '/migration/user', {
-    confirmed: true, destination: 'recognize',
-  }))
-  assert.equal(result.status, 200)
-  assert.equal(result.json.data.confirmed, true)
-  assert.match(readFileSync(join(world.home, '认识/USER.md'), 'utf8'), /旧的用户设定全文/)
-
-  const status = await call(route.handler, { method: 'GET', url: `${ROOT}/status` })
-  assert.equal(status.json.data.migration.legacyUserConfirmed, true)
-})
-
 test('POST /maintenance/run 异步返回 202，运行中返回 409', async t => {
   const world = withWorld(t)
   let calls = 0

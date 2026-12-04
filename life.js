@@ -20,48 +20,6 @@ export function addNote(config, text) {
   return `notes/note.md (${lines.length}/80)`
 }
 
-export function reviewLockPath(config) {
-  return resolve(config.taHome, 'state/review.lock')
-}
-
-export function acquireReviewLock(config, sessionId) {
-  const path = reviewLockPath(config)
-  try {
-    const existing = JSON.parse(readFileSync(path, 'utf8'))
-    if (existing?.pid === process.pid && existing?.sessionId !== String(sessionId)) return false
-    if (existing?.pid !== process.pid && Number.isSafeInteger(existing?.pid)) {
-      try {
-        process.kill(existing.pid, 0)
-        return false
-      } catch {
-        /* stale */
-      }
-    }
-  } catch {
-    /* no lock */
-  }
-  try {
-    writeAtomic(path, JSON.stringify({
-      pid: process.pid,
-      sessionId: String(sessionId),
-      startedAt: new Date().toISOString(),
-    }) + '\n')
-    return true
-  } catch {
-    return false
-  }
-}
-
-export function releaseReviewLock(config, sessionId) {
-  try {
-    const path = reviewLockPath(config)
-    const existing = JSON.parse(readFileSync(path, 'utf8'))
-    if (existing?.pid === process.pid && existing?.sessionId === String(sessionId)) unlinkSync(path)
-  } catch {
-    /* no lock */
-  }
-}
-
 const OUTING_LIMIT_PER_DAY = 4
 const OUTING_TIMEOUT_MS = 20 * 60 * 1000
 const OUTING_MAX_CHARS = 6000
@@ -250,41 +208,36 @@ function readStoredMood(config) {
 }
 
 /**
- * 读取时衰减到 baseline，不写文件。
- * 兼容旧格式：mood → label，energy/attention → 当前值，baseline.mood → baseline.label。
+ * 读取时按 tau 衰减到 baseline，不写文件。
  */
 export function readMood(config, nowMs = Date.now()) {
   const stored = readStoredMood(config)
+  const baselineStored = stored.baseline && typeof stored.baseline === 'object' ? stored.baseline : {}
   const baseline = {
-    label: typeof stored?.baseline?.label === 'string'
-      ? stored.baseline.label
-      : (typeof stored?.baseline?.mood === 'string' ? stored.baseline.mood : MOOD_BASELINE.label),
-    valence: clampSigned(stored?.baseline?.valence, MOOD_BASELINE.valence),
-    energy: clamp01(stored?.baseline?.energy, MOOD_BASELINE.energy),
-    attention: clamp01(stored?.baseline?.attention, MOOD_BASELINE.attention),
+    label: typeof baselineStored.label === 'string' && baselineStored.label ? baselineStored.label : MOOD_BASELINE.label,
+    valence: clampSigned(baselineStored.valence, MOOD_BASELINE.valence),
+    energy: clamp01(baselineStored.energy, MOOD_BASELINE.energy),
+    attention: clamp01(baselineStored.attention, MOOD_BASELINE.attention),
   }
-  const current = stored?.current && typeof stored.current === 'object' ? stored.current : null
-  const label = typeof current?.label === 'string'
-    ? current.label
-    : (typeof stored?.mood === 'string' && stored.mood ? stored.mood : baseline.label)
-  const rawValence = clampSigned(current?.valence ?? stored?.valence, baseline.valence)
-  const rawEnergy = clamp01(current?.energy ?? stored?.energy, baseline.energy)
-  const rawAttention = clamp01(current?.attention ?? stored?.attention, baseline.attention)
-  const updatedAt = typeof current?.updatedAt === 'string' ? current.updatedAt : stored?.updatedAt
+  const current = stored.current && typeof stored.current === 'object' ? stored.current : {}
+  const label = typeof current.label === 'string' && current.label ? current.label : baseline.label
+  const rawValence = clampSigned(current.valence, baseline.valence)
+  const rawEnergy = clamp01(current.energy, baseline.energy)
+  const rawAttention = clamp01(current.attention, baseline.attention)
+  const updatedAt = typeof current.updatedAt === 'string' ? current.updatedAt : null
   const updated = Date.parse(updatedAt ?? '')
   const hours = Number.isFinite(updated) ? Math.max(0, (nowMs - updated) / 3_600_000) : 24
-  const decay = key => baseline[key] + (raw0(key) - baseline[key]) * Math.exp(-hours / MOOD_TAU_HOURS[key])
-  const raw0 = key => (key === 'valence' ? rawValence : key === 'energy' ? rawEnergy : rawAttention)
-  const valence = clampSigned(decay('valence'))
-  const energy = clamp01(decay('energy'))
-  const attention = clamp01(decay('attention'))
+  const decay = (value, base, tau) => base + (value - base) * Math.exp(-hours / tau)
+  const valence = clampSigned(decay(rawValence, baseline.valence, MOOD_TAU_HOURS.valence))
+  const energy = clamp01(decay(rawEnergy, baseline.energy, MOOD_TAU_HOURS.energy))
+  const attention = clamp01(decay(rawAttention, baseline.attention, MOOD_TAU_HOURS.attention))
   return {
     label: hours <= MOOD_LABEL_TTL_HOURS ? label : labelFor(valence, energy),
     valence,
     energy,
     attention,
     baseline,
-    updatedAt: updatedAt ?? null,
+    updatedAt,
     hours,
     raw: { label, valence: rawValence, energy: rawEnergy, attention: rawAttention },
   }
@@ -328,19 +281,6 @@ export function moodLine(config) {
   const mood = readMood(config)
   const line = `你现在的心情：${mood.label}；精力${moodWord(mood.energy)}，注意力${moodWord(mood.attention)}。`
   return line.length > 200 ? line.slice(0, 197) + '…' : line
-}
-
-/** 兼容旧调用：只给 label 也能写。 */
-export function setMood(config, args = {}) {
-  const label = String(args.label ?? args.mood ?? '').trim().slice(0, 20)
-  if (!label) throw new Error('mood is required')
-  const next = writeMood(config, {
-    label,
-    valence: args.valence,
-    energy: args.energy,
-    attention: args.attention,
-  })
-  return next.label
 }
 
 export function appraisalsPath(config) {

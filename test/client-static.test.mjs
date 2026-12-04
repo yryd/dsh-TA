@@ -1,8 +1,9 @@
 /**
- * 静态审计 client.js（0.4 四件套设置页）。
+ * 静态审计 client.js（0.4 四件套设置页，单文件）。
  *
- * 没有浏览器控制时，只做源码层断言：区块顺序、请求契约、生命周期超时、
- * SOUL 单字段编辑、称呼/迁移/建议/维护轮询、老 Host 降级文案、主题 token。
+ * 没有浏览器控制时，只做源码层断言：单文件约束与 10 个分区顺序、请求契约、
+ * 生命周期超时、SOUL 单字段编辑、称呼 / 建议 / 维护轮询、主题 token，
+ * 以及已删除的旧 USER.md 迁移、周更、旧 Host 兼容与 ta-review 残留。
  * 这不是渲染验收，也不能替代真实视觉检查。
  */
 
@@ -28,6 +29,52 @@ function block(name, startPattern, endPattern) {
   assert.notEqual(end, -1, `缺少 ${name} 结尾：${endPattern}`)
   return source.slice(start, end)
 }
+
+test('单文件约束：只加载 exports["./client"]，只 require react', () => {
+  assert.match(source, /window\.__ModuleLoader__\.load\(\{/)
+  assert.match(source, /factory\(require\) \{/)
+  assert.match(source, /require\('react'\)/)
+  // 客户端插件只加载一个资源：不允许再 import / require 任何其它文件。
+  assert.equal([...source.matchAll(/\brequire\(/g)].length, 1, '除 react 外不得 require 其它模块')
+  assert.equal(/^\s*import\s/m.test(source), false, 'client.js 不应含 ESM import')
+  assert.equal(/\bimport\s*\(/.test(source), false, 'client.js 不应含动态 import()')
+  assert.equal(/\bexport\s+(?:default|const|let|var|function|class|\{)/.test(source), false, 'client.js 不应含 export')
+  assert.equal(/require\(['"][^'"]*\.(?:js|mjs|cjs)['"]\)/.test(source), false, '不得 require 其它文件')
+  assert.equal(source.includes('@deepseek-ai'), false, '不得出现 @deepseek-ai 包引用')
+})
+
+test('文件顶部分区目录与 10 个 section banner 顺序一致', () => {
+  const sections = [
+    [1, '常量与默认值'],
+    [2, '样式'],
+    [3, 'API 基础'],
+    [4, '通用 hooks'],
+    [5, '通用组件'],
+    [6, '配置页'],
+    [7, '人设页'],
+    [8, '状态页'],
+    [9, '高级页'],
+    [10, '插件入口 / 注册'],
+  ]
+  let previous = -1
+  for (const [number, title] of sections) {
+    const index = indexOfOrFail(`// ===== ${number}. ${title} =====`)
+    assert.ok(index > previous, `分区顺序错误：${number}. ${title}`)
+    previous = index
+  }
+
+  // 顶部目录注释必须列出全部分区。
+  const header = source.slice(0, indexOfOrFail('window.__ModuleLoader__.load'))
+  for (const [, title] of sections) {
+    assert.ok(header.includes(title), `模块头目录缺少分区：${title}`)
+  }
+  assert.match(header, /单文件/)
+
+  // 插件入口固定收尾：inject 声明依赖，apply 负责注册。
+  const entry = indexOfOrFail('    return {\n      inject:')
+  assert.ok(entry > indexOfOrFail('// ===== 10. 插件入口 / 注册 ====='), '插件入口应位于文件末尾')
+  assert.match(source.slice(entry), /\n      inject: \['slots', 'conversation', 'uiWorkspace', 'workspaces', 'configForms'\],\n      apply,\n/)
+})
 
 test('四个页签与配置页信息架构', () => {
   const tabs = ['配置', '人设', '状态', '高级']
@@ -85,7 +132,7 @@ test('普通设置不显示、不提交 taHome；ADVANCED_FIELDS 明确排除它
   assert.ok(fieldsMatch, '缺少 ADVANCED_FIELDS 声明')
   assert.equal(fieldsMatch[1].includes('taHome'), false, 'ADVANCED_FIELDS 不能包含 taHome')
 
-  const defaultsMatch = source.match(/const ADVANCED_DEFAULTS = \{([\s\S]*?)\n\s{4}\}/)
+  const defaultsMatch = source.match(/const ADVANCED_DEFAULTS = \{([\s\S]*?)\n    \}/)
   assert.ok(defaultsMatch, '缺少 ADVANCED_DEFAULTS 声明')
   assert.equal(defaultsMatch[1].includes('taHome'), false, 'ADVANCED_DEFAULTS 不能包含 taHome')
 
@@ -93,13 +140,6 @@ test('普通设置不显示、不提交 taHome；ADVANCED_FIELDS 明确排除它
   assert.equal(/path:\s*\[\s*['"]taHome['"]\s*\]/.test(source), false, '配置写入不能提交 taHome')
   assert.equal(source.includes('taHome:'), false, 'client.js 不得给 taHome 赋值')
   assert.equal(/\[['"]taHome['"]\]/.test(source), false, 'client.js 不得把 taHome 作为写入字段')
-})
-
-test('不 import 任何 DSH Client 包，React 只来自模块表', () => {
-  assert.equal(/@deepseek-ai/.test(source), false, 'client.js 不得出现 @deepseek-ai 包引用')
-  assert.equal(/^\s*import\s/m.test(source), false, 'client.js 不应含 ESM import，React 由模块表提供')
-  assert.match(source, /require\('react'\)/)
-  assert.match(source, /window\.__ModuleLoader__\.load\(\{/)
 })
 
 test('人设页只剩 SOUL 单字段编辑器，保存带 revision 且 409 提示刷新', () => {
@@ -111,11 +151,13 @@ test('人设页只剩 SOUL 单字段编辑器，保存带 revision 且 409 提�
   assert.match(source, /文件已被其他会话修改/)
   assert.match(source, /field: 'soul'/)
 
-  // 0.3 的 USER 编辑器与统一保存按钮已移除。
+  // 0.3 的 USER 编辑器与统一保存按钮已移除；旧 USER.md 迁移卡也一并删除。
   assert.equal(source.includes("field: 'user'"), false, '人设页不能再提交 field:user')
   assert.equal(source.includes('PersonaFieldCard'), false, '不能再保留双字段 PersonaFieldCard')
   assert.equal(source.includes('保存人设'), false)
   assert.equal(source.includes('soulRevision: baseline.soulRevision'), false)
+  assert.equal(source.includes('MigrationCard'), false, '迁移卡已删除')
+  assert.equal(source.includes('/migration/user'), false, '/migration/user 资源已删除')
 
   // 硬上限 5000；超预算只警告，允许保存。
   assert.match(source, /const PERSONA_MAX_CHARS = 5000/)
@@ -131,26 +173,6 @@ test('称呼走 /settings/address 读写，空字符串表示不注入', () => {
   assert.match(source, /空字符串表示不注入/)
   assert.match(source, /单行，最多 40 字/)
   assert.match(source, /称呼已保存/)
-})
-
-test('旧 USER.md 迁移卡：预览、三种去向、确认前维护暂停', () => {
-  assert.match(source, /useResource\('\/migration\/user'/)
-  assert.match(source, /call\('\/migration\/user', \{ method: 'POST', body \}\)/)
-  assert.match(source, /const body = \{ confirmed: true, destination \}/)
-  assert.match(source, /destination === 'address'/)
-  assert.match(source, /destination === 'soul'/)
-  assert.match(source, /body\.addressAs = value/)
-  assert.match(source, /body\.soulRules = rules/)
-  assert.match(source, /'并入认识'/)
-  assert.match(source, /'设为称呼'/)
-  assert.match(source, /'写进 SOUL 规则'/)
-  assert.match(source, /旧 USER\.md 原文/)
-  assert.match(source, /迁移未确认，每日维护已暂停/)
-  assert.match(source, /legacyUserPresent/)
-  assert.match(source, /legacyUserConfirmed/)
-  assert.match(source, /h\(MigrationCard/)
-  // 确认成功后刷新 status / persona / 迁移预览。
-  assert.match(source, /Promise\.allSettled\(\[reloadMigration\(\), reload\(\), reloadProposals\(\)\]\)/)
 })
 
 test('SOUL 建议队列：列表、接受带当前 revision、409 提示刷新', () => {
@@ -190,7 +212,7 @@ test('202 轮询能被卸载/切 tab 停止，普通请求仍保留 8s 超时与
   assert.match(source, /controllers\.current\.add\(controller\)/)
 })
 
-test('状态页四件套卡片显示存在/字数/cap/截断，并兼容老 Host', () => {
+test('状态页四件套只读 status.core，不再回退 status.persona 或旧 Host 文案', () => {
   for (const needle of ['SOUL.md', 'self/ME.md', 'RECENT-MEMORY.md', '认识/USER.md']) {
     indexOfOrFail(needle)
   }
@@ -198,15 +220,21 @@ test('状态页四件套卡片显示存在/字数/cap/截断，并兼容老 Host
   assert.match(source, /core\.self/)
   assert.match(source, /core\.recent/)
   assert.match(source, /core\.user/)
-  assert.match(source, /const soulInfo = core\.soul/)
+  assert.match(source, /const soulInfo = core\.soul \|\| null/)
   assert.match(source, /record\.chars/)
   assert.match(source, /record\.cap/)
   assert.match(source, /record\.truncated/)
   assert.match(source, /status\.core && typeof status\.core === 'object'/)
-  assert.match(source, /旧版 Host 没有返回/)
+
+  // 只认 0.4 的 status.core，不再回退 status.persona / 旧版 Host。
+  assert.equal(source.includes('status.persona'), false, '不得再回退 status.persona')
+  assert.equal(source.includes('persona.soulBudget'), false, '不得再回退 persona.soulBudget')
+  assert.equal(source.includes('旧版 Host 没有返回'), false, '旧 Host 降级文案已删除')
+  assert.equal(source.includes('Host 端可能还是旧版本'), false, '旧 Host 版本提示已删除')
+  assert.equal(source.includes('暂时无法读取这个文件的状态'), true, '缺失时应显示中性的“暂时无法读取”')
 })
 
-test('状态页维护卡：成功日期、上次运行状态与费用、重试、连续失败、迁移暂停', () => {
+test('状态页维护卡：成功日期、上次运行状态与费用、重试、连续失败、IM 模式', () => {
   assert.match(source, /maintenance\.lastSuccessDate/)
   assert.match(source, /maintenance\.lastAttemptAt/)
   assert.match(source, /maintenance\.nextRetryAt/)
@@ -217,52 +245,59 @@ test('状态页维护卡：成功日期、上次运行状态与费用、重试�
   assert.match(source, /上次运行/)
   assert.match(source, /下次重试/)
   assert.match(source, /连续失败/)
-  assert.match(source, /migration\.maintenancePaused/)
-  assert.match(source, /migrationPaused/)
-  assert.match(source, /status\.soulProposals/)
-  assert.match(source, /pendingProposals/)
   assert.match(source, /dmBindings/)
   assert.match(source, /im\.mode/)
   assert.match(source, /IM 不注入 self\/RECENT\/认识/)
+  // 迁移提醒 / 周更展示已删除。
+  assert.equal(source.includes('迁移与提醒'), false, '状态页迁移卡已删除')
+  assert.equal(source.includes('去确认迁移'), false, '状态页迁移动作已删除')
+  assert.equal(source.includes('onOpenPersona'), false, '不再跳转人设页确认迁移')
+  assert.equal(source.includes('maintenance.weekly'), false, '维护卡不得再展示 weekly')
+  assert.equal(source.includes('周更'), false, '周更 UI 已删除')
 })
 
-test('配置页维护设置：字段、0.4 默认值、推理强度与周更日', () => {
-  const defaults = block('ADVANCED_DEFAULTS', /const ADVANCED_DEFAULTS = \{/, '\n    }')
-  for (const name of [
-    'maintenanceEnabled', 'maintenanceTime', 'weeklyDay', 'weeklyUpdateEnabled',
-    'maintenanceReasoningEffort', 'maintenanceMaxAttempts', 'maintenanceRetryMinutes',
-    'addressAs', 'imOwnerOnly',
-  ]) {
-    assert.match(defaults, new RegExp(`${name}:`), `ADVANCED_DEFAULTS 缺少 ${name}`)
-  }
-  assert.match(defaults, /weeklyUpdateEnabled: false/)
-  assert.match(defaults, /maintenanceReasoningEffort: 'low'/)
-  assert.match(defaults, /imOwnerOnly: true/)
-
+test('配置页维护设置：字段、0.4 默认值、推理强度与重试', () => {
   const fields = block('ADVANCED_FIELDS', /const ADVANCED_FIELDS = \[/, '\n    ]')
   for (const name of [
-    'maintenanceEnabled', 'maintenanceTime', 'weeklyDay', 'weeklyUpdateEnabled',
-    'maintenanceReasoningEffort', 'maintenanceMaxAttempts', 'maintenanceRetryMinutes',
-    'addressAs', 'imOwnerOnly',
+    'maintenanceEnabled', 'maintenanceTime', 'maintenanceReasoningEffort',
+    'maintenanceMaxAttempts', 'maintenanceRetryMinutes', 'addressAs', 'imOwnerOnly',
   ]) {
     assert.match(fields, new RegExp(`'${name}'`), `ADVANCED_FIELDS 缺少 ${name}`)
   }
-  assert.match(source, /const CONFIG_FIELDS = \['remeEndpoint', \.\.\.ADVANCED_FIELDS\]/)
-  assert.match(source, /const MAINTENANCE_CONFIG_FIELDS = \[/)
+  assert.equal(fields.includes('weekly'), false, 'ADVANCED_FIELDS 不得再有周更字段')
 
+  const defaults = block('ADVANCED_DEFAULTS', /const ADVANCED_DEFAULTS = \{/, '\n    }')
+  for (const name of [
+    'maintenanceEnabled', 'maintenanceTime', 'maintenanceReasoningEffort',
+    'maintenanceMaxAttempts', 'maintenanceRetryMinutes', 'addressAs', 'imOwnerOnly',
+  ]) {
+    assert.match(defaults, new RegExp(`${name}:`), `ADVANCED_DEFAULTS 缺少 ${name}`)
+  }
+  assert.equal(defaults.includes('weekly'), false, 'ADVANCED_DEFAULTS 不得再有周更字段')
+  assert.match(defaults, /maintenanceReasoningEffort: 'low'/)
+  assert.match(defaults, /imOwnerOnly: true/)
+
+  const maintenanceFields = block('MAINTENANCE_CONFIG_FIELDS', /const MAINTENANCE_CONFIG_FIELDS = \[/, '\n    ]')
+  for (const name of [
+    'maintenanceEnabled', 'maintenanceTime', 'maintenanceReasoningEffort',
+    'maintenanceMaxAttempts', 'maintenanceRetryMinutes',
+  ]) {
+    assert.match(maintenanceFields, new RegExp(`'${name}'`), `MAINTENANCE_CONFIG_FIELDS 缺少 ${name}`)
+  }
+  assert.equal(maintenanceFields.includes('weekly'), false, 'MAINTENANCE_CONFIG_FIELDS 不得再有周更字段')
+
+  assert.match(source, /const CONFIG_FIELDS = \['remeEndpoint', \.\.\.ADVANCED_FIELDS\]/)
   assert.match(source, /maintenanceEnabled: true/)
   assert.match(source, /maintenanceTime: '23:00'/)
-  assert.match(source, /weeklyDay: 0/)
   assert.match(source, /maintenanceMaxAttempts: 2/)
   assert.match(source, /maintenanceRetryMinutes: 30/)
-  assert.match(source, /0\.4\.0 默认关闭/)
-  assert.match(source, /0\.4\.0 默认关/)
-  assert.match(source, /0=周日/)
   for (const effort of ['off', 'low', 'high', 'max']) {
     assert.match(source, new RegExp(`value: '${effort}'`), `缺少推理强度选项 ${effort}`)
   }
   assert.match(source, /h\(MaintenanceSettingsCard, \{ status, config \}\)/)
-  // 退役字段不再出现于 UI。
+  // 退役字段不再出现于 UI / 配置。
+  assert.equal(source.includes('weeklyDay'), false, 'weeklyDay 已删除')
+  assert.equal(source.includes('weeklyUpdateEnabled'), false, 'weeklyUpdateEnabled 已删除')
   assert.equal(source.includes('reviewScheduleEnabled'), false, 'reviewScheduleEnabled 已退役')
 })
 
@@ -303,7 +338,7 @@ test('ReMe 区明确标注长期记忆，并提示由用户自行重置', () => 
   assert.match(source, /ReMe 地址/)
 })
 
-test('高级页保留现有配置项，不再暴露回顾任务', () => {
+test('高级页保留现有配置项，不再暴露回顾任务或周更', () => {
   assert.match(source, /h\(AdvancedPage, \{ config: advancedConfig \}\)/)
   for (const needle of ['对话捕获', '夜间回顾', '主动消息', '只读辖区', '时区', '表情频率']) {
     indexOfOrFail(needle)
@@ -314,12 +349,15 @@ test('高级页保留现有配置项，不再暴露回顾任务', () => {
   assert.equal(source.includes('reviewScheduleEnabled'), false)
   assert.equal(source.includes('回顾日程'), false)
   assert.equal(source.includes('回顾任务'), false)
+  assert.equal(source.includes('weeklyUpdateEnabled'), false)
 })
 
 test('注册 settings.section 与图标槽位，ID/order/label 与契约一致', () => {
   assert.match(source, /ctx\.slots\.inject\('settings\.section'/)
   assert.match(source, /name: 'settings\.section',\s*\n\s*id: 'dsh-ta',\s*\n\s*order: 30,\s*\n\s*label: \(\) => 'TA 的家'/)
   assert.match(source, /ctx\.slots\.inject\('settings\.section\.icon'/)
+  assert.match(source, /ctx\.slots\.inject\('sidebar\.footer\.action'/)
+  assert.match(source, /ctx\.slots\.inject\('tool\.call\.toolview'/)
 })
 
 test('花销卡提供受控的本地清零按钮', () => {
@@ -346,6 +384,19 @@ test('设置导航图标是 16 网格描边房子 + 实心小星，不靠 opacit
   assert.match(icon, /vectorEffect: 'non-scaling-stroke'/)
   assert.match(icon, /fill: 'currentColor'/)
   assert.equal(icon.includes('opacity'), false)
+})
+
+test('旧 USER.md 迁移 / 周更 / 旧 Host 兼容 / ta-review 已彻底删除', () => {
+  const banned = [
+    '迁移', 'MigrationCard', 'legacyUser', 'migrationPaused', 'migration.warnings',
+    'status.migration', '/migration/user', '待确认迁移',
+    'weeklyDay', 'weeklyUpdateEnabled', 'weekdayLabel', 'WEEKDAY_LABELS', '周更',
+    'status.persona', '旧版 Host', '旧版本', '旧 Host', 'Host 端', '升级并重启',
+    'reviewScheduleEnabled', 'reviewSchedule', 'ta-review', 'ta_review',
+  ]
+  for (const needle of banned) {
+    assert.equal(source.includes(needle), false, `client.js 不应再出现：${needle}`)
+  }
 })
 
 test('设置页使用主题 token 而非硬编码颜色', () => {

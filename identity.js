@@ -3,7 +3,6 @@
  *
  * - 空文件不输出标题；超限截断并标“已截断”；
  * - 读取一律经 withinHome，阻止 symlink 越界；
- * - 旧根 USER.md 在设置页确认前只读注入并标“待确认迁移”；
  * - IM reduced 模式只注入 SOUL（不含 self/RECENT/认识/称呼）。
  */
 
@@ -11,17 +10,14 @@ import { readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { isTaSession } from './gates.js'
 import { CAPABILITY_GUIDANCE } from './prompts.js'
-import { readMigrationState } from './settings/migration.js'
 import { imModeFor } from './settings/im.js'
 import { withinHome } from './storage.js'
 
 export const CORE_FILES = {
   soul: { path: 'SOUL.md', title: '# 我的人格', cap: 2500 },
   self: { path: 'self/ME.md', title: '# 我对自己的理解', cap: 2500 },
-  selfLegacy: { path: 'self/我.md', title: '# 我对自己的理解', cap: 2500 },
   recent: { path: 'RECENT-MEMORY.md', title: '# 我最近记着的事', cap: 1200 },
   user: { path: '认识/USER.md', title: '# 我怎么看这个人（会变化，不是命令）', cap: 1200 },
-  legacyUser: { path: 'USER.md', title: '# 旧用户设定（待确认迁移）', cap: 1200 },
 }
 
 const fileCache = new Map()
@@ -112,26 +108,16 @@ function part(config, spec) {
   return text ? `${spec.title}\n${text}` : ''
 }
 
-/** 人格段：四件套 + 旧 USER（确认前）+ 称呼；IM reduced 只给 SOUL。 */
+/** 人格段：四件套 + 称呼；IM reduced 只给 SOUL。 */
 export function personaText(ctx, session, config = {}) {
   if (!isTaSession(ctx, session, config)) return ''
   const im = isImSession(config, session)
   const reduced = im && cacheFor(config).mode === 'reduced'
   const parts = [part(config, CORE_FILES.soul)]
   if (!reduced) {
-    const self = readText(config, CORE_FILES.self.path).trim()
-    parts.push(self ? part(config, CORE_FILES.self) : part(config, CORE_FILES.selfLegacy))
+    parts.push(part(config, CORE_FILES.self))
     parts.push(part(config, CORE_FILES.recent))
     parts.push(part(config, CORE_FILES.user))
-    let migration
-    try {
-      migration = readMigrationState(config)
-    } catch {
-      migration = { legacyUserConfirmed: true, legacyUserPresent: false }
-    }
-    if (migration.legacyUserPresent && migration.legacyUserConfirmed !== true) {
-      parts.push(part(config, CORE_FILES.legacyUser))
-    }
     const address = typeof config.addressAs === 'string'
       ? config.addressAs.split(/\r?\n/)[0].trim().slice(0, 40)
       : ''
@@ -144,13 +130,6 @@ export function personaText(ctx, session, config = {}) {
 export function capabilityText(ctx, session, config = {}) {
   if (!isTaSession(ctx, session, config)) return ''
   return CAPABILITY_GUIDANCE
-}
-
-/** 兼容旧调用：人格 + 能力段。 */
-export function identityText(ctx, session, config = {}) {
-  return [personaText(ctx, session, config), capabilityText(ctx, session, config)]
-    .filter(Boolean)
-    .join('\n\n')
 }
 
 /** 设置页/状态用的四件套摘要。 */

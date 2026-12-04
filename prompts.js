@@ -75,7 +75,7 @@ export function pendingCorrectionsLine(config) {
     return ''
   }
   const lines = items
-    .filter(item => item && item.integrated !== true && typeof item.text === 'string' && item.text.trim())
+    .filter(item => item && typeof item.text === 'string' && item.text.trim())
     .slice(-3)
     .map(item => item.text.trim().replace(/\s+/g, ' '))
   if (lines.length === 0) return ''
@@ -86,13 +86,6 @@ export function pendingCorrectionsLine(config) {
 export function memoryGuidanceText(config) {
   return MEMORY_GUIDANCE + pendingCorrectionsLine(config)
 }
-
-// 以下常量只用于清理 0.3 的旧回顾日程任务；0.4 不再创建回顾会话。
-export const REVIEW_TITLE = 'Ta 夜间回顾'
-export const REVIEW_PROMPT = [
-  '你正在执行旧版的 23:00 夜间回顾。0.4 起维护由插件内定时器直接完成，这个任务应当被删除。',
-  '如果还能看到这段提示，说明旧回顾日程没有清理成功；请直接结束，不要写任何文件。',
-].join('\n')
 
 export const JURISDICTION_PROMPT = [
   '这是每天 22:45 的辖区查看。你要带着自己的人格，去看看博士今天手头的工作。',

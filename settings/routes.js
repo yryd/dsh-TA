@@ -6,7 +6,6 @@
  * 测试和真实请求共用同一套分发逻辑。
  */
 
-import { readFileSync } from 'node:fs'
 import { BODY_LIMIT_BYTES } from './defaults.js'
 import {
   SettingsError, badRequest, conflict, internal, tooLarge, unsupportedMedia,
@@ -15,7 +14,6 @@ import { readPersona, writePersonaField } from './persona.js'
 import { readStatus } from './status.js'
 import { readImState } from './im.js'
 import { editConfigValues, initializeHome, reincarnate } from './lifecycle.js'
-import { readMigrationState, confirmLegacyUser } from './migration.js'
 import { acceptSoulProposal, readProposals, rejectSoulProposal } from '../records.js'
 import { latestRun } from '../maintenance/runs.js'
 import { readMaintenanceState } from '../maintenance/state.js'
@@ -24,14 +22,6 @@ export const ROOT = '/api/dsh-ta'
 
 function notFoundRoute() {
   return new SettingsError(404, 'NOT_FOUND', '未知的设置接口')
-}
-
-function legacyUserContent(config) {
-  try {
-    return readFileSync(`${config.taHome}/USER.md`, 'utf8')
-  } catch {
-    return ''
-  }
 }
 
 function addressFromBody(body) {
@@ -61,9 +51,6 @@ const ROUTES = [
     run: (host, { method, body }) => {
       if (method === 'GET') return readPersona(host.config)
       const write = () => {
-        if (body && typeof body === 'object' && body.user !== undefined) {
-          throw badRequest('PERSONA_FIELD_INVALID', '人设页只编辑 SOUL.md；USER.md 不再由设置页编辑。请使用 {field:"soul", content, revision}')
-        }
         if (body?.field !== 'soul') {
           throw badRequest('PERSONA_FIELD_INVALID', '人设页只编辑 SOUL.md；完整请求体是 {field:"soul", content, revision}')
         }
@@ -115,38 +102,6 @@ const ROUTES = [
       } catch (error) {
         throw mapRecordError(error)
       }
-    },
-  },
-  {
-    pattern: /^\/migration\/user$/,
-    allow: ['GET', 'POST'],
-    run: async (host, { method, body }) => {
-      if (method === 'GET') {
-        const state = readMigrationState(host.config)
-        return {
-          present: state.legacyUserPresent === true,
-          confirmed: state.legacyUserConfirmed === true,
-          content: legacyUserContent(host.config),
-          warnings: state.warnings ?? [],
-        }
-      }
-      if (body?.confirmed !== true) {
-        throw badRequest('CONFIRM_REQUIRED', '需要 confirmed:true 才能确认迁移')
-      }
-      const destination = ['recognize', 'address', 'soul'].includes(body?.destination)
-        ? body.destination
-        : 'recognize'
-      if (destination === 'address') {
-        const addressAs = addressFromBody(body)
-        if (addressAs) await editConfigValues(host, { addressAs })
-        else throw badRequest('ADDRESS_INVALID', '选择“设为称呼”时需要提供 addressAs')
-      }
-      const result = confirmLegacyUser(host.config, {
-        destination,
-        addressAs: body?.addressAs,
-        soulRules: body?.soulRules,
-      })
-      return { ...result, warnings: readMigrationState(host.config).warnings ?? [] }
     },
   },
   {

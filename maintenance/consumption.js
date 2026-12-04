@@ -65,28 +65,3 @@ export function markConsumed(ledger, materialId, target, {
   }
   return entry
 }
-
-/** 素材在消费账本里出现过一次即刷新 lastSeenAt；供收集阶段标记候选使用。 */
-export function touchSeen(ledger, materialId, at = new Date().toISOString()) {
-  if (typeof materialId !== 'string' || !materialId) return null
-  const materials = ledger.materials ??= {}
-  const entry = materials[materialId] ??= { firstRun: null, lastRun: null, lastSeenAt: null, artifacts: {} }
-  entry.lastSeenAt = at
-  return entry
-}
-
-/**
- * 180 天未再出现的素材可以清理。设计上先保留，只提供能力，不自动调用。
- */
-export function pruneConsumption(ledger, { nowMs = Date.now(), maxAgeDays = 180 } = {}) {
-  const cutoff = nowMs - maxAgeDays * 24 * 60 * 60 * 1000
-  const removed = []
-  for (const [materialId, entry] of Object.entries(ledger.materials ?? {})) {
-    const seen = Date.parse(entry?.lastSeenAt ?? '')
-    if (Number.isFinite(seen) && seen < cutoff) {
-      delete ledger.materials[materialId]
-      removed.push(materialId)
-    }
-  }
-  return removed
-}

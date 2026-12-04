@@ -7,8 +7,7 @@ import { normalizeConfig } from '../config.js'
 import { emptyConsumption, markConsumed } from '../maintenance/consumption.js'
 import {
   collectAllMaterials, collectAppraisalMaterials, collectChatMaterials, collectCorrectionMaterials,
-  collectDiaryMaterials, collectNoteMaterials, collectOutingMaterials, formatMaterialsForPrompt,
-  trimMaterialsToBudget,
+  collectNoteMaterials, collectOutingMaterials, formatMaterialsForPrompt, trimMaterialsToBudget,
 } from '../maintenance/collect.js'
 
 const TA_HOME = '/tmp/fake-ta-home'
@@ -225,18 +224,6 @@ test('文件素材：出门、笔记、纠正、情绪', () => {
   assert.deepEqual(appraisals.map(item => item.id), ['appraisal:1'])
 })
 
-test('日记素材可排除当天，并为每周取最近 7 天', () => {
-  const { home, config } = fixture()
-  writeFileSync(join(home, 'diary/2026-12-03.md'), '昨天写下的。')
-  writeFileSync(join(home, 'diary/2026-12-04.md'), '今天写下的。')
-  const materials = collectDiaryMaterials(config, {
-    dates: ['2026-12-03', '2026-12-04'], exclude: new Set(['2026-12-04']),
-  })
-  assert.equal(materials.length, 1)
-  assert.equal(materials[0].id, 'file:diary/2026-12-03.md@' + materials[0].id.split('@')[1])
-  assert.match(materials[0].text, /昨天写下的/)
-})
-
 test('总预算裁剪优先保留非聊天素材，聊天从新到旧', () => {
   const materials = [
     { id: 'note', kind: 'note', chars: 100, text: 'note' },
@@ -257,13 +244,13 @@ test('素材提示词标明已消费与不可信', () => {
   assert.match(text, /已用于 diary\/2026-12-04\.md/)
 })
 
-test('collectAllMaterials 组合日常素材并默认不收集周更', async () => {
+test('collectAllMaterials 组合日常素材', async () => {
   const { home, config } = fixture()
   writeFileSync(join(home, 'notes/note.md'), '一条笔记\n')
   const query = fakeQuery({ sessions: [], eventsBySession: {} })
   const result = await collectAllMaterials({
     config, query, cursors: { version: 1, sessions: {} }, consumption: emptyConsumption(),
-    runDate: RUN_DATE, weekly: false,
+    runDate: RUN_DATE,
   })
   assert.deepEqual(result.materials.map(material => material.kind), ['note'])
   assert.deepEqual(result.warnings, [])

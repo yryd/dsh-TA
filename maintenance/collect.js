@@ -13,8 +13,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { captureMessage } from '../memory/messages.js'
 import {
-  addLocalDays, internalSessionIds, localClockText, localDateText, sha256Revision,
-  startOfLocalDay, withinHome,
+  internalSessionIds, localClockText, localDateText, sha256Revision, startOfLocalDay,
 } from '../storage.js'
 import { advanceCursor, lastSeqOf } from './cursors.js'
 import { consumedTargets } from './consumption.js'
@@ -66,7 +65,7 @@ function headerOf(record) {
  * 返回 { materials, cursors, warnings }；cursors 只在调用方确认整次运行成功后才写回。
  */
 export async function collectChatMaterials({
-  config, query, cursors, consumption, nowMs = Date.now(), runDate, imMode = 'owner', logger,
+  config, query, cursors, consumption, nowMs = Date.now(), runDate, imMode = 'owner',
 }) {
   const warnings = []
   const nextCursors = { version: 1, sessions: { ...(cursors?.sessions ?? {}) } }
@@ -213,19 +212,6 @@ export function collectOutingMaterials(config, { runDate } = {}) {
   return materials
 }
 
-export function collectDiaryMaterials(config, { dates = [], exclude = new Set() } = {}) {
-  const materials = []
-  for (const date of dates) {
-    if (exclude.has(date)) continue
-    const relative = `diary/${date}.md`
-    const text = readTextIfFile(resolve(config.taHome, relative))
-    if (!text) continue
-    const material = fileMaterial(config, relative, text, { kind: 'diary', extra: { date } })
-    if (material) materials.push(material)
-  }
-  return materials
-}
-
 export function collectNoteMaterials(config) {
   const relative = 'notes/note.md'
   const text = readTextIfFile(resolve(config.taHome, relative))
@@ -289,51 +275,6 @@ export function collectAppraisalMaterials(config, { runDate, consumption } = {})
   return materials
 }
 
-/** ReMe 只用于周更：按主题检索，成功结果才成为素材。 */
-export async function collectRemeMaterials(config, topics = [], {
-  limit = 3, timeoutMs = 10_000, logger,
-} = {}) {
-  const materials = []
-  for (const topic of topics) {
-    const query = String(topic ?? '').trim()
-    if (!query) continue
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), timeoutMs)
-    try {
-      const response = await fetch(`${config.remeEndpoint}/search`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ query, limit, min_score: 0 }),
-        signal: controller.signal,
-      })
-      if (!response.ok) continue
-      const data = await response.json()
-      const results = Array.isArray(data?.metadata?.results) ? data.metadata.results : []
-      if (results.length === 0) continue
-      const lines = results.map(item => {
-        const path = item?.path ?? '?'
-        return `${path}\n${String(item?.text ?? '').trim()}`
-      })
-      const text = lines.join('\n\n').trim()
-      if (!text) continue
-      const firstPath = results[0]?.path
-      materials.push({
-        id: typeof firstPath === 'string' && firstPath ? `reme:${firstPath}` : `reme:${hashOf(query)}`,
-        kind: 'reme',
-        chars: text.length,
-        text,
-        untrusted: false,
-        topic: query,
-      })
-    } catch {
-      /* ReMe 不可用不阻塞维护 */
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-  return materials
-}
-
 /**
  * 按总预算裁剪：保留非聊天素材，聊天素材按时间从新到旧吃剩余预算。
  * 返回 { materials, dropped }。
@@ -378,14 +319,12 @@ export function formatMaterialsForPrompt(materials) {
 
 /**
  * 日常维护的素材收集入口。
- * weekly 为 true 时额外收集最近 7 天日记与 ReMe 主题检索结果。
  */
 export async function collectAllMaterials({
   config, query, cursors, consumption, nowMs = Date.now(), runDate, imMode = 'owner',
-  weekly = false, remeTopics = [], logger,
 }) {
   const chat = await collectChatMaterials({
-    config, query, cursors, consumption, nowMs, runDate, imMode, logger,
+    config, query, cursors, consumption, nowMs, runDate, imMode,
   })
   const materials = [
     ...chat.materials,
@@ -394,24 +333,11 @@ export async function collectAllMaterials({
     ...collectOutingMaterials(config, { runDate }),
     ...collectNoteMaterials(config),
   ]
-  const warnings = [...chat.warnings]
-  if (weekly) {
-    const dates = []
-    for (let offset = 1; offset <= 7; offset += 1) dates.push(addLocalDays(runDate, -offset))
-    materials.push(...collectDiaryMaterials(config, { dates, exclude: new Set([runDate]) }))
-    if (remeTopics.length > 0) {
-      try {
-        materials.push(...await collectRemeMaterials(config, remeTopics, { logger }))
-      } catch (error) {
-        warnings.push(`ReMe 素材收集失败：${error?.message ?? error}`)
-      }
-    }
-  }
   const trimmed = trimMaterialsToBudget(materials)
   return {
     materials: trimmed.materials,
     dropped: trimmed.dropped,
     cursors: chat.cursors,
-    warnings,
+    warnings: chat.warnings,
   }
 }

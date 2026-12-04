@@ -9,15 +9,13 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { SettingsError, badRequest, conflict } from './errors.js'
 import {
   assertDestroyableHome, ensureHome, isTaHome, physicalPath, validateHomePath,
   validateNewHome,
 } from './home.js'
-import { removeReviewSchedule } from './schedule.js'
-import { migrateHome } from './migration.js'
 
 const QUIESCE_TIMEOUT_MS = 10_000
 
@@ -98,26 +96,7 @@ function samePath(left, right) {
   return physicalPath(left) === physicalPath(right)
 }
 
-/**
- * 老家的判定：SOUL.md 非空，并且根 USER.md 或 认识/USER.md 至少一个非空。
- * 0.3 之前的老家没有 .ta-home 标记，只能靠人设文件认出来。
- */
-function hasPersona(home) {
-  const nonEmpty = name => {
-    try {
-      const file = join(home, name)
-      return statSync(file).isFile() && readFileSync(file, 'utf8').trim() !== ''
-    } catch {
-      return false
-    }
-  }
-  return nonEmpty('SOUL.md') && (nonEmpty('USER.md') || nonEmpty('认识/USER.md'))
-}
-
-/**
- * 已初始化 = 目录存在，并且带有有效 .ta-home 标记，或者已经有人设文件。
- * 后者用于 0.3.0 之前创建、缺少标记的老家：必须被认成“已有 TA”，不能被当成空目录。
- */
+/** 已初始化 = 目录存在，并且带有有效的 .ta-home 标记。 */
 function isInitializedHome(home) {
   if (typeof home !== 'string' || !home) return false
   try {
@@ -125,7 +104,7 @@ function isInitializedHome(home) {
   } catch {
     return false
   }
-  return isTaHome(home) || hasPersona(home)
+  return isTaHome(home)
 }
 
 function configEditorOf(host) {
@@ -270,12 +249,11 @@ export async function initializeHome(host, input) {
       const ensured = ensureHome(currentHome)
       const runtime = host?.runtime
       if (runtime && typeof runtime.start === 'function' && runtime.running !== true) runtime.start()
-      const migration = await migrateHome({ config: host.config, ctx: host.ctx, logger: loggerOf(host) })
       info(host, `TA 的家已存在，补齐标记/模板：${ensured.path}`)
       return {
         ...ensureResult(ensured.path, ensured),
         configChanged: false,
-        warnings: migration.warnings ?? [],
+        warnings: [],
       }
     }
 
@@ -300,8 +278,6 @@ export async function initializeHome(host, input) {
       await editTaHome(host, ensured.path)
     }
     rebindRuntime(host)
-    const migration = await migrateHome({ config: host.config, ctx: host.ctx, logger: loggerOf(host) })
-    warnings.push(...(migration.warnings ?? []))
     info(host, `TA 的家已初始化：${ensured.path}`)
     return {
       ...ensureResult(ensured.path, ensured),
@@ -350,12 +326,6 @@ export async function reincarnate(host, input) {
       await editTaHome(host, target.path)
       configChanged = true
       rebindRuntime(host)
-      const migration = await migrateHome({ config: host.config, ctx: host.ctx, logger: loggerOf(host) })
-      warnings.push(...(migration.warnings ?? []))
-      if (!samePath(oldHome, target.path)) {
-        const removed = await removeReviewSchedule(host.ctx, oldHome, loggerOf(host))
-        warnings.push(...(removed.warnings ?? []))
-      }
       if (deleteOldHome) {
         try {
           await waitRuntimeIdle(host)

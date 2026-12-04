@@ -89,7 +89,6 @@ test('ta_correction_record 写入 pending 并对重复纠正去重', async t => 
   const ledger = JSON.parse(readFileSync(join(home, 'state/pending-corrections.json'), 'utf8'))
   assert.equal(ledger.items.length, 1)
   assert.equal(ledger.items[0].kind, 'preference')
-  assert.equal(ledger.items[0].integrated, false)
 })
 
 test('ta_soul_propose 只写队列，带 baseRevision 与 pending 状态', async t => {

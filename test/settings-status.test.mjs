@@ -91,17 +91,12 @@ test('状态从文件和配置派生，且不写任何文件', async t => {
   assert.equal(status.homeMarked, true)
   assert.equal(status.writable, true)
   assert.equal(status.existing, true)
-  assert.deepEqual(status.persona, {
-    soul: true,
-    soulChars: '人格文本'.length,
-    soulBudget: PERSONA_BUDGETS.soul,
-    soulTruncated: false,
-  })
+  assert.equal(status.core.soul.exists, true)
+  assert.equal(status.core.soul.chars, '人格文本'.length)
   assert.equal(status.core.user.exists, true)
   assert.equal(status.core.user.chars, '用户文本'.length)
   assert.deepEqual(status.generated, { diaryCount: 3, latestDiary: '2026-12-03' })
   assert.equal(status.maintenance.enabled, false)
-  assert.equal(status.migration.legacyUserPresent, false)
   assert.deepEqual(status.soulProposals, { pending: 0 })
   assert.equal(status.reme.state, 'connected')
   assert.equal(status.reme.endpoint, reme.endpoint)
@@ -122,12 +117,7 @@ test('空人设或家不存在时派生为 uninitialized', async t => {
   assert.equal(empty.existing, true)
   assert.equal(empty.homeMarked, false)
   assert.equal(empty.writable, true)
-  assert.deepEqual(empty.persona, {
-    soul: false,
-    soulChars: 0,
-    soulBudget: PERSONA_BUDGETS.soul,
-    soulTruncated: false,
-  })
+  assert.equal(empty.core.soul.exists, false)
   assert.deepEqual(empty.generated, { diaryCount: 0, latestDiary: null })
 
   const missingHome = join(root, 'missing-home')
@@ -138,7 +128,6 @@ test('空人设或家不存在时派生为 uninitialized', async t => {
   assert.equal(missing.existing, false)
   assert.equal(missing.homeMarked, false)
   assert.equal(missing.writable, false)
-  assert.equal(missing.persona.soulChars, 0)
   assert.equal(missing.generated.diaryCount, 0)
   // 状态派生不能顺手创建家目录。
   assert.equal(existsSync(missingHome), false)
@@ -151,7 +140,7 @@ test('家已标记但人设为空时仍视为已初始化', async t => {
   assert.equal(status.lifecycle, 'initialized')
   assert.equal(status.existing, true)
   assert.equal(status.homeMarked, true)
-  assert.equal(status.persona.soul, false)
+  assert.equal(status.core.soul.exists, false)
   assert.equal(status.core.user.exists, false)
 })
 

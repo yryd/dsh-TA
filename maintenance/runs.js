@@ -45,26 +45,3 @@ export function appendRun(config, run) {
 export function latestRun(config) {
   return readRuns(config).at(-1) ?? null
 }
-
-/**
- * 最近 days 天内的 artifacts，按 sourceIds 分组返回。
- * 周更用它做同源判断：同一 source 只算一次。
- */
-export function recentSourceBundles(config, { days = 7, nowMs = Date.now() } = {}) {
-  const since = nowMs - days * 24 * 60 * 60 * 1000
-  const bundles = new Map()
-  for (const run of readRuns(config)) {
-    const time = Date.parse(run?.finishedAt ?? run?.startedAt ?? '')
-    if (!Number.isFinite(time) || time < since) continue
-    for (const stage of Array.isArray(run.stages) ? run.stages : []) {
-      const artifact = typeof stage?.artifact === 'string' ? stage.artifact : null
-      if (!artifact || stage.status !== 'ok') continue
-      for (const sourceId of Array.isArray(stage.sourceIds) ? stage.sourceIds : []) {
-        const entry = bundles.get(sourceId) ?? { sourceId, artifacts: [] }
-        if (!entry.artifacts.includes(artifact)) entry.artifacts.push(artifact)
-        bundles.set(sourceId, entry)
-      }
-    }
-  }
-  return [...bundles.values()]
-}

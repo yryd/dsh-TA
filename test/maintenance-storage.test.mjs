@@ -7,9 +7,9 @@ import { normalizeConfig } from '../config.js'
 import {
   acquireMaintenanceLock, maintenanceLockPath, readMaintenanceLock, releaseMaintenanceLock,
 } from '../maintenance/lock.js'
-import { appendRun, latestRun, readRuns, recentSourceBundles, RUNS_LIMIT } from '../maintenance/runs.js'
+import { appendRun, latestRun, readRuns, RUNS_LIMIT } from '../maintenance/runs.js'
 import {
-  consumedTargets, emptyConsumption, isConsumedFor, markConsumed, pruneConsumption,
+  consumedTargets, emptyConsumption, isConsumedFor, markConsumed,
   readConsumption, writeConsumption,
 } from '../maintenance/consumption.js'
 
@@ -92,28 +92,6 @@ test('runs.jsonl 损坏行被跳过', () => {
   assert.deepEqual(readRuns(config).map(run => run.runId), ['a', 'b'])
 })
 
-test('周更按 sourceId 归并最近 7 天的 artifacts', () => {
-  const { config } = fixture()
-  const now = Date.now()
-  appendRun(config, {
-    runId: 'run-1',
-    finishedAt: new Date(now - 2 * 86_400_000).toISOString(),
-    stages: [
-      { stage: 'diary', status: 'ok', artifact: 'diary/2026-12-02.md', sourceIds: ['chat:s1:2026-12-02', 'outing:x'] },
-      { stage: 'recent', status: 'ok', artifact: 'RECENT-MEMORY.md', sourceIds: ['chat:s1:2026-12-02'] },
-      { stage: 'self', status: 'failed', artifact: 'self/ME.md', sourceIds: ['chat:s1:2026-12-02'] },
-    ],
-  })
-  appendRun(config, {
-    runId: 'run-old',
-    finishedAt: new Date(now - 30 * 86_400_000).toISOString(),
-    stages: [{ stage: 'diary', status: 'ok', artifact: 'diary/old.md', sourceIds: ['chat:old:2026-11-01'] }],
-  })
-  const bundles = recentSourceBundles(config, { nowMs: now })
-  assert.deepEqual(bundles.map(item => item.sourceId).sort(), ['chat:s1:2026-12-02', 'outing:x'])
-  assert.deepEqual(bundles.find(item => item.sourceId === 'chat:s1:2026-12-02').artifacts.sort(), ['RECENT-MEMORY.md', 'diary/2026-12-02.md'])
-})
-
 test('消费账本按 (素材, 目标文件) 记账', () => {
   const ledger = emptyConsumption()
   markConsumed(ledger, 'chat:s1:2026-12-04', 'diary/2026-12-04.md', { runId: 'run-1' })
@@ -124,7 +102,7 @@ test('消费账本按 (素材, 目标文件) 记账', () => {
   assert.equal(ledger.materials['chat:s1:2026-12-04'].firstRun, 'run-1')
 })
 
-test('消费账本读写与 180 天清理', () => {
+test('消费账本读写', () => {
   const { config, home } = fixture()
   const ledger = emptyConsumption()
   markConsumed(ledger, 'old', 'diary/old.md', { at: new Date(Date.now() - 200 * 86_400_000).toISOString() })
@@ -132,7 +110,6 @@ test('消费账本读写与 180 天清理', () => {
   writeConsumption(config, ledger)
   const loaded = readConsumption(config)
   assert.equal(loaded.materials.new.artifacts['diary/new.md'].runId, 'run-2')
-  assert.deepEqual(pruneConsumption(loaded), ['old'])
   const onDisk = JSON.parse(readFileSync(join(home, 'state/material-consumption.json'), 'utf8'))
   assert.ok(onDisk.materials.new)
   writeFileSync(join(home, 'state/material-consumption.json'), '{bad')

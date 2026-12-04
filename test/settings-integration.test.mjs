@@ -26,7 +26,6 @@ import {
   DEFAULT_SOUL_TEMPLATE, DEFAULT_USER_TEMPLATE, HOME_MARKER,
 } from '../settings/defaults.js'
 import { createLifecycleQueue } from '../settings/lifecycle.js'
-import { REVIEW_TITLE } from '../prompts.js'
 import { dispatch } from '../settings/routes.js'
 
 // ---------------------------------------------------------------------------
@@ -144,7 +143,7 @@ function makeRuntime(getHome) {
   }
 }
 
-function createWorld(t, { initialSchedule = [], reviewScheduleEnabled = true } = {}) {
+function createWorld(t, { initialSchedule = [] } = {}) {
   const root = mkdtempSync(join(SANDBOX_HOME, 'world-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
 
@@ -153,7 +152,6 @@ function createWorld(t, { initialSchedule = [], reviewScheduleEnabled = true } =
     remeEndpoint: 'http://127.0.0.1:1', // 不可达回环地址：不触碰真实 ReMe
     imConnectDir: join(root, 'im-connect'),
     timezone: 'Asia/Shanghai',
-    reviewScheduleEnabled,
   }
   const config = normalizeConfig(raw)
   const schedule = makeSchedule(initialSchedule)
@@ -217,34 +215,11 @@ function readHomeFile(home, name) {
   return readFileSync(join(home, name), 'utf8')
 }
 
-function reviewTasks(schedule) {
-  return schedule.items.filter(item => item.title === REVIEW_TITLE)
-}
-
-/** 断言每个回顾任务都由真实模板创建（防止测试空跑）。 */
-function assertReviewTask(entry, cwd) {
-  assert.equal(entry.title, REVIEW_TITLE)
-  assert.equal(entry.status, 'active')
-  assert.deepEqual(entry.target.kind, 'new_once')
-  assert.equal(entry.target.create.cwd, cwd)
-}
-
-// ---------------------------------------------------------------------------
-// 主流程
-// ---------------------------------------------------------------------------
-
 test('完整生命周期：未初始化 → 初始化 → 人设 revision → 转生', async t => {
-  const world = createWorld(t, { initialSchedule: [clone(USER_TASK)] })
+  const world = createWorld(t)
   const { host, config, runtime, schedule, editor, root } = world
   const home = join(root, 'ta-home')
   const newHome = join(root, 'ta-home-2')
-  const otherReview = {
-    id: 'other-review',
-    title: REVIEW_TITLE,
-    status: 'active',
-    target: { kind: 'new_once', create: { cwd: join(root, 'other-home') } },
-  }
-  schedule.items.push(otherReview)
 
   // 1. 初始状态：配置里的家不存在 → 未初始化。
   const initial = await callOk(host, 'GET', '/status')
@@ -253,8 +228,7 @@ test('完整生命周期：未初始化 → 初始化 → 人设 revision → �
   assert.equal(initial.existing, false)
   assert.equal(initial.homeMarked, false)
   assert.equal(initial.home, join(root, 'configured-home'))
-  assert.equal(initial.persona.soul, false)
-  assert.equal(initial.core.user, undefined)
+  assert.equal(initial.core.soul, undefined)
 
   // 2. 初始化：请求路径与配置不同 → 建家、写模板、改配置、rebind、建回顾任务。
   const init = await callOk(host, 'POST', '/home/init', { path: home })
@@ -291,9 +265,9 @@ test('完整生命周期：未初始化 → 初始化 → 人设 revision → �
   assert.equal(ready.home, home)
   assert.equal(ready.homeMarked, true)
   assert.equal(ready.writable, true)
-  assert.equal(ready.persona.soul, true)
+  assert.equal(ready.core.soul.exists, true)
   assert.equal(ready.core.user.exists, true)
-  assert.equal(ready.persona.soulChars, DEFAULT_SOUL_TEMPLATE.trim().length)
+  assert.equal(ready.core.soul.chars, DEFAULT_SOUL_TEMPLATE.trim().length)
   assert.equal(host.lifecycle.operation, null)
 
   // 3. 人设：GET 拿 revision → PUT 成功 → 旧 revision 返回 409 且不覆盖。
@@ -320,7 +294,7 @@ test('完整生命周期：未初始化 → 初始化 → 人设 revision → �
   // 冲突保存绝不能覆盖磁盘内容。
   assert.equal(readHomeFile(home, 'SOUL.md'), nextSoul)
   const afterConflict = await callOk(host, 'GET', '/status')
-  assert.equal(afterConflict.persona.soulChars, nextSoul.trim().length)
+  assert.equal(afterConflict.core.soul.chars, nextSoul.trim().length)
 
   // 4. 转生：新家建立、旧家保留、配置切换、stop 先于 start、回顾任务迁移。
   const callsBeforeReincarnate = runtime.calls.length
@@ -352,26 +326,6 @@ test('完整生命周期：未初始化 → 初始化 → 人设 revision → �
   assert.equal(runtime.running, true)
   assert.equal(host.lifecycle.operation, null)
 
-  // 0.4：不创建新回顾任务；旧家的回顾任务删除；用户任务与其他家的任务保留。
-  assert.equal(schedule.items.some(item => item.id === USER_TASK.id), true)
-  assert.equal(schedule.items.some(item => item.id === otherReview.id), true)
-  const reviewsAfterReincarnate = reviewTasks(schedule)
-  assert.equal(
-    reviewsAfterReincarnate.some(item => item.target.create.cwd === home),
-    false,
-    '旧家的回顾任务必须被删除',
-  )
-  assert.equal(
-    reviewsAfterReincarnate.some(item => item.target.create.cwd === newHome),
-    false,
-    '0.4 不再创建回顾任务',
-  )
-  // 其他家的回顾任务不能被误删。
-  assert.equal(
-    reviewsAfterReincarnate.filter(item => item.target.create.cwd === join(root, 'other-home')).length,
-    1,
-  )
-
   const statusAfterReincarnate = await callOk(host, 'GET', '/status')
   assert.equal(statusAfterReincarnate.home, newHome)
   assert.equal(statusAfterReincarnate.initialized, true)
@@ -389,16 +343,16 @@ test('完整生命周期：未初始化 → 初始化 → 人设 revision → �
 // 已有 TA 的升级路径
 // ---------------------------------------------------------------------------
 
-test('已有 TA 家：初始化只补标记和缺失目录，不覆盖 SOUL/USER，也不写配置', async t => {
+test('已有目录无 marker：确认接管只补标记和缺失目录，不覆盖已有文件', async t => {
   const world = createWorld(t)
   const { host, runtime, editor, root } = world
   const home = join(root, 'existing-home')
   mkdirSync(home, { recursive: true })
   writeFileSync(join(home, 'SOUL.md'), '我自己写的灵魂\n')
   writeFileSync(join(home, 'USER.md'), '我自己写的档案\n')
-  world.raw.taHome = home // 模拟 0.2.0 老用户：配置已经指向这个家
+  world.raw.taHome = home // 配置已经指向这个目录
 
-  const result = await callOk(host, 'POST', '/home/init', { path: home })
+  const result = await callOk(host, 'POST', '/home/init', { path: home, confirmAdopt: true })
   assert.equal(result.initialized, true)
   assert.equal(result.configChanged, false)
   assert.equal(result.marked, true)
@@ -409,7 +363,7 @@ test('已有 TA 家：初始化只补标记和缺失目录，不覆盖 SOUL/USER
   for (const dir of ['diary', 'notes', '认识', 'outings', 'inbox', 'state']) {
     assert.equal(existsSync(join(home, dir)), true, `老用户升级应补齐目录 ${dir}`)
   }
-  assert.deepEqual(runtime.calls, [{ op: 'start', home }], 'runtime 未运行时应直接 start')
+  assert.deepEqual(runtime.calls, [{ op: 'rebind', home }, { op: 'stop', home }, { op: 'start', home }], '确认接管后 rebind 一次')
 
   const status = await callOk(host, 'GET', '/status')
   assert.equal(status.initialized, true)
@@ -455,10 +409,7 @@ test('生命周期写操作串行：两次转生按调用顺序执行，不交�
 
   const status = await callOk(host, 'GET', '/status')
   assert.equal(status.home, homeC)
-  assert.equal(status.initialized, true)
-  const reviews = reviewTasks(world.schedule)
-  assert.equal(reviews.length, 0, '0.4 不再为任何家创建回顾任务')
-})
+  assert.equal(status.initialized, true)})
 
 test('configEditor 抛错时转生失败并恢复旧 runtime，队列仍可继续转生', async t => {
   const world = createWorld(t)
