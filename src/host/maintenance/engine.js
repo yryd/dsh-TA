@@ -17,6 +17,7 @@ import { readSessionCursors, writeSessionCursors } from './cursors.js'
 import { acquireMaintenanceLock, releaseMaintenanceLock } from './lock.js'
 import { MaintenanceLlm } from './llm.js'
 import { TARGET_SPECS, soulValueSection } from './prompts.js'
+import { appendCompletion } from './completions.js'
 import {
   beginRun, evaluateMaintenance, finishRun, markWeeklyResult, readMaintenanceState, runIdFor,
   weeklyDue, writeMaintenanceState,
@@ -79,11 +80,15 @@ export class MaintenanceEngine {
     this.timer = timer
   }
 
+  /** 官方 schedule 接管后停掉插件内定时器，但保留引擎供工具/手动运行。 */
+  stopTimer() {
+    if (!this.timer) return
+    clearInterval(this.timer)
+    this.timer = null
+  }
+
   stop() {
-    if (this.timer) {
-      clearInterval(this.timer)
-      this.timer = null
-    }
+    this.stopTimer()
     try {
       this.controller?.abort()
     } catch {
@@ -135,7 +140,7 @@ export class MaintenanceEngine {
   }
 
   /** 手动/定时触发：立刻返回 { started, runId }，运行在后台继续。 */
-  runNow({ nowMs = this.now(), reason = 'manual', evaluation, forceProfile = false } = {}) {
+  runNow({ nowMs = this.now(), reason = 'manual', evaluation, forceProfile = false, triggerSessionId = null } = {}) {
     if (this.isRunning()) return { started: false, reason: 'running' }
     const selection = this.llm.available()
     if (!selection) {
@@ -147,7 +152,7 @@ export class MaintenanceEngine {
     }
     const runDate = evaluation?.runDate ?? localDateText(this.config, nowMs)
     const runId = runIdFor(this.config, nowMs)
-    const promise = this.execute({ runId, runDate, nowMs, reason, forceProfile })
+    const promise = this.execute({ runId, runDate, nowMs, reason, forceProfile, triggerSessionId })
     this.running = promise
     void promise.finally(() => {
       if (this.running === promise) this.running = null
@@ -158,7 +163,7 @@ export class MaintenanceEngine {
   /**
    * 完整运行。所有失败都落到 runs.jsonl 与 maintenance-state，不向上抛。
    */
-  async execute({ runId, runDate, nowMs, reason, forceProfile = false }) {
+  async execute({ runId, runDate, nowMs, reason, forceProfile = false, triggerSessionId = null }) {
     const config = this.config
     const controller = new AbortController()
     this.controller = controller
@@ -362,6 +367,20 @@ export class MaintenanceEngine {
         this.warn(`维护状态写入失败：${describe(error)}`)
       }
       releaseMaintenanceLock(config, runId)
+      if (triggerSessionId) {
+        try {
+          appendCompletion(config, {
+            sessionId: triggerSessionId,
+            runId,
+            runDate,
+            status: run.status,
+            success,
+            finishedAt,
+          })
+        } catch (error) {
+          this.warn(`维护完成记录写入失败：${describe(error)}`)
+        }
+      }
       this.controller = null
     }
     return { runId, runDate, status: run.status, success: run.status === 'ok', stages: run.stages }

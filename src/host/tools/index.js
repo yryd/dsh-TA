@@ -1,7 +1,8 @@
-import { isTaSession } from '../gates.js'
+import { isMaintenanceSession, isTaSession } from '../gates.js'
 import { stickerTool } from '../stickers/tool.js'
 import { createReadTools } from './read.js'
 import { createWriteTools } from './write.js'
+import { stringTool } from './shared.js'
 
 const SAFE_INHERITED_TOOLS = [
   'read',
@@ -23,6 +24,34 @@ function buildTools(ctx, config) {
   const sticker = stickerTool(ctx, config)
   if (sticker) tools.push(sticker)
   return tools
+}
+
+
+function maintenanceTool(runtime) {
+  return stringTool(
+    'ta_maintenance_run',
+    'Run the deterministic TA maintenance pipeline once (collect, emotion, diary, RECENT, weekly self/认识 when due). This is the only allowed action in a maintenance trigger session.',
+    { type: 'object', additionalProperties: false, properties: {} },
+    async (_args, exec) => {
+      if (!runtime) return '维护运行时不可用。'
+      const sessionId = exec?.agent?.session?.id
+      const started = runtime.runMaintenanceNow({ reason: 'schedule', triggerSessionId: sessionId })
+      if (!started?.started) return `维护未启动：${started?.reason ?? 'unknown'}`
+      const result = await runtime.whenIdle()
+      return JSON.stringify({
+        runId: result?.runId ?? started.runId,
+        status: result?.status ?? 'unknown',
+        success: result?.success === true,
+        stages: Array.isArray(result?.stages)
+          ? result.stages.map(stage => ({ stage: stage.stage, status: stage.status }))
+          : [],
+      })
+    },
+  )
+}
+
+export function buildMaintenanceTools(runtime) {
+  return [maintenanceTool(runtime)]
 }
 
 export function disposeToolSet(agentId) {
@@ -54,11 +83,30 @@ function presetOf(ctx, session) {
   }
 }
 
-export function syncAgent(ctx, agent, config) {
+export function syncAgent(ctx, agent, config, runtime) {
   if (!agent?.session) return
-  const want = isTaSession(ctx, agent.session, config)
+  const maintenance = isMaintenanceSession(ctx, agent.session, config)
+  const want = maintenance || isTaSession(ctx, agent.session, config)
   const existing = toolSets.get(agent.id)
   if (want && !existing) {
+    if (maintenance) {
+      const disposers = []
+      for (const tool of buildMaintenanceTools(runtime)) {
+        if (hasTool(agent, tool.name)) continue
+        try {
+          disposers.push(agent.ctx.tools.register(tool))
+        } catch {
+          /* 维护工具注册失败时不注册其他工具 */
+        }
+      }
+      try {
+        disposers.push(agent.ctx.tools.restrict({ allow: ['ta_maintenance_run'] }))
+      } catch {
+        /* restriction is best effort */
+      }
+      toolSets.set(agent.id, disposers)
+      return
+    }
     // 0.4 只保留 ta 预设；旧 ta-review 会话不再注册任何写工具。
     if (presetOf(ctx, agent.session) !== 'ta') return
     const disposers = []

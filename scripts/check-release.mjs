@@ -32,7 +32,7 @@ const required = [
   'src/host/settings/routes.js', 'src/host/settings/http.js', 'src/host/settings/lifecycle.js',
   'src/host/maintenance/state.js', 'src/host/maintenance/lock.js', 'src/host/maintenance/runs.js',
   'src/host/maintenance/consumption.js', 'src/host/maintenance/cursors.js', 'src/host/maintenance/collect.js',
-  'src/host/maintenance/llm.js', 'src/host/maintenance/engine.js', 'src/host/maintenance/stages.js', 'src/host/maintenance/prompts.js',
+  'src/host/maintenance/llm.js', 'src/host/maintenance/engine.js', 'src/host/maintenance/stages.js', 'src/host/maintenance/prompts.js', 'src/host/maintenance/completions.js', 'src/host/maintenance/schedule.js', 'src/host/maintenance/session-cleanup.js', 'src/host/maintenance/session-watcher.js',
 ]
 for (const file of required) {
   if (!existsSync(join(root, file))) fail(`缺少发布文件: ${file}`)

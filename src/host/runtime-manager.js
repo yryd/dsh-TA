@@ -9,6 +9,7 @@ import {
   startDreamClock, startHeartbeat, startJurisdictionOuting, startOutingCleanup,
 } from './runtime.js'
 import { MaintenanceEngine } from './maintenance/engine.js'
+import { ensureMaintenanceSchedule, removeMaintenanceSchedule } from './maintenance/schedule.js'
 
 function isExistingDirectory(path) {
   try {
@@ -71,13 +72,50 @@ class RuntimeHandle {
       }
     }
     // 维护引擎与 Capture/心跳共用同一次 runtime 生命周期：换家前先停它并等待 idle。
+    // 引擎始终创建：官方 schedule 负责触发时只停插件内定时器，工具仍可调用引擎。
+    this.scheduleActive = false
+    this.schedulePending = false
     try {
-      // 引擎始终创建：开关是 volatile 配置，运行中关闭/打开都要立即生效。
       this.engine = new MaintenanceEngine({ ctx, config, logger: this.logger })
-      this.engine.start()
+      this.attachSchedule()
     } catch (cause) {
       this.logger?.warn?.(`[dsh-ta] 维护引擎不可用：${cause instanceof Error ? cause.message : String(cause)}`)
     }
+  }
+
+
+  /** 有官方 schedule 就让 schedule 触发；没有就退回插件内定时器。 */
+  attachSchedule() {
+    if (this.disposed || this.scheduleActive || this.schedulePending) return
+    const schedule = this.ctx.get?.('schedule')
+    if (!schedule?.catalog) {
+      try { this.engine?.start() } catch { /* engine start is best effort */ }
+      return
+    }
+    this.schedulePending = true
+    void ensureMaintenanceSchedule(this.ctx, this.config)
+      .then(result => {
+        if (this.disposed) {
+          // ensure 可能晚于 dispose 完成；把刚建出来的任务再清掉，避免留下无工具可用
+          // 的“TA 维护”任务。
+          try { void removeMaintenanceSchedule(this.ctx) } catch { /* best effort */ }
+          return
+        }
+        if (result?.active) {
+          this.scheduleActive = true
+          this.engine?.stopTimer()
+        } else {
+          this.scheduleActive = false
+          this.engine?.start()
+        }
+      })
+      .catch(cause => {
+        if (this.disposed) return
+        this.scheduleActive = false
+        this.logger?.warn?.(`[dsh-ta] schedule 维护任务不可用，退回插件内定时器：${cause instanceof Error ? cause.message : String(cause)}`)
+        try { this.engine?.start() } catch { /* best effort */ }
+      })
+      .finally(() => { this.schedulePending = false })
   }
 
   handle(session, event) {
@@ -92,6 +130,8 @@ class RuntimeHandle {
   dispose() {
     if (this.disposed) return
     this.disposed = true
+    // 插件卸载/换家时移除官方任务，避免留下没有工具可用的空会话任务。
+    try { void removeMaintenanceSchedule(this.ctx) } catch { /* best effort */ }
     try {
       this.capture?.dispose()
     } catch {
@@ -125,7 +165,8 @@ class RuntimeHandle {
   }
 
   maintenanceStatus() {
-    return this.engine?.status() ?? null
+    const status = this.engine?.status()
+    return status ? { ...status, scheduleMode: this.scheduleActive ? 'official' : 'timer' } : null
   }
 }
 
@@ -166,6 +207,10 @@ export class RuntimeManager {
     return this.current?.maintenanceStatus() ?? null
   }
 
+  attachSchedule() {
+    this.current?.attachSchedule?.()
+  }
+
   start() {
     if (this.current && !this.current.disposed) return this.current
     this.current = new RuntimeHandle({ ctx: this.ctx, config: this.config, logger: this.logger })
@@ -185,6 +230,41 @@ export class RuntimeManager {
   rebind() {
     this.stop()
     return this.start()
+  }
+
+
+  /** 有官方 schedule 就让 schedule 触发；没有就退回插件内定时器。 */
+  attachSchedule() {
+    if (this.disposed || this.scheduleActive || this.schedulePending) return
+    const schedule = this.ctx.get?.('schedule')
+    if (!schedule?.catalog) {
+      try { this.engine?.start() } catch { /* engine start is best effort */ }
+      return
+    }
+    this.schedulePending = true
+    void ensureMaintenanceSchedule(this.ctx, this.config)
+      .then(result => {
+        if (this.disposed) {
+          // ensure 可能晚于 dispose 完成；把刚建出来的任务再清掉，避免留下无工具可用
+          // 的“TA 维护”任务。
+          try { void removeMaintenanceSchedule(this.ctx) } catch { /* best effort */ }
+          return
+        }
+        if (result?.active) {
+          this.scheduleActive = true
+          this.engine?.stopTimer()
+        } else {
+          this.scheduleActive = false
+          this.engine?.start()
+        }
+      })
+      .catch(cause => {
+        if (this.disposed) return
+        this.scheduleActive = false
+        this.logger?.warn?.(`[dsh-ta] schedule 维护任务不可用，退回插件内定时器：${cause instanceof Error ? cause.message : String(cause)}`)
+        try { this.engine?.start() } catch { /* best effort */ }
+      })
+      .finally(() => { this.schedulePending = false })
   }
 
   handle(session, event) {

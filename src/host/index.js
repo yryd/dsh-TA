@@ -13,6 +13,7 @@ import { isTaSession } from './gates.js'
 import { createLifecycleQueue } from './settings/lifecycle.js'
 import { mountSettingsRoutes } from './settings/http.js'
 import { RuntimeManager } from './runtime-manager.js'
+import { MaintenanceSessionWatcher } from './maintenance/session-watcher.js'
 import { IM_GUIDANCE, memoryGuidanceText } from './prompts.js'
 import { isImSession } from './identity.js'
 import { UsageLedger } from './usage/ledger.js'
@@ -27,6 +28,7 @@ export const inject = ['systemPrompt', 'agentPresets', 'agents']
 
 export function apply(ctx, input = {}) {
   const config = normalizeConfig(input)
+  let runtime
 
   if (typeof ctx.inject === 'function') {
     ctx.inject(['settings'], (settingsCtx) => {
@@ -98,13 +100,13 @@ export function apply(ctx, input = {}) {
   })
 
   ctx.on('agent/created', ({ agent }) => {
-    try { syncAgent(ctx, agent, config) } catch { /* never fail the host for an adapter */ }
+    try { if (runtime) syncAgent(ctx, agent, config, runtime) } catch { /* never fail the host for an adapter */ }
   })
 
   ctx.on('agent-preset/selected', (sessionId) => {
     try {
       const agent = ctx.agents.get(sessionId)
-      if (agent) syncAgent(ctx, agent, config)
+      if (agent && runtime) syncAgent(ctx, agent, config, runtime)
     } catch { /* never fail the host for an adapter */ }
   })
 
@@ -114,17 +116,27 @@ export function apply(ctx, input = {}) {
 
   // Runtime owns Capture, Outbox and every timer that is bound to TA_HOME. A
   // lifecycle operation stops it, changes the config, then starts a new one.
-  const runtime = new RuntimeManager({ ctx, config, logger: ctx.logger })
+  runtime = new RuntimeManager({ ctx, config, logger: ctx.logger })
   try { runtime.start() } catch { /* identity/tools must still load */ }
+  const watcher = new MaintenanceSessionWatcher({ ctx, config, logger: ctx.logger })
+  try { watcher.start() } catch { /* 恢复清理失败不影响主流程 */ }
   ctx.on('session/event', (session, event) => {
     try { runtime.handle(session, event) } catch { /* adapter diagnostics must not stop sessions */ }
+    try { watcher.handle(session, event) } catch { /* cleanup must not stop sessions */ }
   })
   ctx.on('session/disposed', session => {
     try { runtime.handleDispose(session) } catch { /* noop */ }
   })
+  // schedule 服务可能晚于本插件就绪；就绪后把维护触发切到官方 schedule。
+  if (typeof ctx.inject === 'function') {
+    try { ctx.inject(['schedule'], () => { try { runtime.attachSchedule?.() } catch { /* fallback timer */ } }) } catch { /* optional */ }
+  }
   if (typeof ctx.effect === 'function') {
     try {
-      ctx.effect(() => () => runtime.stop(), 'dsh-ta runtime')
+      ctx.effect(() => () => {
+        watcher.dispose()
+        runtime.stop()
+      }, 'dsh-ta runtime')
     } catch {
       /* runtime still works until process exit */
     }
@@ -156,6 +168,6 @@ export function apply(ctx, input = {}) {
 
   // HMR/reload: agents that already exist never emit agent/created again.
   try {
-    for (const agent of ctx.agents.list()) syncAgent(ctx, agent, config)
+    for (const agent of ctx.agents.list()) syncAgent(ctx, agent, config, runtime)
   } catch { /* never fail the host for an adapter */ }
 }

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { normalizeConfig } from '../src/host/config.js'
 import { MaintenanceEngine } from '../src/host/maintenance/engine.js'
 import { readConsumption } from '../src/host/maintenance/consumption.js'
+import { latestCompletion } from '../src/host/maintenance/completions.js'
 import { readMaintenanceState } from '../src/host/maintenance/state.js'
 import { readRuns } from '../src/host/maintenance/runs.js'
 import { acquireMaintenanceLock } from '../src/host/maintenance/lock.js'
@@ -251,6 +252,16 @@ test('非周更日可用 forceProfile 立即整理人物与自我', async () => 
   assert.match(readFileSync(join(home, '认识/USER.md'), 'utf8'), /我认识的这个人/)
   assert.match(readFileSync(join(home, 'self/ME.md'), 'utf8'), /我现在的样子/)
   assert.equal(readMaintenanceState(config).weekly.lastSuccessAnchor, '2026-11-29')
+})
+
+test('薄触发运行写入 sessionId 完成记录', async () => {
+  const { config, engine } = fixture()
+  engine.runNow({ nowMs: NOW, triggerSessionId: 'session-trigger-test' })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  const completion = latestCompletion(config, 'session-trigger-test')
+  assert.equal(completion.success, true)
+  assert.equal(completion.runId, result.runId)
 })
 
 test('锁被占用时跳过且不记一次运行', async () => {

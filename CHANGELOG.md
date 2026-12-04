@@ -57,6 +57,15 @@
 - 聚合去重键包含 `callId`，同一 run 的多次模型调用不会被误合并
 - 运行账本 `runs.jsonl` 记录阶段级 `sourceIds`、`status` 与 `uncachedInput/cacheRead/cacheWrite/output/costCny` usage
 
+### 薄触发会话维护（restructure/0.4 后续）
+
+- 维护调度改回官方 DSH Schedule：任务 `TA 维护` 每天按 `maintenanceTime` 投递，目标 `new`，每次新建 `ta-maintenance` 预设的空会话
+- 新增 `ta_maintenance_run` 工具：只允许维护会话调用，内部跑现有确定性引擎；成功后写 `state/maintenance-completions.jsonl`
+- 双重结束判断：完成记录 `success=true` + durable `turn/end` 的 `reason.kind=completed` + 2 秒静默；全部满足才删除，失败保留现场
+- 删除范围：live session、日志目录、投影缓存、rewind 快照、工作区成员、归档/置顶引用；空项目目录剪掉；内部 detach 不可用时归档 + 冷清理队列
+- HMR/双实例会并发创建任务：ensure 会在短延迟后收敛为一个 `TA 维护` 任务
+- 插件内定时器只作为 schedule 服务不可用时的兜底
+
 ### 结构重整（restructure/0.4）
 
 - 删除全部兼容层、旧家迁移、旧回顾 `ta-review` 预设与日程清理、旧 mood schema 兼容、旧设置 API（`writePersona`/`personaPreview`、旧 `{soul,user}` 请求）以及旧版 0.4.1 周更预留代码（`weeklyUpdateEnabled` 等）；后来按需求恢复了「固定 weeklyDay + 强制立即整理」的最简周更，不再保留旧配置形态；无 `.ta-home` 标记的目录不再被识别为“老家”
@@ -65,12 +74,12 @@
 - client 迁到单文件 `src/client/client.js`，内部按常量/样式/API/hooks/组件/四个页签/插件入口分区；DSH 客户端插件只接受 `exports["./client"]` 单文件，文件内不得 import 其他模块
 - `package.json` 的 `exports["./client"]` 指向 `src/client/client.js`，`files` 改为包含 `src`、不再包含根 `client.js`
 - 恢复最小周更：固定 `weeklyDay`（默认周日）自动整理 self/认识，状态页提供「立即整理人物与自我」强制跑一次；`self/history/` 保留最近 30 份
-- 测试从 277 项精简后再补回周更用例，当前 247 项；`npm run check` 通过
+- 测试从 277 项精简后再补回周更/薄触发/清理用例，当前 258 项；`npm run check` 通过
 - 包版本仍为 `0.4.0`，尚未发布
 
 ### 测试与发布
 
-- `npm test` 247 项通过（2026-12-04 本机实测）；`npm run check` 通过
+- `npm test` 258 项通过（2026-12-04 本机实测）；`npm run check` 通过
 - `package.json` 版本 0.4.0；发布清单包含 `index.js`、`src/host/`、`src/client/client.js`、`cordis.patch.yml`、`locale`、`docs`
 - 测试覆盖状态机/锁、素材收集、LLM 契约与引擎编排；另补四件套 identity、工具、设置路由、IM 降级与客户端静态约束
 

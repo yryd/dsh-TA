@@ -154,6 +154,7 @@ function maintenanceState(config, host) {
     nextRetryAt: stored.nextRetryAt,
     consecutiveFailures: stored.consecutiveFailures,
     weekly: stored.weekly,
+    scheduleMode: runtimeStatus?.scheduleMode ?? 'timer',
     lastRun: latest ?? stored.lastRun,
   }
 }

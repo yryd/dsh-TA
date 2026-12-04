@@ -59,3 +59,13 @@
                 name: "@deepseek-ai/dsh-command-compact"
               - id: tool-result-pruner
                 name: "@deepseek-ai/dsh-compaction-tool-result-pruner"
+    - id: preset-ta-maintenance
+      name: "@deepseek-ai/dsh-agent-preset"
+      config:
+        id: ta-maintenance
+        name: "TA Maintenance"
+        description: "Thin trigger preset: one deterministic maintenance tool, no file or shell access."
+        order: 11
+        plugins:
+          - id: time-context
+            name: "@deepseek-ai/dsh-time-context"

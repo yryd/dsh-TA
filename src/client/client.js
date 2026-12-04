@@ -1362,7 +1362,7 @@ window.__ModuleLoader__.load({
                 disabled: saving,
                 onChange: value => config.update('maintenanceEnabled', value),
               }),
-              h(Field, { label: '维护时间', hint: '24 小时制 HH:MM；到点后由插件内定时器运行。' },
+              h(Field, { label: '维护时间', hint: '24 小时制 HH:MM；到点由 DSH Schedule 新建一个空会话触发维护，完成后立即删除该会话。' },
                 h('input', {
                   className: 'ta-input ta-input--number',
                   value: draft.maintenanceTime == null ? '' : draft.maintenanceTime,
@@ -1734,7 +1734,7 @@ window.__ModuleLoader__.load({
           h(PageHeader, {
             overline: 'CONFIG',
             title: '配置',
-            description: '本地档案保存 TA 的人格和文件，长期记忆保存在 ReMe；维护由插件内定时器运行，不再创建回顾会话。ReMe 和 IM 都可以稍后再接。',
+            description: '本地档案保存 TA 的人格和文件，长期记忆保存在 ReMe；维护由 DSH Schedule 每天新建空会话触发，完成后删除会话，不在对话列表留记录。ReMe 和 IM 都可以稍后再接。',
           }),
           config.phase === 'unavailable'
             ? h(Notice, {
@@ -2392,7 +2392,7 @@ window.__ModuleLoader__.load({
 
         return h(Card, {
           title: '维护',
-          description: '插件内定时运行：每日日记与 RECENT；每周日整理 self 与认识（也可立即强制整理，不用等周日）。',
+          description: 'DSH Schedule 每天新建空会话触发：日记、RECENT、每周日 self/认识；成功结束后自动删除该会话。schedule 不可用时回退插件内定时器。',
           badge: h(Badge, { tone: watching ? 'business' : enabled ? 'success' : 'idle' },
             watching ? '运行中' : enabled ? '已开启' : '已关闭'),
         },
@@ -2402,6 +2402,10 @@ window.__ModuleLoader__.load({
         maintenance
           ? h('dl', { className: 'ta-facts' },
               h(Fact, { label: '每日维护', value: enabled ? `开启 · 每天 ${maintenance.time || '23:00'}` : '已关闭' }),
+              h(Fact, {
+                label: '调度方式',
+                value: maintenance.scheduleMode === 'official' ? 'DSH Schedule（空会话）' : '插件内定时器（兜底）',
+              }),
               h(Fact, { label: '当前', value: watching ? '运行中' : '空闲' }),
               h(Fact, { label: '上次成功', value: maintenance.lastSuccessDate || '还没有成功记录' }),
               h(Fact, {

@@ -9,7 +9,7 @@ Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日�
 ## 能力（0.4.0）
 
 - **四件套常驻**：`SOUL.md`（2,500）→ `self/ME.md`（2,500）→ `RECENT-MEMORY.md`（1,200）→ `认识/USER.md`（1,200）→ 称呼（`addressAs`）；空文件不输出标题，超限截断并标「已截断」；读取经 `withinHome` realpath，symlink 越界不读
-- **直调维护，不建会话**：插件内每 60 秒检查一次；默认每天 23:00 直调 `ctx.llm` 跑 `collect → emotion → diary → recent →（每周日 self/认识）→ finalize`，不产生 Session、不 capture、不进搜索
+- **官方调度 + 薄触发**：DSH Schedule 每天 23:00 新建一个空会话；会话只调用 `ta_maintenance_run`，工具内部跑 `collect → emotion → diary → recent →（每周日 self/认识）→ finalize`。维护成功后，用完成记录 + durable `turn/end` 双重确认立即删除该会话（日志、投影缓存、工作区/归档/置顶引用一并清掉），不在对话列表留记录；Schedule 不可用时回退插件内定时器
 - **状态机与有界重试**：单日单次主运行（默认最多 2 次尝试），失败 30 分钟后重试，第二次失败当天停止；`state/maintenance-state.json` + 原子 `state/maintenance.lock`；每阶段独立 try/catch，失败保留旧文件
 - **两段式更新**：判断输出 JSON（`NO_UPDATE`/`DECAY_UPDATE`/`UPDATE`），写作输出完整 Markdown；校验长度、标题和 AI 自述，失败重试 1 次后保留旧文件
 - **素材消费与增量会话**：聊天按 `cwd` 过滤 + `state/session-cursors.json` 增量读取，按「会话 × 本地日」切片（单片 ≤4,000 字、总素材 ≤12,000 字）；消费粒度 `(materialId, targetFile)`，只有成功写出的 artifact 才记账，已消费素材仍进候选但标为背景
@@ -300,16 +300,16 @@ $TA_HOME/state/capture/outbox/
 
 ### 每日维护
 
-维护由插件内定时器直调模型，不创建会话。默认时间线：
+维护由 DSH Schedule 触发：每天到点新建一个空会话，会话只调用 `ta_maintenance_run`，工具内直调模型跑确定性流水线；成功后删除该会话。Schedule 不可用时回退插件内定时器。默认时间线：
 
 | 时间 | 任务 |
 |---|---|
 | 22:30 | ReMe `auto_dream` |
 | 22:45 | 辖区 life 会话：Ta 带人格看当天辖区，写一份辖区 outing |
-| 23:00 | 插件内维护：直调模型整理情绪、日记与 RECENT；周日追加 self/认识 |
+| 23:00 | 官方 Schedule 新建空会话 → `ta_maintenance_run` 整理情绪、日记与 RECENT；周日追加 self/认识；结束后删除会话 |
 | 02:00 | 清理已被维护消费的旧 outing |
 
-维护阶段（每日 + 每周）：
+维护阶段（每日 + 每周，在薄触发工具内执行）：
 
 ```text
 collect（素材收集，必须成功）
@@ -323,6 +323,7 @@ finalize（runs/consumption/state/lock）
 
 - 插件每 60 秒检查一次，到点才真正启动；不依赖 DSH schedule
 - 维护开关、时间、单日尝试次数、重试间隔与推理强度在设置 → 配置页的「每日维护」卡片里修改；`weeklyDay` 默认 0（周日），可在 profile 配置里改
+- 官方任务名为 `TA 维护`，每次投递创建一个 `ta-maintenance` 预设的空会话；成功后自动删除。插件内定时器只在 schedule 服务不可用时兜底
 - 状态页「立即整理人物与自我」会强制跑一次 self/认识 阶段（即使不是周日），用于验收和手动补跑
 - 默认每天一次，单日最多 2 次尝试；失败 30 分钟后重试，第二次失败当天停止；`lastSuccessDate` 只在所有必跑阶段 ok/skipped 时写
 - 每个阶段独立失败；失败保留旧文件，下一次尝试再补
@@ -446,7 +447,7 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 npm test
 ```
 
-2026-12-04 本机实测 247 项通过（以 `npm test` 输出为准）。测试覆盖：
+2026-12-04 本机实测 258 项通过（以 `npm test` 输出为准）。测试覆盖：
 
 - origin / cwd / preset 门控
 - 四件套注入顺序、标签、截断与 symlink 越界
