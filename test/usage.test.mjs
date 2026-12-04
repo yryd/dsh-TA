@@ -92,3 +92,20 @@ test('resetUsage 未配置家时不做任何事', () => {
   assert.equal(result.records, 0)
   assert.ok(result.warnings.length > 0)
 })
+
+test('维护调用的 callId 不会被 turn 去重合并', () => {
+  const { dir, config } = fixture()
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  const usageDir = join(dir, 'state/usage')
+  mkdirSync(usageDir, { recursive: true })
+  const base = { ts: new Date().toISOString(), sessionId: 'maintenance', turn: 'run-1', category: 'maintenance', model: 'deepseek-flash' }
+  writeFileSync(join(usageDir, `${date}.jsonl`), [
+    JSON.stringify({ ...base, callId: 'run-1:recent:judgment:1', tokens: { uncachedInput: 10, cacheRead: 0, cacheWrite: 0, output: 5 } }),
+    JSON.stringify({ ...base, callId: 'run-1:recent:writing:1', tokens: { uncachedInput: 20, cacheRead: 0, cacheWrite: 0, output: 8 } }),
+    JSON.stringify({ ...base, tokens: { uncachedInput: 100, cacheRead: 0, cacheWrite: 0, output: 50 } }),
+  ].join('\n') + '\n')
+  const report = aggregateUsage(config)
+  assert.equal(report.total.turns, 3)
+  assert.equal(report.total.tokens.uncachedInput, 130)
+  assert.equal(report.byCategory.maintenance.turns, 3)
+})

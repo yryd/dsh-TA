@@ -3,10 +3,14 @@ import z from '@deepseek-ai/schemastery'
 
 const DEFAULT_TA_HOME = '~/TATA/home'
 const DEFAULT_REME = 'http://127.0.0.1:2333'
-const DEFAULT_PRESETS = ['ta', 'ta-review']
+const DEFAULT_PRESETS = ['ta']
 const DEFAULT_PERMISSION = 'read-only'
 const DEFAULT_STICKER_MIN_GAP_MINUTES = 30
 const DEFAULT_STICKER_MAX_PER_DAY = 12
+const DEFAULT_MAINTENANCE_TIME = '23:00'
+const DEFAULT_MAINTENANCE_ATTEMPTS = 2
+const DEFAULT_MAINTENANCE_RETRY_MINUTES = 30
+const DEFAULT_MAINTENANCE_EFFORT = 'low'
 
 /**
  * Host configuration schema. Its entry id is also the settings namespace
@@ -24,7 +28,21 @@ export const Config = z.object({
   heartbeatEnabled: z.boolean().default(false).volatile(),
   heartbeatActiveStart: z.string().default('08:00').volatile(),
   heartbeatActiveEnd: z.string().default('23:00').volatile(),
-  reviewScheduleEnabled: z.boolean().default(true),
+  /**
+   * 0.4 起维护改由插件内定时器执行，不再创建回顾会话。
+   * 该开关保留一个版本，只用于“是否创建/清理旧回顾日程任务”。
+   */
+  reviewScheduleEnabled: z.boolean().default(false).volatile(),
+  maintenanceEnabled: z.boolean().default(true).volatile(),
+  maintenanceTime: z.string().default(DEFAULT_MAINTENANCE_TIME).volatile(),
+  weeklyDay: z.number().step(1).min(0).max(6).default(0).volatile(),
+  /** 0.4.0 先关周更；0.4.1 打开 self/认识 周更。 */
+  weeklyUpdateEnabled: z.boolean().default(false).volatile(),
+  maintenanceReasoningEffort: z.string().default(DEFAULT_MAINTENANCE_EFFORT).volatile(),
+  maintenanceMaxAttempts: z.number().step(1).min(1).max(5).default(DEFAULT_MAINTENANCE_ATTEMPTS).volatile(),
+  maintenanceRetryMinutes: z.number().step(1).min(1).max(240).default(DEFAULT_MAINTENANCE_RETRY_MINUTES).volatile(),
+  addressAs: z.string().default('').volatile(),
+  imOwnerOnly: z.boolean().default(true).volatile(),
   dreamEnabled: z.boolean().default(true).volatile(),
   outingCleanupEnabled: z.boolean().default(true).volatile(),
   jurisdictionOutingEnabled: z.boolean().default(true).volatile(),
@@ -118,7 +136,34 @@ export function normalizeConfig(input = {}) {
     return Number.isFinite(value) && value > 0 ? value : 120000
   })
   define('dreamEnabled', () => read('dreamEnabled') !== false)
-  define('reviewScheduleEnabled', () => read('reviewScheduleEnabled') !== false)
+  define('reviewScheduleEnabled', () => read('reviewScheduleEnabled') === true)
+  define('maintenanceEnabled', () => read('maintenanceEnabled') !== false)
+  define('maintenanceTime', () => {
+    const value = read('maintenanceTime')
+    return typeof value === 'string' && /^\d{2}:\d{2}$/.test(value) ? value : DEFAULT_MAINTENANCE_TIME
+  })
+  define('weeklyDay', () => {
+    const value = read('weeklyDay')
+    return Number.isSafeInteger(value) && value >= 0 && value <= 6 ? value : 0
+  })
+  define('weeklyUpdateEnabled', () => read('weeklyUpdateEnabled') === true)
+  define('maintenanceReasoningEffort', () => {
+    const value = read('maintenanceReasoningEffort')
+    return ['off', 'low', 'high', 'max'].includes(value) ? value : DEFAULT_MAINTENANCE_EFFORT
+  })
+  define('maintenanceMaxAttempts', () => {
+    const value = read('maintenanceMaxAttempts')
+    return Number.isSafeInteger(value) && value >= 1 && value <= 5 ? value : DEFAULT_MAINTENANCE_ATTEMPTS
+  })
+  define('maintenanceRetryMinutes', () => {
+    const value = read('maintenanceRetryMinutes')
+    return Number.isSafeInteger(value) && value >= 1 && value <= 240 ? value : DEFAULT_MAINTENANCE_RETRY_MINUTES
+  })
+  define('addressAs', () => {
+    const value = read('addressAs')
+    return typeof value === 'string' ? value.split(/\r?\n/)[0].trim().slice(0, 40) : ''
+  })
+  define('imOwnerOnly', () => read('imOwnerOnly') !== false)
   define('heartbeatEnabled', () => read('heartbeatEnabled') === true)
   define('heartbeatActiveStart', () => {
     const value = read('heartbeatActiveStart')

@@ -19,6 +19,51 @@ function modelFromEvent(event) {
   return data.message?.source?.model ?? data.source?.model ?? data.model ?? 'unknown'
 }
 
+function totalTokens(tokens) {
+  return (Number(tokens?.uncachedInput) || 0)
+    + (Number(tokens?.cacheRead) || 0)
+    + (Number(tokens?.cacheWrite) || 0)
+    + (Number(tokens?.output) || 0)
+}
+
+/**
+ * 追加一条 usage 记录到当天的 JSONL。维护调用与聊天调用共用这个入口：
+ * 维护调用带 callId，同一 run 阶段多次调用不会被聚合去重误合并。
+ *
+ * record: { sessionId, turn, callId?, category, model, tokens, ts?, dateText?, costCny? }
+ */
+export function appendUsageRecord(config, record) {
+  if (!record || typeof record !== 'object') return null
+  const tokens = record.tokens ?? {}
+  if (totalTokens(tokens) <= 0) return null
+  const date = typeof record.dateText === 'string' && record.dateText ? record.dateText : todayText(config)
+  const pricing = loadPricing(config)
+  const costCny = record.costCny === undefined
+    ? calculateCost(tokens, record.model, pricing)
+    : record.costCny
+  const entry = {
+    ts: typeof record.ts === 'string' && record.ts ? record.ts : new Date().toISOString(),
+    sessionId: String(record.sessionId ?? 'unknown'),
+    turn: String(record.turn ?? 'unknown'),
+    ...(typeof record.callId === 'string' && record.callId ? { callId: record.callId } : {}),
+    category: String(record.category ?? 'chat'),
+    model: record.model || 'unknown',
+    tokens: {
+      uncachedInput: Number(tokens.uncachedInput) || 0,
+      cacheRead: Number(tokens.cacheRead) || 0,
+      cacheWrite: Number(tokens.cacheWrite) || 0,
+      output: Number(tokens.output) || 0,
+    },
+    currency: pricing.currency ?? 'CNY',
+    priceVersion: pricing.version,
+    costCny,
+  }
+  const directory = resolve(config.taHome, 'state/usage')
+  mkdirSync(directory, { recursive: true })
+  appendFileSync(resolve(directory, `${date}.jsonl`), JSON.stringify(entry) + '\n')
+  return entry
+}
+
 export class UsageLedger {
   constructor({ ctx, config }) {
     this.ctx = ctx
@@ -86,25 +131,7 @@ export class UsageLedger {
   }
 
   append(item) {
-    const total = item.tokens.uncachedInput + item.tokens.cacheRead + item.tokens.cacheWrite + item.tokens.output
-    if (total <= 0) return
-    const date = todayText(this.config)
-    const pricing = loadPricing(this.config)
-    const costCny = calculateCost(item.tokens, item.model, pricing)
-    const record = {
-      ts: new Date().toISOString(),
-      sessionId: item.sessionId,
-      turn: item.turn,
-      category: item.category,
-      model: item.model || 'unknown',
-      tokens: item.tokens,
-      currency: pricing.currency ?? 'CNY',
-      priceVersion: pricing.version,
-      costCny,
-    }
-    const directory = resolve(this.config.taHome, 'state/usage')
-    mkdirSync(directory, { recursive: true })
-    appendFileSync(resolve(directory, `${date}.jsonl`), JSON.stringify(record) + '\n')
+    appendUsageRecord(this.config, item)
   }
 }
 

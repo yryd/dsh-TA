@@ -41,7 +41,10 @@ export function aggregateUsage(config, { from, to } = {}) {
     if (to && date > to) continue
     for (const record of readUsageRecords(config, date)) {
       if (!record || typeof record !== 'object' || typeof record.sessionId !== 'string') continue
-      const key = `${record.sessionId}:${record.turn}`
+      // 维护调用同一 run 里会发多次模型请求，用 callId 区分；旧记录退回按会话+turn 去重。
+      const key = typeof record.callId === 'string' && record.callId
+        ? `${record.sessionId}:${record.turn}:${record.callId}`
+        : `${record.sessionId}:${record.turn}`
       if (seen.has(key)) continue
       seen.add(key)
       records.push(record)
