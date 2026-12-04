@@ -416,4 +416,6 @@ test('回顾拆成“立即回顾”和“回顾设置”两张卡，不再用�
   assert.match(source, /title: '立即回顾'/)
   assert.match(source, /title: '回顾设置'/)
   assert.equal(source.includes("h('hr', { className: 'ta-divider' })"), false)
+  assert.match(source, /className: 'ta-check-title'.*同时整理对自己的理解与对对方的认识/)
+  assert.match(source, /className: 'ta-check-hint'.*默认关闭/)
 })

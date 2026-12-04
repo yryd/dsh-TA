@@ -1406,8 +1406,8 @@ window.__ModuleLoader__.load({
             onChange: event => setForceProfile(event.target.checked),
           }),
           h('span', { className: 'ta-check-copy' },
-            h('span', null, '同时整理对自己的理解与对对方的认识'),
-            h('span', { className: 'ta-muted' }, '默认关闭；不勾选只写日记和最近记着的事。'))),
+            h('span', { className: 'ta-check-title' }, '同时整理对自己的理解与对对方的认识'),
+            h('span', { className: 'ta-check-hint' }, '默认关闭；不勾选只写日记和最近记着的事。'))),
         h('div', { className: 'ta-actions' },
           h(ActionButton, {
             variant: 'primary',
