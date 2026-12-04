@@ -2892,6 +2892,9 @@ window.__ModuleLoader__.load({
         let workspace = findWorkspace(value)
         // 新家可能还没有注册为 DSH 工作区；注册的是已有路径，不创建文件。
         if (!workspace && typeof workspaces.create === 'function') {
+          if (value.startsWith('~')) {
+            throw new Error(`工作区路径尚未展开（${value}）。请刷新页面后重试，或在工作区里手动注册绝对路径。`)
+          }
           workspace = await workspaces.create({ path: value })
         }
         if (!workspace) throw new Error(`没有找到 ${value} 工作区，请先把它注册为工作区`)
@@ -2944,10 +2947,14 @@ window.__ModuleLoader__.load({
           setError('')
           try {
             let initialized
+            let home = configuredHome()
             try {
               const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(5000) : undefined
               const status = await requestJson('/status', { signal })
               initialized = status && status.initialized
+              // 配置里可能保存的是 ~/TATA/home；Workspace 注册要求绝对路径，
+              // /status 返回的 home 已经由 Host 展开。
+              if (status && typeof status.home === 'string' && status.home) home = status.home
             } catch {
               /* 状态接口暂时不可用时继续按工作区查找 */
             }
@@ -2956,7 +2963,7 @@ window.__ModuleLoader__.load({
               if (alive.current) setError(message)
               return
             }
-            await openTaWorkspace(configuredHome())
+            await openTaWorkspace(home)
           } catch (cause) {
             if (alive.current && !(cause && cause.cancelled)) setError(errorMessage(cause))
           } finally {

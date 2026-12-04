@@ -1,12 +1,12 @@
 # dsh-TA
 
-一个运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里的个人助理适配器，当前版本 **0.4.1**。
+一个运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里的个人助理适配器，当前版本 **0.4.2**。
 
 > GitHub: [yryd/dsh-TA](https://github.com/yryd/dsh-TA)
 
 Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日记、自我理解和主题认识；日常聊天、飞书私聊、插件内维护、主动消息和辖区查看都围绕同一份文件与记忆展开。
 
-## 能力（0.4.1）
+## 能力（0.4.2）
 
 - **四件套常驻**：`SOUL.md`（2,500）→ `self/ME.md`（2,500）→ `RECENT-MEMORY.md`（1,200）→ `认识/USER.md`（1,200）→ 称呼（`addressAs`）；空文件不输出标题，超限截断并标「已截断」；读取经 `withinHome` realpath，symlink 越界不读
 - **官方调度 + 薄触发**：DSH Schedule 每天 23:00 新建一个空会话；会话只调用 `ta_maintenance_run`，工具内部跑 `collect → emotion → diary → recent →（每周日 self/认识）→ finalize`。维护成功后，用完成记录 + durable `turn/end` 双重确认立即删除该会话（日志、投影缓存、工作区/归档/置顶引用一并清掉），不在对话列表留记录；Schedule 不可用时回退插件内定时器
@@ -447,7 +447,7 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 npm test
 ```
 
-2026-12-04 本机实测 259 项通过（以 `npm test` 输出为准）。测试覆盖：
+2026-12-04 本机实测 260 项通过（以 `npm test` 输出为准）。测试覆盖：
 
 - origin / cwd / preset 门控
 - 四件套注入顺序、标签、截断与 symlink 越界
@@ -479,8 +479,8 @@ npm pack --dry-run
 发布使用 tag 触发：
 
 ```bash
-git tag v0.4.1
-git push origin v0.4.1
+git tag v0.4.2
+git push origin v0.4.2
 ```
 
 `.github/workflows/ci.yml` 在 push/PR 时验证语法、单测、发布检查和 tarball 内容；`.github/workflows/publish.yml` 只在 `v*` tag 上发布。预发布版本走 `next` dist-tag，正式版本走 `latest`。
@@ -488,7 +488,7 @@ git push origin v0.4.1
 首次发布可以二选一：
 
 - 先手动 `npm login && npm publish`，再在 npm 配置 trusted publisher；
-- 在 GitHub 仓库添加 `NPM_TOKEN` secret，然后直接推 `v0.4.1` tag，由工作流发布。
+- 在 GitHub 仓库添加 `NPM_TOKEN` secret，然后直接推 `v0.4.2` tag，由工作流发布。
 
 首次发布后建议改用 OIDC trusted publishing；此后的 tag 不再需要长期 token。
 
@@ -502,10 +502,10 @@ git push origin v0.4.1
 
 变更记录见 [CHANGELOG.md](CHANGELOG.md)。完整发布步骤见 [docs/RELEASE.md](docs/RELEASE.md)。
 
-## 后续版本（0.4.2 计划，未开启）
+## 后续版本（0.4.3 计划，未开启）
 
 - **纠正自动整合**：当前纠正写入后会在对话中注入，但不会自动标 `integrated`；后续版本再设计整合路径
-- **SOUL 建议队列 UI 完善**：当前只有建议队列与接受/拒绝 API，0.4.2 完善列表与 diff 交互
+- **SOUL 建议队列 UI 完善**：当前只有建议队列与接受/拒绝 API，0.4.3 完善列表与 diff 交互
 
 self/认识周更已以固定周日的简化形态保留（不在此计划内扩展）；后续如调整节奏，会在 `src/host/maintenance/stages.js` 上迭代。
 

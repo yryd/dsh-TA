@@ -405,3 +405,10 @@ test('设置页使用主题 token 而非硬编码颜色', () => {
   assert.equal(/\b(?:rgb|hsl)a?\(/.test(source), false, '不应出现 rgb()/hsl() 颜色')
   assert.match(source, /var\(--dsw-alias-/)
 })
+
+test('去找Ta：使用 /status 展开后的绝对 home，避免 ~ 直接注册工作区', () => {
+  assert.match(source, /status\.home/)
+  assert.match(source, /home = status\.home/)
+  assert.match(source, /工作区路径尚未展开/)
+  assert.equal(source.includes('workspaces.create({ path: value })'), true)
+})
