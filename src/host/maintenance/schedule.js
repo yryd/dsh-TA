@@ -2,11 +2,12 @@
  * 官方 Schedule 任务：每天到点新建一个空会话，只调用 ta_maintenance_run。
  * 这是维护的唯一调度入口；任务不存在或 schedule 服务不可用时由插件内定时器兜底。
  */
-export const MAINTENANCE_TASK_TITLE = 'TA 维护'
+export const MAINTENANCE_TASK_TITLE = 'TA 回顾'
+export const LEGACY_MAINTENANCE_TASK_TITLE = 'TA 维护'
 export const LEGACY_REVIEW_TASK_TITLE = 'Ta 夜间回顾'
 export const MAINTENANCE_PROMPT = [
-  '[DSH-TA 维护触发]',
-  '只做一件事：调用 ta_maintenance_run 工具执行今天的维护。',
+  '[DSH-TA 回顾触发]',
+  '只做一件事：调用 ta_maintenance_run 工具执行今天的回顾。',
   '不要使用其他工具，不要读写文件，不要创建子任务或会话。',
   '工具返回后，用一句话说明结果并结束本轮。',
 ].join('\n')
@@ -15,7 +16,7 @@ export function desiredTiming(config) {
   const time = typeof config?.maintenanceTime === 'string' ? config.maintenanceTime : '23:00'
   return {
     kind: 'daily',
-    daily: { time: `${time}:00`, time_zone: config?.timezone ?? 'Asia/Shanghai' },
+    daily: { time: `${time}:00`, time_zone: config?.timezone || 'UTC' },
   }
 }
 
@@ -86,7 +87,9 @@ async function settleMaintenanceTasks(schedule) {
 export async function removeMaintenanceSchedule(ctx) {
   const schedule = scheduleOf(ctx)
   if (!schedule) return { removed: 0 }
-  return { removed: await deleteByTitle(schedule, MAINTENANCE_TASK_TITLE) }
+  const current = await deleteByTitle(schedule, MAINTENANCE_TASK_TITLE)
+  const legacy = await deleteByTitle(schedule, LEGACY_MAINTENANCE_TASK_TITLE)
+  return { removed: current + legacy }
 }
 
 /**
@@ -97,8 +100,9 @@ export async function ensureMaintenanceSchedule(ctx, config) {
   const schedule = scheduleOf(ctx)
   if (!schedule) return { active: false, reason: 'schedule-unavailable' }
 
-  // 旧 v0.3 回顾任务已被 0.4 取代，顺手清掉，避免继续出现。
+  // 旧 v0.3 回顾任务与旧“TA 维护”标题顺手清掉，避免继续出现。
   await deleteByTitle(schedule, LEGACY_REVIEW_TASK_TITLE)
+  await deleteByTitle(schedule, LEGACY_MAINTENANCE_TASK_TITLE)
 
   if (config?.maintenanceEnabled !== true) {
     const removed = await deleteByTitle(schedule, MAINTENANCE_TASK_TITLE)

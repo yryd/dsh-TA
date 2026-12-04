@@ -601,3 +601,15 @@ test('POST /maintenance/run 把 forceProfile 传给运行时', async t => {
   assert.equal(plain.status, 202)
   assert.deepEqual(received, { reason: 'manual', forceProfile: false })
 })
+
+test('POST /soul-proposals/ignore-all 关闭全部待确认建议', async t => {
+  const world = withWorld(t)
+  const { addSoulProposal, readProposals } = await import('../src/host/records.js')
+  addSoulProposal(world.config, { text: '一' })
+  addSoulProposal(world.config, { text: '二' })
+  const route = mountedRoute(world.host)
+  const result = await call(route.handler, jsonCall('POST', '/soul-proposals/ignore-all', {}))
+  assert.equal(result.status, 200)
+  assert.equal(result.json.data.ignored, 2)
+  assert.equal(readProposals(world.config).every(item => item.status === 'rejected'), true)
+})

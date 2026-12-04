@@ -11,6 +11,7 @@ import { readMaintenanceState } from '../src/host/maintenance/state.js'
 import { readRuns } from '../src/host/maintenance/runs.js'
 import { acquireMaintenanceLock } from '../src/host/maintenance/lock.js'
 import { readSessionCursors } from '../src/host/maintenance/cursors.js'
+import { todayText } from '../src/host/storage/index.js'
 
 const RUN_DATE = '2026-12-04'
 const NOW = Date.UTC(2026, 11, 4, 15, 5, 0) // 23:05 +08:00
@@ -277,9 +278,9 @@ test('锁被占用时跳过且不记一次运行', async () => {
 test('辖区 outing 未结束时记录 outing-active 但继续跑', async () => {
   const { home, config, engine } = fixture()
   writeFileSync(join(home, 'state/outing.json'), JSON.stringify({
-    day: '2026-12-04',
+    day: todayText(config),
     count: 1,
-    active: { id: 'x', destination: '辖区', startedAt: new Date(NOW).toISOString(), date: '2026-12-04' },
+    active: { id: 'x', destination: '辖区', startedAt: new Date(NOW).toISOString(), date: todayText(config) },
   }))
   engine.runNow({ nowMs: NOW })
   await engine.whenIdle()

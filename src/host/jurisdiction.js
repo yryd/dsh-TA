@@ -13,7 +13,7 @@ function jurisdictionRoots(config) {
 
 function resolveJurisdiction(config, value) {
   const roots = jurisdictionRoots(config)
-  if (roots.length === 0) throw new Error('没有配置辖区')
+  if (roots.length === 0) throw new Error('还没有配置可查看的目录')
   if (typeof value === 'string' && value.trim()) {
     const candidates = value.startsWith('/')
       ? [value]

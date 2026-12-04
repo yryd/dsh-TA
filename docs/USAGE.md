@@ -2,14 +2,14 @@
 
 dsh-TA 记录 **DSH 内的 Ta agent 花销**，用于查看累计用量、估算金额，以及按类别拆分。
 
-下面的 `$TA_HOME` 指设置里的 `taHome`，默认是 `~/TATA/home`。
+下面的 `$TA_HOME` 指设置里的 `taHome`；产品不提供默认值，示例是 `~/TA`。
 
 ## 计入范围
 
 - 日常聊天（Web / 飞书，`category: chat`）
-- 插件内每日维护的直调模型调用（`category: maintenance`）
-- 22:45 辖区外出（`category: outing`）
-- 心跳 life 会话（`category: heartbeat`）
+- 回顾的直调模型调用（`category: maintenance`）
+- 22:45 可查看目录外出（`category: outing`）
+- 主动消息 life 会话（`category: heartbeat`）
 
 ## 不计入
 
@@ -36,7 +36,7 @@ $TA_HOME/state/usage/
 - 价格表版本
 - 估算 CNY
 
-维护的同一 run 会发多次模型请求，用 `callId` 区分，不会被当成重复记录合并；没有 `callId` 的记录按 `session:turn` 去重。
+回顾的同一 run 会发多次模型请求，用 `callId` 区分，不会被当成重复记录合并；没有 `callId` 的记录按 `session:turn` 去重。
 
 ## 价格
 

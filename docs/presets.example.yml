@@ -1,4 +1,4 @@
-# Example Agent preset for dsh-ta 0.4.
+# Example Agent preset for dsh-ta 0.5.
 #
 # Add this row to the `insert:` list in your DSH profile patch
 # (~/.dsh/profiles/<profile>/cordis.patch.yml). If you already have other
@@ -7,8 +7,8 @@
 # The dsh-ta bundle registers its own tools; this preset defines the host
 # tool surface that the adapter gates and extends.
 #
-# 0.4 的维护由插件内定时器在 23:00 直调模型，不创建会话，
-# 因此只需要 ta 这一个 preset。
+# 回顾由官方 Schedule 触发；bundle 自行注册 ta-maintenance 预设，
+# 用户这里只需要 ta 这一个 preset。
 
 - insert:
     - id: preset-ta

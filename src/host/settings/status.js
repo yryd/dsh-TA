@@ -34,7 +34,7 @@ function isDirectory(path) {
 async function checkReme(config) {
   const endpoint = String(config?.remeEndpoint ?? '').replace(/\/+$/, '')
   if (!endpoint) {
-    return { state: 'disconnected', endpoint, checkedAt: now(), message: '尚未配置 ReMe 地址' }
+    return { state: 'unconfigured', endpoint, checkedAt: now(), message: '尚未配置长期记忆（ReMe）' }
   }
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), REME_TIMEOUT_MS)
@@ -98,36 +98,18 @@ function generatedState(home) {
   return { diaryCount, latestDiary }
 }
 
-function pendingProposalCount(config, home) {
-  try {
-    const text = readFileSync(join(home, 'state/soul-proposals.jsonl'), 'utf8')
-    let count = 0
-    for (const line of text.split(/\r?\n/)) {
-      if (!line.trim()) continue
-      try {
-        const value = JSON.parse(line)
-        if (value && value.status !== 'accepted' && value.status !== 'rejected') count += 1
-      } catch {
-        /* 损坏行忽略 */
-      }
-    }
-    return count
-  } catch {
-    return 0
-  }
-}
 
-function imState(config) {
+function imState(config, ctx) {
   try {
-    const state = readImState(config)
+    const state = readImState(config, ctx)
     const dmBindings = (state.accounts ?? []).filter(account => account.bound === true).length
-    const mode = imModeFor(config)
+    const mode = imModeFor(config, ctx)
     return {
       ...state,
       dmBindings,
       mode,
       warning: dmBindings > 1
-        ? '检测到多个 IM 私聊绑定；已自动降级为 reduced（IM 不注入 self/RECENT/认识）'
+        ? '检测到多个 IM 私聊绑定；已自动降级为 reduced（IM 只注入人格）'
         : (state.compatible === false && state.installed ? 'IM 配置与 TA 家不一致' : undefined),
     }
   } catch {
@@ -136,6 +118,21 @@ function imState(config) {
 }
 
 function maintenanceState(config, host) {
+  if (!isDirectory(config?.taHome)) {
+    return {
+      enabled: config?.maintenanceEnabled === true,
+      time: config?.maintenanceTime ?? '23:00',
+      weeklyDay: config?.weeklyDay ?? 0,
+      running: false,
+      lastSuccessDate: null,
+      lastAttemptAt: null,
+      nextRetryAt: null,
+      consecutiveFailures: 0,
+      weekly: { anchor: null, lastSuccessAnchor: null, retryCount: 0 },
+      scheduleMode: 'timer',
+      lastRun: null,
+    }
+  }
   let runtimeStatus = null
   try {
     runtimeStatus = host?.runtime?.maintenanceStatus?.() ?? null
@@ -172,10 +169,13 @@ export async function readStatus(host) {
   const core = existing ? coreFileSummary(config) : {}
   const initialized = existing && (homeMarked || Boolean(core?.soul?.exists))
   const generated = existing ? generatedState(home) : generatedState('')
-  const [reme, im] = await Promise.all([checkReme(config), Promise.resolve(imState(config))])
+  const [reme, im] = await Promise.all([checkReme(config), Promise.resolve(imState(config, host?.ctx))])
   const operation = host?.lifecycle?.operation ?? null
   return {
     initialized,
+    timezone: config.timezone || (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' } })(),
+    timezoneExplicit: typeof config.timezone === 'string' && config.timezone.length > 0,
+    systemTimezone: (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' } })(),
     lifecycle: operation ?? (initialized ? 'initialized' : 'uninitialized'),
     home,
     homeMarked,
@@ -184,7 +184,6 @@ export async function readStatus(host) {
     core,
     generated,
     maintenance: maintenanceState(config, host),
-    soulProposals: { pending: existing ? pendingProposalCount(config, home) : 0 },
     reme,
     im,
     updatedAt: now(),

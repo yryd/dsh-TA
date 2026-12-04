@@ -7,7 +7,7 @@ import { normalizeConfig } from '../src/host/config.js'
 import { memoryGuidanceText } from '../src/host/prompts.js'
 import {
   acceptSoulProposal, addCorrection, addSoulProposal, currentSoulRevision,
-  readCorrections, readProposals, rejectSoulProposal,
+  readCorrections, readProposals, rejectAllSoulProposals, rejectSoulProposal,
 } from '../src/host/records.js'
 
 function fixture(t) {
@@ -67,4 +67,16 @@ test('重复的 pending 建议不会重复入队', t => {
   const second = addSoulProposal(config, { text: '同一句话' })
   assert.equal(first.id, second.id)
   assert.equal(readProposals(config).length, 1)
+})
+
+
+test('全部忽略只关闭 pending，不写 SOUL', t => {
+  const { root, config } = fixture(t)
+  addSoulProposal(config, { text: '一' })
+  addSoulProposal(config, { text: '二' })
+  const before = readFileSync(join(root, 'SOUL.md'), 'utf8')
+  const result = rejectAllSoulProposals(config)
+  assert.equal(result.ignored, 2)
+  assert.equal(readFileSync(join(root, 'SOUL.md'), 'utf8'), before)
+  assert.equal(readProposals(config).every(item => item.status === 'rejected'), true)
 })

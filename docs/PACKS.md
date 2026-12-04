@@ -4,7 +4,7 @@ dsh-TA 的 npm 包不包含第三方表情素材，代码和文档使用 MIT 许
 
 表情包是用户自己安装的本地资源。没有可用 Pack 时，`ta_sticker` 工具不会注册。
 
-下面的 `$TA_HOME` 指设置里的 `taHome`，默认是 `~/TATA/home`。
+下面的 `$TA_HOME` 指设置里的 `taHome`；产品不提供默认值，示例是 `~/TA`。
 
 ## Pack 目录
 

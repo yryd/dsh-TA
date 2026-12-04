@@ -10,6 +10,7 @@ import { wikiList, wikiRead } from './wiki.js'
 async function remeSearch(config, args, exec) {
   const query = typeof args.query === 'string' ? args.query.trim() : ''
   if (!query) throw new Error('query is required')
+  if (!config.remeEndpoint) return '还没有配置长期记忆（ReMe）。'
   const limit = Number.isFinite(args.limit) ? Math.max(1, Math.min(10, Math.round(args.limit))) : 3
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), config.requestTimeoutMs)

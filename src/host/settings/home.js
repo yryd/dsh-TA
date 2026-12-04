@@ -81,7 +81,7 @@ function assertWritableAncestor(path) {
 export function validateHomePath(raw) {
   const expanded = expandUserPath(raw)
   if (!expanded) {
-    throw badRequest('HOME_PATH_INVALID', '请填写绝对路径，例如 ~/TATA/home')
+    throw badRequest('HOME_PATH_INVALID', '请填写绝对路径，例如 ~/TA')
   }
   const normalized = resolve(expanded)
   if (normalized === parse(normalized).root) {

@@ -361,7 +361,7 @@ export class MaintenanceEngine {
         finishRun(config, state, { runId, runDate, status: run.status, success, nowMs: this.now() })
         writeMaintenanceState(config, state)
         if (state.consecutiveFailures === 3) {
-          addNote(config, `维护已经连续失败 ${state.consecutiveFailures} 次，请检查模型与网络。`)
+          addNote(config, `回顾已经连续失败 ${state.consecutiveFailures} 次，请检查模型与网络。`)
         }
       } catch (error) {
         this.warn(`维护状态写入失败：${describe(error)}`)

@@ -11,6 +11,7 @@ import { JURISDICTION_PROMPT } from './prompts.js'
  */
 
 export function startDreamClock(ctx, config) {
+  if (!config.remeEndpoint) return () => {}
   const marker = resolve(config.taHome, 'state/dream-last.json')
   let stopped = false
   const timer = setInterval(() => {
@@ -151,7 +152,7 @@ export function startJurisdictionOuting(ctx, config) {
   let busy = false
   let stopped = false
   const timer = setInterval(() => {
-    if (stopped || !config.jurisdictionOutingEnabled || busy || localClockText(config) !== config.jurisdictionOutingTime) return
+    if (stopped || !config.jurisdictionOutingEnabled || busy || !Array.isArray(config.jurisdictions) || config.jurisdictions.length === 0 || localClockText(config) !== config.jurisdictionOutingTime) return
     const today = todayText(config)
     try {
       if (JSON.parse(readFileSync(marker, 'utf8'))?.date === today) return

@@ -1,8 +1,6 @@
 import { resolve } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 
-const DEFAULT_TA_HOME = '~/TATA/home'
-const DEFAULT_REME = 'http://127.0.0.1:2333'
 const DEFAULT_PRESETS = ['ta']
 const DEFAULT_PERMISSION = 'read-only'
 const DEFAULT_STICKER_MIN_GAP_MINUTES = 30
@@ -17,14 +15,14 @@ const DEFAULT_MAINTENANCE_EFFORT = 'low'
  * used by the client settings panel.
  */
 export const Config = z.object({
-  taHome: z.string().default(DEFAULT_TA_HOME).volatile(),
-  remeEndpoint: z.string().default(DEFAULT_REME).volatile(),
+  taHome: z.string().default('').volatile(),
+  remeEndpoint: z.string().default('').volatile(),
   presets: z.array(z.string()).default(DEFAULT_PRESETS),
   permissionPreset: z.string().default(DEFAULT_PERMISSION),
   captureEnabled: z.boolean().default(true).volatile(),
   captureInterval: z.number().step(1).min(1).max(60).default(5).volatile(),
-  timezone: z.string().default('Asia/Shanghai').volatile(),
-  jurisdictions: z.array(z.string()).default(['~/dsh']).volatile(),
+  timezone: z.string().default('').volatile(),
+  jurisdictions: z.array(z.string()).default([]).volatile(),
   heartbeatEnabled: z.boolean().default(false).volatile(),
   heartbeatActiveStart: z.string().default('08:00').volatile(),
   heartbeatActiveEnd: z.string().default('23:00').volatile(),
@@ -61,6 +59,30 @@ export function expandHome(value) {
   return resolve(value)
 }
 
+/** 未显式配置时跟随系统；非法配置也回退系统而不是写死某个地区。 */
+export function systemTimeZone() {
+  try {
+    const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone
+    if (typeof zone === 'string' && zone) {
+      new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date(0))
+      return zone
+    }
+  } catch {
+    /* fall through */
+  }
+  return 'UTC'
+}
+
+function validTimeZone(value) {
+  if (typeof value !== 'string' || !value) return false
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: value }).format(new Date(0))
+    return true
+  } catch {
+    return false
+  }
+}
+
 function configValue(input, key) {
   const value = input?.[key]
   return value !== null && typeof value === 'object' && typeof value.get === 'function'
@@ -79,8 +101,14 @@ export function normalizeConfig(input = {}) {
     Object.defineProperty(config, key, { enumerable: true, configurable: true, get: getter })
   }
 
-  define('taHome', () => expandHome(read('taHome') || process.env.TA_HOME || DEFAULT_TA_HOME))
-  define('remeEndpoint', () => String(read('remeEndpoint') || process.env.REME_URL || DEFAULT_REME).replace(/\/+$/, ''))
+  define('taHome', () => {
+    const value = read('taHome') || process.env.TA_HOME || ''
+    return typeof value === 'string' && value ? expandHome(value) : ''
+  })
+  define('remeEndpoint', () => {
+    const value = read('remeEndpoint') || process.env.REME_URL || ''
+    return typeof value === 'string' ? value.replace(/\/+$/, '') : ''
+  })
   define('presets', () => {
     const value = read('presets')
     return Array.isArray(value) && value.length > 0 ? value.map(String) : DEFAULT_PRESETS
@@ -110,8 +138,9 @@ export function normalizeConfig(input = {}) {
   })
   define('timezone', () => {
     const value = read('timezone')
-    return typeof value === 'string' && value ? value : 'Asia/Shanghai'
+    return validTimeZone(value) ? value : systemTimeZone()
   })
+  define('timezoneExplicit', () => validTimeZone(read('timezone')))
   define('outboxDir', () => {
     const value = read('outboxDir')
     return typeof value === 'string' && value ? value : 'state/capture/outbox'
@@ -180,7 +209,7 @@ export function normalizeConfig(input = {}) {
   })
   define('jurisdictions', () => {
     const value = read('jurisdictions')
-    return Array.isArray(value) && value.length > 0 ? value.map(String) : [expandHome('~/dsh')]
+    return Array.isArray(value) ? value.map(String).filter(Boolean) : []
   })
   define('imConnectDir', () => expandHome(
     read('imConnectDir') || resolve(process.env.HOME ?? '~', '.dsh/dsh-im-connect'),

@@ -39,7 +39,7 @@ class RuntimeHandle {
     this.disposed = false
 
     if (!homeExists(config)) return
-    try {
+    if (config.captureEnabled && config.remeEndpoint) try {
       const outbox = new Outbox(resolve(config.taHome, config.outboxDir))
       const capture = new Capture({
         config,

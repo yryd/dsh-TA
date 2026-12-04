@@ -173,3 +173,19 @@ export function rejectSoulProposal(config, id) {
   }
   return proposal
 }
+
+
+/** 忽略全部待确认建议；只关闭队列，不改 SOUL。 */
+export function rejectAllSoulProposals(config) {
+  const proposals = readProposals(config)
+  const now = new Date().toISOString()
+  let count = 0
+  for (const proposal of proposals) {
+    if (proposal?.status !== 'pending') continue
+    proposal.status = 'rejected'
+    proposal.rejectedAt = now
+    count += 1
+  }
+  if (count > 0) writeProposals(config, proposals)
+  return { ignored: count }
+}

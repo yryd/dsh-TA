@@ -11,7 +11,7 @@ import { readPersona, writePersonaField } from './persona.js'
 import { readStatus } from './status.js'
 import { readImState } from './im.js'
 import { editConfigValues, initializeHome, reincarnate } from './lifecycle.js'
-import { acceptSoulProposal, readProposals, rejectSoulProposal } from '../records.js'
+import { acceptSoulProposal, readProposals, rejectAllSoulProposals, rejectSoulProposal } from '../records.js'
 import { latestRun } from '../maintenance/runs.js'
 import { readMaintenanceState } from '../maintenance/state.js'
 
@@ -102,6 +102,11 @@ const ROUTES = [
     },
   },
   {
+    pattern: /^\/soul-proposals\/ignore-all$/,
+    allow: ['POST'],
+    run: host => rejectAllSoulProposals(host.config),
+  },
+  {
     pattern: /^\/maintenance\/run$/,
     allow: ['POST'],
     status: 202,
@@ -119,10 +124,15 @@ const ROUTES = [
   {
     pattern: /^\/runs\/latest$/,
     allow: ['GET'],
-    run: host => ({
-      run: latestRun(host.config),
-      state: host?.runtime?.maintenanceStatus?.() ?? readMaintenanceState(host.config),
-    }),
+    run: host => {
+      if (typeof host?.config?.taHome !== 'string' || host.config.taHome.length === 0) {
+        return { run: null, state: null }
+      }
+      return {
+        run: latestRun(host.config),
+        state: host?.runtime?.maintenanceStatus?.() ?? readMaintenanceState(host.config),
+      }
+    },
   },
   {
     pattern: /^\/integrations$/,
@@ -131,7 +141,7 @@ const ROUTES = [
       const status = await readStatus(host)
       return {
         reme: status?.reme,
-        im: status?.im ?? readImState(host.config),
+        im: status?.im ?? readImState(host.config, host.ctx),
       }
     },
   },

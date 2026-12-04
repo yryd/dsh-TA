@@ -4,12 +4,12 @@
  * 顶部 SegmentedTabs 分四个页签：
  *   配置（默认）→ 人设 → 状态 → 高级
  *
- * 信息架构（0.4 四件套）：
- *   - 配置：折叠的“TA 的家”、每日维护、长期记忆（ReMe）与 IM 检测两列卡片，
+ * 信息架构：
+ *   - 配置：折叠的“TA 的家”、长期记忆（ReMe）与 IM 检测两列卡片，
  *     服务就绪条置底。
  *   - 人设：SOUL 单编辑器、称呼、SOUL 建议队列。
- *   - 状态：四件套、维护、连接、日记与花销卡；花销可二次确认清零。
- *   - 高级：configForms 捕获、夜间任务、心跳、辖区、时区、表情频率。
+ *   - 状态：人格文件、回顾记录、连接、日记与花销卡；花销可二次确认清零。
+ *   - 高级：回顾、SOUL 建议、对话捕获、夜间任务、可查看的目录、时区、表情频率。
  *
  * 文件分区（自上而下，也是建议的阅读/改动顺序）：
  *   1. 常量与默认值（含纯函数：格式化 / 校验 / 文案）
@@ -40,7 +40,7 @@ window.__ModuleLoader__.load({
     // ===== 1. 常量与默认值 =====
 
     const API_ROOT = '/api/dsh-ta'
-    const DEFAULT_HOME_PATH = '~/TATA/home'
+    const EXAMPLE_HOME_PATH = '~/TA'
     const REQUEST_TIMEOUT_MS = 8000
     const PERSONA_MAX_CHARS = 5000
     const DEFAULT_PERSONA_BUDGETS = { soul: 2500 }
@@ -55,7 +55,7 @@ window.__ModuleLoader__.load({
       { value: 'max', label: 'max（最高）' },
     ]
 
-    // 配置页维护卡可写字段；addressAs 走专用 /settings/address 接口。
+    // 高级页回顾卡可写字段；addressAs 走专用 /settings/address 接口。
     const MAINTENANCE_CONFIG_FIELDS = [
       'maintenanceEnabled',
       'maintenanceTime',
@@ -65,8 +65,8 @@ window.__ModuleLoader__.load({
     ]
 
     const ADVANCED_DEFAULTS = {
-      remeEndpoint: 'http://127.0.0.1:2333',
-      jurisdictions: ['~/dsh'],
+      remeEndpoint: '',
+      jurisdictions: [],
       captureEnabled: true,
       captureInterval: 5,
       heartbeatEnabled: false,
@@ -76,7 +76,7 @@ window.__ModuleLoader__.load({
       outingCleanupEnabled: true,
       jurisdictionOutingEnabled: true,
       jurisdictionOutingTime: '22:45',
-      timezone: 'Asia/Shanghai',
+      timezone: '',
       stickerMinGapMinutes: 30,
       stickerMaxPerDay: 12,
       maintenanceEnabled: true,
@@ -149,16 +149,18 @@ window.__ModuleLoader__.load({
     }
 
     function describeReme(reme) {
-      if (!reme) return 'ReMe 状态未知'
-      if (reme.state === 'connected') return 'ReMe 已连接'
-      if (reme.state === 'error') return 'ReMe 异常'
-      return 'ReMe 未连接'
+      if (!reme) return '长期记忆状态未知'
+      if (reme.state === 'connected') return '长期记忆已连接'
+      if (reme.state === 'error') return '长期记忆异常'
+      if (reme.state === 'unconfigured') return '长期记忆未配置'
+      return '长期记忆未连接'
     }
 
     function describeRemeShort(reme) {
       if (!reme) return '未检测'
       if (reme.state === 'connected') return '已连接'
       if (reme.state === 'error') return '异常'
+      if (reme.state === 'unconfigured') return '未配置'
       if (reme.state === 'disconnected') return '未连接'
       return '未检测'
     }
@@ -167,6 +169,7 @@ window.__ModuleLoader__.load({
       if (!reme) return 'idle'
       if (reme.state === 'connected') return 'success'
       if (reme.state === 'error') return 'error'
+      if (reme.state === 'unconfigured') return 'idle'
       return 'warn'
     }
 
@@ -178,28 +181,33 @@ window.__ModuleLoader__.load({
 
     function describeIm(im) {
       if (!im) return 'IM 状态未知'
-      if (im.installed === false) return 'IM 未安装'
-      const accounts = Array.isArray(im.accounts) ? im.accounts : []
-      if (imCompatible(im)) return 'IM 已连接'
-      if (accounts.length > 0) return 'IM 已连接但不匹配'
+      if (im.state === 'plugin-inactive') return '检测到 IM Connect 配置，但插件未启用'
+      if (im.state === 'not-configured' || (im.configured === false && im.installed === false)) return 'IM 未配置'
+      if (im.state === 'ready' || imCompatible(im)) return 'IM 已连接'
+      if (im.state === 'incompatible') return '检测到 IM 账号，但不符合条件'
+      if (im.state === 'no-account') return 'IM Connect 已启用，还没有账号'
+      if (im.state === 'error') return 'IM 状态读取失败'
       return 'IM 未连接'
     }
 
     function describeImShort(im) {
       if (!im) return '未检测'
-      if (im.installed === false) return '未安装'
-      const accounts = Array.isArray(im.accounts) ? im.accounts : []
-      if (imCompatible(im)) return '已连接'
-      if (accounts.length > 0) return '不匹配'
+      if (im.state === 'plugin-inactive') return '插件未启用'
+      if (im.state === 'not-configured' || (im.configured === false && im.installed === false)) return '未配置'
+      if (im.state === 'ready' || imCompatible(im)) return '已连接'
+      if (im.state === 'incompatible') return '不匹配'
+      if (im.state === 'no-account') return '无账号'
+      if (im.state === 'error') return '异常'
       return '未连接'
     }
 
     function imTone(im) {
       if (!im) return 'idle'
-      if (im.installed === false) return 'idle'
-      if (imCompatible(im)) return 'success'
-      const accounts = Array.isArray(im.accounts) ? im.accounts : []
-      return accounts.length > 0 ? 'warn' : 'idle'
+      if (im.state === 'error') return 'error'
+      if (im.state === 'ready' || imCompatible(im)) return 'success'
+      if (im.state === 'plugin-inactive') return 'idle'
+      if (im.state === 'incompatible') return 'warn'
+      return 'idle'
     }
 
     function describeRemeDetail(reme) {
@@ -212,15 +220,18 @@ window.__ModuleLoader__.load({
         const checked = formatCheckedAt(reme.checkedAt)
         return `${reme.message || '健康检查失败'}${checked ? ` · 检查于 ${checked}` : ''}`
       }
+      if (reme.state === 'unconfigured') return '留空表示不接入长期记忆；TA 仍可聊天，但不会长期记住以前的事。'
       return reme.message || '未连接；TA 仍可聊天，但不会长期记住以前的事。'
     }
 
     function describeImSummary(im) {
       if (!im) return '尚未检测'
-      if (im.installed === false) return '未安装 IM Connect'
-      if (imCompatible(im)) return '有兼容的私聊账号'
-      const accounts = Array.isArray(im.accounts) ? im.accounts : []
-      return accounts.length > 0 ? '检测到账号，但未全部符合条件' : '还没有 IM 会话'
+      if (im.state === 'plugin-inactive') return '检测到配置；安装并启用 IM Connect 插件后才可使用'
+      if (im.state === 'not-configured' || im.configured === false) return '还没有配置 IM Connect'
+      if (im.state === 'ready' || imCompatible(im)) return '有兼容的私聊账号'
+      if (im.state === 'incompatible') return '检测到账号，但未全部符合条件'
+      if (im.state === 'no-account') return '插件已启用，但还没有账号'
+      return '还没有可用的 IM 会话'
     }
 
     /** 整体生命周期：未初始化 / 可用 / 降级可用 / 需要处理 / 转生中。 */
@@ -230,7 +241,7 @@ window.__ModuleLoader__.load({
         return { label: '转生中', tone: 'business', hint: '正在准备新的家；完成后会自动刷新。' }
       }
       if (!status || !status.initialized) {
-        return { label: '未初始化', tone: 'idle', hint: '先创建 TA 的家，再写 SOUL；self、RECENT 和认识会随维护逐步生成。' }
+        return { label: '未初始化', tone: 'idle', hint: '先创建 TA 的家，再写 SOUL；对自己的理解、最近记着的事和对对方的认识会随回顾逐步生成。' }
       }
       const core = status.core && typeof status.core === 'object' ? status.core : {}
       const soul = core.soul && typeof core.soul === 'object' ? core.soul : {}
@@ -242,12 +253,15 @@ window.__ModuleLoader__.load({
         return { label: '需要处理', tone: 'error', hint: `${problems.join('；')}。` }
       }
       const gaps = []
-      if (!status.reme || status.reme.state !== 'connected') gaps.push(describeReme(status.reme))
-      if (!imCompatible(status.im)) gaps.push(describeIm(status.im))
+      const reme = status.reme
+      if (reme && reme.state === 'error') gaps.push(describeReme(reme))
+      else if (reme && reme.state && reme.state !== 'connected' && reme.state !== 'unconfigured') gaps.push(describeReme(reme))
+      const im = status.im
+      if (im && im.configured === true && im.state !== 'plugin-inactive' && !imCompatible(im)) gaps.push(describeIm(im))
       if (gaps.length > 0) {
         return { label: '降级可用', tone: 'warn', hint: `${gaps.join('；')}。补齐后体验更完整，不影响现在聊天。` }
       }
-      return { label: '可用', tone: 'success', hint: '本地四件套、ReMe 和 IM 都正常。' }
+      return { label: '可用', tone: 'success', hint: '本地人格与记忆可用；ReMe、IM 未配置也不影响聊天。' }
     }
 
     function buildSoulPreview(text, budget) {
@@ -334,8 +348,14 @@ window.__ModuleLoader__.load({
     function imGuidance(im) {
       if (!im) return '尚未检测到 IM Connect。'
       const accounts = Array.isArray(im.accounts) ? im.accounts : []
+      if (im.state === 'plugin-inactive') {
+        return '检测到 IM Connect 的配置，但插件当前没有启用。配置会保留；安装并启用插件后，这里才会显示已连接。'
+      }
+      if (im.state === 'not-configured' || im.configured === false) {
+        return '还没有配置 IM Connect。安装插件后，新建一个工作目录为 TA 的家、预设为 ta、只开放私聊的账号，就能在 IM 里找到 TA。'
+      }
       if (im.installed === false) {
-        return '还没有安装 IM Connect。安装后，在 IM Connect 新建一个工作目录为 TA 的家、预设为 ta、只开放私聊的账号，就能在 IM 里找到 TA。'
+        return 'IM Connect 当前不可用。配置会保留，启用插件后即可使用。'
       }
       if (imCompatible(im)) return '已经有一个兼容的私聊账号，可以在 IM 里直接找 TA。'
       if (accounts.length === 0) {
@@ -460,6 +480,7 @@ window.__ModuleLoader__.load({
 .ta-check{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:9px;padding:8px 0;cursor:pointer}
 .ta-check input[type="checkbox"]{width:15px;height:15px;margin:3px 0 0;accent-color:var(--dsw-alias-brand-primary,currentColor)}
 .ta-check-copy{display:grid;gap:2px;min-width:0}
+.ta-divider{border:0;border-top:1px solid var(--dsw-alias-border-l2,transparent);margin:2px 0}
 .ta-check-title{font-size:12.5px;font-weight:600}
 .ta-check-hint{font-size:11px;line-height:1.55;color:var(--dsw-alias-label-tertiary,inherit)}
 
@@ -703,7 +724,7 @@ window.__ModuleLoader__.load({
 
     /**
      * configForms 中 dsh-ta 节点的读取 / 编辑 / 保存状态。
-     * 配置页的 ReMe / 维护 / IM 字段与高级页各自持有一份 draft，
+     * 配置页的 ReMe / IM 字段与高级页各自持有一份 draft，
      * 但共用同一个 configForms 节点；保存时只提交自己负责的字段。
      */
     function useConfigForm(configForms) {
@@ -1078,7 +1099,7 @@ window.__ModuleLoader__.load({
             label: '本地档案',
             tone: hasHome ? 'success' : 'idle',
             value: hasHome ? '已创建' : '未创建',
-            detail: (status && status.home) || DEFAULT_HOME_PATH,
+            detail: (status && status.home) || '未配置',
           },
           {
             key: 'reme',
@@ -1135,8 +1156,8 @@ window.__ModuleLoader__.load({
         async function saveEndpoint() {
           if (config.saving || !ready) return
           const value = endpoint.trim()
-          if (!isHttpUrl(value)) {
-            config.showError('ReMe 地址必须是 http(s) URL，例如 http://127.0.0.1:2333。')
+          if (value && !isHttpUrl(value)) {
+            config.showError('ReMe 地址必须是 http(s) URL，例如 http://127.0.0.1:2333；留空表示不使用长期记忆。')
             return
           }
           const target = { ...(config.draft || {}), remeEndpoint: value }
@@ -1157,7 +1178,7 @@ window.__ModuleLoader__.load({
           ? h('p', { className: 'ta-muted', role: 'status', 'aria-busy': 'true' }, '正在读取 ReMe 地址…')
           : null,
         ready
-          ? h(Field, { label: 'ReMe 地址', hint: '默认 http://127.0.0.1:2333；只建议本机回环地址。' },
+          ? h(Field, { label: 'ReMe 地址', hint: '示例 http://127.0.0.1:2333；留空表示不接入长期记忆。' },
               h('input', {
                 className: 'ta-input',
                 type: 'url',
@@ -1206,7 +1227,7 @@ window.__ModuleLoader__.load({
         const imWarning = im && typeof im.warning === 'string' && im.warning
           ? im.warning
           : bindings > 1
-            ? '检测到多个 IM 私聊绑定；已自动降级为 reduced（IM 不注入 self/RECENT/认识）'
+            ? '检测到多个 IM 私聊绑定；已自动降级为 reduced（IM 不注入对自己的理解、最近记着的事和对对方的认识）'
             : ''
         const ready = Boolean(config) && config.phase === 'ready' && Boolean(config.draft)
         const [optimisticOwnerOnly, setOptimisticOwnerOnly] = React.useState(null)
@@ -1236,7 +1257,7 @@ window.__ModuleLoader__.load({
               target,
               successMessage: next
                 ? '已切换为 owner：IM 会话按本人注入完整人设。'
-                : '已切换为 reduced：IM 不注入 self/RECENT/认识。',
+                : '已切换为 reduced：IM 只注入人格，不注入其余记忆。',
             })
           } finally {
             if (alive.current) setOptimisticOwnerOnly(null)
@@ -1255,12 +1276,12 @@ window.__ModuleLoader__.load({
         imWarning ? h(Notice, { tone: 'warn' }, imWarning) : null,
         mode === 'reduced'
           ? h(Notice, { tone: 'warn' },
-              '当前是 reduced 模式：IM 不注入 self/RECENT/认识，只注入 SOUL。')
+              '当前是 reduced 模式：IM 只注入人格，不注入其余记忆。')
           : null,
         h(Toggle, {
           label: '把 IM 里的对方视为本人（owner）',
           hint: ready
-            ? '关闭后进入 reduced：IM 不注入 self、RECENT-MEMORY 和认识，只注入 SOUL；多人共用一个账号时建议关闭。'
+            ? '关闭后进入 reduced：IM 只注入人格，不注入对自己的理解、最近记着的事和对对方的认识；多人共用一个账号时建议关闭。'
             : '配置读取后可以修改。',
           checked: ownerOnly,
           disabled: !ready || saving,
@@ -1289,7 +1310,11 @@ window.__ModuleLoader__.load({
                 : null,
               account && account.cwd ? h('p', { className: 'ta-hint' }, `工作目录：${account.cwd}`) : null)))
           : h('p', { className: 'ta-hint' },
-              im && im.installed === false ? '没有安装 IM Connect。' : '还没有可用的 IM 会话。'),
+              im && im.state === 'plugin-inactive'
+                ? '检测到旧配置；启用 IM Connect 插件后才会生效，配置不会被删除。'
+                : im && (im.state === 'not-configured' || im.configured === false)
+                  ? '还没有配置 IM Connect。'
+                  : '还没有可用的 IM 会话。'),
         integrationsState && integrationsState.error
           ? h('p', { className: 'ta-hint' }, `上次检测失败：${integrationsState.error}`)
           : null,
@@ -1297,15 +1322,24 @@ window.__ModuleLoader__.load({
           h(ActionButton, { disabled: testing, busy: testing, onClick: testConnection }, testing ? '检测中…' : '重新检测')))
       }
 
-      // --- 配置页 · 每日维护 ---
+      // --- 高级页 · 回顾 ---
 
-      function MaintenanceSettingsCard({ status, config }) {
+      function ReviewSettingsCard({ status, config, call, alive, onRefreshStatus }) {
         const draft = config.draft
         const ready = config.phase === 'ready' && Boolean(draft)
         const saving = Boolean(config.saving)
         const maintenance = status && status.maintenance && typeof status.maintenance === 'object'
           ? status.maintenance
           : null
+        const [starting, setStarting] = React.useState(false)
+        const [tracking, setTracking] = React.useState(false)
+        const [forceProfile, setForceProfile] = React.useState(false)
+        const [runNotice, setRunNotice] = React.useState('')
+        const [runError, setRunError] = React.useState('')
+        const startingRef = React.useRef(false)
+        const watching = Boolean(maintenance && maintenance.running) || tracking
+        const enabled = Boolean(maintenance && maintenance.enabled)
+        const homeReady = Boolean(status && status.initialized)
         const dirty = Boolean(draft && config.baseline) && MAINTENANCE_CONFIG_FIELDS.some(name =>
           JSON.stringify(draft[name]) !== JSON.stringify(config.baseline[name]))
 
@@ -1313,11 +1347,11 @@ window.__ModuleLoader__.load({
           if (!ready || saving) return
           const time = String(draft.maintenanceTime == null ? '' : draft.maintenanceTime)
           if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
-            config.showError(`维护时间格式应为 HH:MM，当前是 ${time || '空'}。`)
+            config.showError(`回顾时间格式应为 HH:MM，当前是 ${time || '空'}。`)
             return
           }
           if (!MAINTENANCE_EFFORTS.some(item => item.value === draft.maintenanceReasoningEffort)) {
-            config.showError('维护推理强度必须是 off、low、high 或 max。')
+            config.showError('回顾推理强度必须是 off、low、high 或 max。')
             return
           }
           const attempts = Number(draft.maintenanceMaxAttempts)
@@ -1332,37 +1366,82 @@ window.__ModuleLoader__.load({
           }
           await config.save({
             fields: MAINTENANCE_CONFIG_FIELDS,
-            successMessage: '维护设置已保存。',
+            successMessage: '回顾设置已保存。',
           })
         }
 
+        async function runNow() {
+          if (startingRef.current || watching || !call) return
+          startingRef.current = true
+          setStarting(true)
+          setRunError('')
+          setRunNotice('')
+          try {
+            const result = await call('/maintenance/run', {
+              method: 'POST',
+              body: forceProfile ? { forceProfile: true } : {},
+            })
+            if (!alive.current) return
+            setRunNotice(`回顾已开始${result && result.runId ? `（${result.runId}）` : ''}，完成后会自动关闭这个临时会话。`)
+            setTracking(true)
+          } catch (cause) {
+            if (alive.current && !(cause && cause.cancelled)) setRunError(errorMessage(cause))
+          } finally {
+            startingRef.current = false
+            if (alive.current) setStarting(false)
+          }
+        }
+
+        React.useEffect(() => {
+          if (!tracking || !alive.current) return undefined
+          let cancelled = false
+          const timer = setInterval(async () => {
+            try {
+              const latest = await call('/runs/latest')
+              const state = latest && latest.state && typeof latest.state === 'object' ? latest.state : null
+              const running = state && typeof state.running === 'boolean'
+                ? state.running
+                : Boolean(latest && latest.run && !latest.run.finishedAt)
+              if (running || cancelled) return
+              setTracking(false)
+              setRunNotice('回顾已结束。')
+              if (typeof onRefreshStatus === 'function') await onRefreshStatus()
+            } catch {
+              if (!cancelled) {
+                setTracking(false)
+                setRunError('读取回顾进度失败；稍后刷新状态查看结果。')
+              }
+            }
+          }, 2000)
+          return () => {
+            cancelled = true
+            clearInterval(timer)
+          }
+        }, [tracking, call, alive, onRefreshStatus])
+
         return h(Card, {
-          title: '每日维护',
-          description: '插件内定时运行：写日记、更新 RECENT-MEMORY，并逐步积累 self / 认识。',
+          title: '回顾',
+          description: '读当天的对话与记录，写日记、更新最近记着的事；周日额外整理对自己的理解与对对方的认识。',
           badge: h(Badge, {
-            tone: maintenance && maintenance.running ? 'business' : maintenance && maintenance.enabled ? 'success' : 'idle',
-          }, maintenance && maintenance.running
-            ? '运行中'
-            : maintenance
-              ? maintenance.enabled ? '已开启' : '已关闭'
-              : '未知'),
+            tone: watching ? 'business' : enabled ? 'success' : 'idle',
+          }, watching ? '运行中' : enabled ? '已开启' : '已关闭'),
         },
+        !homeReady
+          ? h(Notice, { tone: 'info' }, '先创建 TA 的家，回顾才会开始运行。')
+          : null,
         !maintenance
-          ? h(Notice, { tone: 'warn' }, '暂时无法读取维护状态，请稍后刷新。')
-          : h(Notice, { tone: maintenance.enabled ? 'info' : 'warn' },
-              maintenance.enabled
-                ? `每天 ${maintenance.time || '23:00'} 运行。`
-                : '维护已关闭：日记和四件套不会自动更新。'),
+          ? h(Notice, { tone: 'warn' }, '暂时无法读取回顾状态，请稍后刷新。')
+          : null,
         ready
           ? h(React.Fragment, null,
               h(Toggle, {
-                label: '启用每日维护',
-                hint: '关闭后维护不会自动运行，也不会写日记、RECENT 和认识。',
+                label: '启用回顾',
+                hint: '关闭后不再自动回顾，也不会更新日记与记忆文件。',
                 checked: Boolean(draft.maintenanceEnabled),
                 disabled: saving,
                 onChange: value => config.update('maintenanceEnabled', value),
               }),
-              h(Field, { label: '维护时间', hint: '24 小时制 HH:MM；到点由 DSH Schedule 新建一个空会话触发维护，完成后立即删除该会话。' },
+              h(Field, { label: '回顾时间', hint: '24 小时制。到点由 DSH Schedule 在后台触发，完成后临时会话自动消失。' },
                 h('input', {
                   className: 'ta-input ta-input--number',
                   value: draft.maintenanceTime == null ? '' : draft.maintenanceTime,
@@ -1370,7 +1449,7 @@ window.__ModuleLoader__.load({
                   disabled: saving,
                   onChange: event => config.update('maintenanceTime', event.target.value),
                 })),
-              h(Field, { label: '维护推理强度', hint: 'off 关闭推理；high / max 更慢但更细致。' },
+              h(Field, { label: '推理强度', hint: 'off 关闭推理；high / max 更慢但更细致。' },
                 h('select', {
                   className: 'ta-input',
                   value: String(draft.maintenanceReasoningEffort == null ? 'low' : draft.maintenanceReasoningEffort),
@@ -1383,20 +1462,16 @@ window.__ModuleLoader__.load({
               h(Field, { label: '每天最多尝试次数', hint: '1–5；失败后按重试间隔继续。' },
                 h('input', {
                   className: 'ta-input ta-input--number',
-                  type: 'number',
-                  min: 1,
-                  max: 5,
-                  value: draft.maintenanceMaxAttempts == null ? 2 : draft.maintenanceMaxAttempts,
+                  type: 'number', min: 1, max: 5,
+                  value: draft.maintenanceMaxAttempts == null ? '' : draft.maintenanceMaxAttempts,
                   disabled: saving,
                   onChange: event => config.update('maintenanceMaxAttempts', Number(event.target.value)),
                 })),
               h(Field, { label: '失败后重试间隔（分钟）', hint: '1–240。' },
                 h('input', {
                   className: 'ta-input ta-input--number',
-                  type: 'number',
-                  min: 1,
-                  max: 240,
-                  value: draft.maintenanceRetryMinutes == null ? 30 : draft.maintenanceRetryMinutes,
+                  type: 'number', min: 1, max: 240,
+                  value: draft.maintenanceRetryMinutes == null ? '' : draft.maintenanceRetryMinutes,
                   disabled: saving,
                   onChange: event => config.update('maintenanceRetryMinutes', Number(event.target.value)),
                 })),
@@ -1406,16 +1481,36 @@ window.__ModuleLoader__.load({
                   disabled: saving || !dirty,
                   busy: saving,
                   onClick: saveMaintenance,
-                }, saving ? '保存中…' : '保存维护设置'),
-                dirty ? h('span', { className: 'ta-muted ta-actions-end' }, '有未保存修改') : null))
+                }, saving ? '保存中…' : '保存回顾设置'),
+                dirty ? h('span', { className: 'ta-muted ta-actions-end' }, '有未保存修改') : null),
+              h('hr', { className: 'ta-divider' }),
+              h('label', { className: 'ta-check' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: forceProfile,
+                  disabled: watching || starting || saving || !maintenance || !homeReady,
+                  onChange: event => setForceProfile(event.target.checked),
+                }),
+                h('span', { className: 'ta-check-copy' },
+                  h('span', null, '同时整理对自己的理解与对对方的认识'),
+                  h('span', { className: 'ta-muted' }, '默认关闭；开启后这次回顾会额外整理对自己的理解与对对方的认识。'))),
+              h('div', { className: 'ta-actions' },
+                h(ActionButton, {
+                  variant: 'primary',
+                  busy: starting || watching,
+                  disabled: starting || watching || !maintenance || saving || !homeReady,
+                  onClick: runNow,
+                }, watching ? '回顾中…' : starting ? '正在启动…' : '立即回顾')))
           : h('p', { className: 'ta-muted', role: 'status' },
-              config.phase === 'loading' ? '正在读取维护设置…' : '配置服务不可用，暂时不能修改维护设置。'))
+              config.phase === 'loading' ? '正在读取回顾设置…' : '配置服务不可用，暂时不能修改回顾设置。'),
+        runNotice ? h(Notice, { tone: 'success' }, runNotice) : null,
+        runError ? h(Notice, { tone: 'error' }, runError) : null)
       }
 
       // --- 配置页 · TA 的家（折叠：初始化 / 转生） ---
 
       function HomeInitPanel({ call, alive, blocked, onBusyChange, onDone }) {
-        const [homePath, setHomePath] = React.useState(DEFAULT_HOME_PATH)
+        const [homePath, setHomePath] = React.useState('')
         const [creating, setCreating] = React.useState(false)
         const [error, setError] = React.useState('')
         const [adoptPending, setAdoptPending] = React.useState('')
@@ -1461,12 +1556,12 @@ window.__ModuleLoader__.load({
             '第一次创建会写入初始模板和目录；已有文件不会被覆盖。创建后路径锁定，之后只能通过转生更换。'),
           h(Field, {
             label: '家的位置',
-            hint: `默认 ${DEFAULT_HOME_PATH}。可以输入绝对路径或 ~ 开头的路径。`,
+            hint: `例如 ${EXAMPLE_HOME_PATH}。可以输入绝对路径或 ~ 开头的路径。`,
           },
           h('input', {
             className: 'ta-input',
             value: homePath,
-            placeholder: DEFAULT_HOME_PATH,
+            placeholder: EXAMPLE_HOME_PATH,
             disabled: creating || blocked,
             onChange: event => {
               setHomePath(event.target.value)
@@ -1579,7 +1674,7 @@ window.__ModuleLoader__.load({
           h('input', {
             className: 'ta-input',
             value: newHome,
-            placeholder: '~/TATA/home-2',
+            placeholder: '~/TA-2',
             disabled,
             onChange: event => {
               setNewHome(event.target.value)
@@ -1644,7 +1739,7 @@ window.__ModuleLoader__.load({
         const [notice, setNotice] = React.useState('')
         const initialized = Boolean(status && status.initialized)
         const hasHome = Boolean(status && (status.existing || status.initialized))
-        const homePath = (status && status.home) || DEFAULT_HOME_PATH
+        const homePath = (status && status.home) || ''
 
         function handleDone(kind, result) {
           setOpen(false)
@@ -1664,7 +1759,7 @@ window.__ModuleLoader__.load({
 
         return h(Card, {
           title: 'TA 的家 · 本地档案',
-          description: '人格、日记和文件都保存在这里。路径一旦创建就锁定，换家只能走转生；长期记忆在 ReMe，不在这里。',
+          description: '人格、日记和文件都保存在这里。路径一旦创建就锁定，转生可以丢弃短期记忆与人格，长期记忆在 ReMe，不会改变。',
           badge: h(Badge, { tone: initialized ? 'success' : 'idle' },
             initialized ? '已初始化' : hasHome ? '待填写人设' : '未初始化'),
         },
@@ -1675,7 +1770,7 @@ window.__ModuleLoader__.load({
           onClick: () => setOpen(value => !value),
         },
         h('span', { className: 'ta-fold-icon', 'aria-hidden': true }, h(LockIcon, { size: 14 })),
-        h('span', { className: 'ta-fold-path' }, homePath),
+        h('span', { className: 'ta-fold-path' }, homePath || '尚未配置'),
         h('span', { className: 'ta-muted' }, hasHome ? '已初始化' : '未初始化'),
         h('span', { className: 'ta-fold-action' }, open ? '收起' : '展开'),
         h('span', { className: 'ta-fold-chevron', 'aria-hidden': true }, open ? '▴' : '▾')),
@@ -1692,7 +1787,7 @@ window.__ModuleLoader__.load({
                 : null,
               hasHome && !initialized
                 ? h(Notice, { tone: 'info' },
-                    'TA 的家已经创建，可以去侧栏「去找Ta」；SOUL 还是空的，可以稍后在「人设」页填写，self、RECENT 和认识会由维护逐步写入。')
+                    'TA 的家已经创建，可以去侧栏「去找Ta」；SOUL 还是空的，可以稍后在「人设」页填写，对自己的理解和对对方的认识会由回顾逐步整理。')
                 : null,
               initialized
                 ? h(ReincarnatePanel, {
@@ -1734,7 +1829,7 @@ window.__ModuleLoader__.load({
           h(PageHeader, {
             overline: 'CONFIG',
             title: '配置',
-            description: '本地档案保存 TA 的人格和文件，长期记忆保存在 ReMe；维护由 DSH Schedule 每天新建空会话触发，完成后删除会话，不在对话列表留记录。ReMe 和 IM 都可以稍后再接。',
+            description: '本地档案保存 TA 的人格和文件，长期记忆保存在 ReMe；渠道沟通安装 @michengai/dsh-im-connect 插件。ReMe 和 IM 都可以稍后再接。',
           }),
           config.phase === 'unavailable'
             ? h(Notice, {
@@ -1755,7 +1850,6 @@ window.__ModuleLoader__.load({
             personaDirty,
             onBusyChange,
           }),
-          h(MaintenanceSettingsCard, { status, config }),
           h('div', { className: 'ta-grid ta-grid--2' },
             h(RemeCard, { reme, config, refreshConnections, alive }),
             h(ImCard, { status, im, config, integrationsState, refreshConnections, alive })),
@@ -1909,7 +2003,7 @@ window.__ModuleLoader__.load({
 
         return h(Card, {
           title: 'SOUL.md · TA 是谁',
-          description: 'SOUL.md：TA 的人格底色、在意的事和说话方式。设置页只编辑 SOUL；认识/USER.md 由维护逐步写入。',
+          description: 'SOUL.md：TA 的人格底色、在意的事和说话方式。设置页只编辑 SOUL；对对方的认识会由回顾逐步整理。',
           badge: h('span', { className: 'ta-file-badge' }, 'SOUL.md'),
         },
         !hasHome ? h(Notice, { tone: 'info' }, '先创建 TA 的家，之后才能编辑 SOUL。') : null,
@@ -2089,9 +2183,29 @@ window.__ModuleLoader__.load({
           }
         }
 
+        async function ignoreAll() {
+          if (busyRef.current || blocked) return
+          busyRef.current = true
+          setBusy('ignore-all')
+          setError('')
+          setNotice('')
+          try {
+            const result = await call('/soul-proposals/ignore-all', { method: 'POST', body: {} })
+            if (!alive.current) return
+            const ignored = Number(result && result.ignored) || 0
+            setNotice(ignored > 0 ? `已忽略 ${ignored} 条建议。` : '没有待处理的建议。')
+            if (typeof onRejected === 'function') await onRejected()
+          } catch (cause) {
+            if (alive.current && !(cause && cause.cancelled)) setError(errorMessage(cause))
+          } finally {
+            busyRef.current = false
+            if (alive.current) setBusy('')
+          }
+        }
+
         return h(Card, {
           title: 'SOUL 建议',
-          description: '维护只会把建议写进队列；只有你在这里接受后，才会写进 SOUL.md。',
+          description: '回顾产生的建议会放在这里；只有你接受后才写进 SOUL.md，拒绝或全部忽略都不会改 SOUL。',
           badge: h(Badge, { tone: pendingCount > 0 ? 'warn' : 'idle' }, `${pendingCount} 条待确认`),
         },
         resource.error
@@ -2102,6 +2216,14 @@ window.__ModuleLoader__.load({
           : null,
         resource.phase === 'loading' && !data
           ? h('p', { className: 'ta-muted', role: 'status', 'aria-busy': 'true' }, '正在读取 SOUL 建议…')
+          : null,
+        pending.length > 0
+          ? h('div', { className: 'ta-actions' },
+              h(ActionButton, {
+                disabled: Boolean(busy) || blocked,
+                busy: busy === 'ignore-all',
+                onClick: () => { void ignoreAll() },
+              }, busy === 'ignore-all' ? '正在忽略…' : '全部忽略'))
           : null,
         pending.length === 0
           ? h('p', { className: 'ta-muted' }, '暂时没有待确认的 SOUL 建议。')
@@ -2135,7 +2257,6 @@ window.__ModuleLoader__.load({
         status, statusState, resource, reload, call, alive, blocked, onDirtyChange, onSaved, onRetryStatus,
       }) {
         const [addressResource] = useResource('/settings/address', call, alive)
-        const [proposalResource, reloadProposals] = useResource('/soul-proposals', call, alive)
         const [addressDraft, setAddressDraft] = React.useState('')
         const [addressBaseline, setAddressBaseline] = React.useState('')
         const [addressSaving, setAddressSaving] = React.useState(false)
@@ -2178,37 +2299,20 @@ window.__ModuleLoader__.load({
           }
         }
 
-        async function handleProposalAccepted() {
-          await Promise.allSettled([reloadProposals(), reload()])
-          if (typeof onSaved === 'function') onSaved('soul')
-        }
-
-        async function handleProposalRejected() {
-          await reloadProposals()
-        }
-
         if (!status) {
           return h(LoadPlaceholder, {
             overline: 'PERSONA',
             title: '人设',
-            description: 'SOUL、称呼与 SOUL 建议。',
+            description: 'SOUL 与称呼。',
             state: statusState,
             onRetry: onRetryStatus,
           })
         }
-        const proposalData = proposalResource.data
-        const pendingProposals = proposalData && Array.isArray(proposalData.proposals)
-          ? proposalData.proposals.filter(item => item && item.status === 'pending')
-          : []
-        const soulRevision = resource.data && typeof resource.data.revision === 'string'
-          ? resource.data.revision
-          : ''
-
         return h('div', { className: 'ta-page' },
           h(PageHeader, {
             overline: 'PERSONA',
             title: '人设',
-            description: 'SOUL 由你编辑；称呼单独保存；self、RECENT-MEMORY 和认识由维护逐步写入。',
+            description: 'SOUL 由你编辑；称呼单独保存。回顾会逐步整理对自己的理解与对对方的认识。',
           }),
           h(SoulEditor, {
             status,
@@ -2220,32 +2324,21 @@ window.__ModuleLoader__.load({
             onDirtyChange,
             onSaved,
           }),
-          h('div', { className: 'ta-grid ta-grid--2' },
-            h(AddressCard, {
-              resource: addressResource,
-              draft: addressDraft,
-              baseline: addressBaseline,
-              saving: addressSaving,
-              error: addressError,
-              notice: addressNotice,
-              blocked,
-              onChange: value => {
-                setAddressDraft(value)
-                setAddressNotice('')
-                setAddressError('')
-              },
-              onSave: saveAddress,
-            }),
-            h(SoulProposalsCard, {
-              resource: proposalResource,
-              pending: pendingProposals,
-              revision: soulRevision,
-              call,
-              alive,
-              blocked,
-              onAccepted: handleProposalAccepted,
-              onRejected: handleProposalRejected,
-            })))
+          h(AddressCard, {
+            resource: addressResource,
+            draft: addressDraft,
+            baseline: addressBaseline,
+            saving: addressSaving,
+            error: addressError,
+            notice: addressNotice,
+            blocked,
+            onChange: value => {
+              setAddressDraft(value)
+              setAddressNotice('')
+              setAddressError('')
+            },
+            onSave: saveAddress,
+          }))
       }
 
       // ===== 8. 状态页 =====
@@ -2300,81 +2393,9 @@ window.__ModuleLoader__.load({
           : h('p', { className: 'ta-muted' }, fallback || '暂时无法读取。'))
       }
 
-      function MaintenanceStatusCard({ maintenance, active, call, onRefresh }) {
-        const alive = useAlive()
-        const [starting, setStarting] = React.useState(false)
-        const [tracking, setTracking] = React.useState(false)
-        const [notice, setNotice] = React.useState('')
-        const [error, setError] = React.useState('')
-        const startingRef = React.useRef(false)
-        const watching = Boolean(maintenance && maintenance.running) || tracking
+      function ReviewStatusCard({ maintenance }) {
         const enabled = Boolean(maintenance && maintenance.enabled)
-
-        async function runNow(forceProfile = false) {
-          if (startingRef.current || watching) return
-          startingRef.current = true
-          setStarting(true)
-          setError('')
-          setNotice('')
-          try {
-            const result = await call('/maintenance/run', {
-              method: 'POST',
-              body: forceProfile ? { forceProfile: true } : {},
-            })
-            if (!alive.current) return
-            setNotice(`维护已开始${result && result.runId ? `（${result.runId}）` : ''}，正在每 2 秒检查进度…`)
-            setTracking(true)
-          } catch (cause) {
-            if (alive.current && !(cause && cause.cancelled)) setError(errorMessage(cause))
-          } finally {
-            startingRef.current = false
-            if (alive.current) setStarting(false)
-          }
-        }
-
-        // Host 对 POST /maintenance/run 立即返回 202；这里每 2s 轮询，最多 90s。
-        // 切换页签或卸载时由 effect cleanup 停止轮询。
-        React.useEffect(() => {
-          if (!tracking || !active) return undefined
-          let cancelled = false
-          const startedAt = Date.now()
-          let timer = null
-          const tick = async () => {
-            if (cancelled) return
-            try {
-              const latest = await call('/runs/latest')
-              if (cancelled) return
-              const state = latest && latest.state && typeof latest.state === 'object' ? latest.state : null
-              const isRunning = state && typeof state.running === 'boolean'
-                ? state.running
-                : Boolean(latest && latest.run && !latest.run.finishedAt)
-              if (!isRunning) {
-                setTracking(false)
-                setNotice('维护已结束，正在刷新状态…')
-                await onRefresh()
-                if (!cancelled) setNotice('维护已结束。')
-                return
-              }
-            } catch (cause) {
-              if (cancelled || (cause && cause.cancelled)) return
-              setTracking(false)
-              setError(`读取维护进度失败：${errorMessage(cause)}。可稍后刷新状态查看结果。`)
-              return
-            }
-            if (Date.now() - startedAt >= MAINTENANCE_POLL_LIMIT_MS) {
-              setTracking(false)
-              setNotice('维护仍在运行，请稍后刷新状态查看结果。')
-              return
-            }
-            timer = setTimeout(tick, MAINTENANCE_POLL_INTERVAL_MS)
-          }
-          timer = setTimeout(tick, MAINTENANCE_POLL_INTERVAL_MS)
-          return () => {
-            cancelled = true
-            if (timer) clearTimeout(timer)
-          }
-        }, [tracking, active, call, onRefresh])
-
+        const watching = Boolean(maintenance && maintenance.running)
         const lastRun = maintenance && maintenance.lastRun && typeof maintenance.lastRun === 'object'
           ? maintenance.lastRun
           : null
@@ -2391,30 +2412,22 @@ window.__ModuleLoader__.load({
           : '还没有运行记录'
 
         return h(Card, {
-          title: '维护',
-          description: 'DSH Schedule 每天新建空会话触发：日记、RECENT、每周日 self/认识；成功结束后自动删除该会话。schedule 不可用时回退插件内定时器。',
+          title: '回顾记录',
+          description: '只读状态；需要手动回顾时，去「高级 → 回顾」。',
           badge: h(Badge, { tone: watching ? 'business' : enabled ? 'success' : 'idle' },
             watching ? '运行中' : enabled ? '已开启' : '已关闭'),
         },
         !maintenance
-          ? h(Notice, { tone: 'warn' }, '暂时无法读取维护状态，请稍后刷新。')
-          : null,
-        maintenance
-          ? h('dl', { className: 'ta-facts' },
-              h(Fact, { label: '每日维护', value: enabled ? `开启 · 每天 ${maintenance.time || '23:00'}` : '已关闭' }),
-              h(Fact, {
-                label: '调度方式',
-                value: maintenance.scheduleMode === 'official' ? 'DSH Schedule（空会话）' : '插件内定时器（兜底）',
-              }),
-              h(Fact, { label: '当前', value: watching ? '运行中' : '空闲' }),
+          ? h(Notice, { tone: 'warn' }, '暂时无法读取回顾状态，请稍后刷新。')
+          : h('dl', { className: 'ta-facts' },
               h(Fact, { label: '上次成功', value: maintenance.lastSuccessDate || '还没有成功记录' }),
+              h(Fact, { label: '上次运行', value: lastRunText }),
               h(Fact, {
                 label: '每周整理',
                 value: maintenance.weekly && maintenance.weekly.lastSuccessAnchor
                   ? `最近 ${maintenance.weekly.lastSuccessAnchor} 已完成`
                   : '还没整理过',
               }),
-              h(Fact, { label: '上次运行', value: lastRunText }),
               h(Fact, {
                 label: '上次尝试',
                 value: maintenance.lastAttemptAt ? formatDateTime(maintenance.lastAttemptAt) : '无',
@@ -2423,27 +2436,7 @@ window.__ModuleLoader__.load({
                 label: '下次重试',
                 value: maintenance.nextRetryAt ? formatDateTime(maintenance.nextRetryAt) : '无',
               }),
-              h(Fact, { label: '连续失败', value: `${Number(maintenance.consecutiveFailures) || 0} 次` }))
-          : null,
-        tracking
-          ? h(Notice, { tone: 'info' }, '维护正在运行，正在每 2 秒检查进度…')
-          : null,
-        notice ? h(Notice, { tone: 'success' }, notice) : null,
-        error ? h(Notice, { tone: 'error' }, error) : null,
-        h('div', { className: 'ta-actions' },
-          h(ActionButton, {
-            variant: 'primary',
-            busy: starting || watching,
-            disabled: starting || watching || !maintenance,
-            onClick: () => runNow(false),
-          }, watching ? '运行中…' : starting ? '正在启动…' : '立即运行维护'),
-          h(ActionButton, {
-            busy: starting || watching,
-            disabled: starting || watching || !maintenance,
-            onClick: () => runNow(true),
-          }, '立即整理人物与自我'),
-          h('span', { className: 'ta-muted ta-actions-end' },
-            watching ? '运行中' : '手动运行不需要等 8 秒；强制整理会立即跑 self/认识 阶段')))
+              h(Fact, { label: '连续失败', value: `${Number(maintenance.consecutiveFailures) || 0} 次` })))
       }
 
       // --- 状态页 · 花销卡 ---
@@ -2602,14 +2595,14 @@ window.__ModuleLoader__.load({
         const imMode = im && im.mode === 'reduced' ? 'reduced' : 'owner'
         const hostImWarning = im && typeof im.warning === 'string' ? im.warning : ''
         const imWarning = hostImWarning || (imBindings > 1
-          ? '检测到多个 IM 私聊绑定；已自动降级为 reduced（IM 不注入 self/RECENT/认识）'
+          ? '检测到多个 IM 私聊绑定；已自动降级为 reduced（IM 不注入对自己的理解、最近记着的事和对对方的认识）'
           : '')
 
         return h('div', { className: 'ta-page' },
           h(PageHeader, {
             overline: 'STATUS',
             title: '状态',
-            description: '四件套、维护与连接情况；除花销清零外，这里不改动任何内容。',
+            description: '人格文件、回顾与连接情况；这里只读，除花销清零外不改动任何内容。',
           }),
           h(UsageCard, null),
           h('div', { className: 'ta-status-hero' },
@@ -2623,12 +2616,7 @@ window.__ModuleLoader__.load({
               info: item.info,
               fallback: '暂时无法读取这个文件的状态。',
             }))),
-          h(MaintenanceStatusCard, {
-            maintenance,
-            active: Boolean(active),
-            call,
-            onRefresh,
-          }),
+          h(ReviewStatusCard, { maintenance }),
           h('div', { className: 'ta-grid ta-grid--2' },
             h(Card, { title: '连接', description: 'ReMe 和 IM 都是可选的。' },
               h('div', { className: 'ta-status-line' },
@@ -2642,7 +2630,7 @@ window.__ModuleLoader__.load({
                 h(Fact, { label: '注入模式', value: describeImMode(imMode) })),
               imWarning ? h(Notice, { tone: 'warn' }, imWarning) : null,
               imMode === 'reduced'
-                ? h(Notice, { tone: 'warn' }, '当前是 reduced 模式：IM 不注入 self/RECENT/认识，只注入 SOUL。')
+                ? h(Notice, { tone: 'warn' }, '当前是 reduced 模式：IM 只注入人格，不注入其余记忆。')
                 : null),
             h(Card, { title: '本地档案', description: 'TA 的人格、日记和本地文件。' },
               h('dl', { className: 'ta-facts' },
@@ -2668,7 +2656,7 @@ window.__ModuleLoader__.load({
                   label: '标记',
                   value: status.homeMarked === false ? '缺少 .ta-home（会自动补写）' : '正常',
                 }))),
-            h(Card, { title: '日记', description: '维护生成的日记，只读展示。' },
+            h(Card, { title: '日记', description: '回顾生成的日记，只读展示。' },
               h('dl', { className: 'ta-facts' },
                 h(Fact, { label: '篇数', value: `${diaryCount} 篇` }),
                 h(Fact, { label: '最新', value: generated.latestDiary || '尚无' })))))
@@ -2676,10 +2664,11 @@ window.__ModuleLoader__.load({
 
       // ===== 9. 高级页 =====
 
-      function AdvancedPage({ config }) {
+      function AdvancedPage({ config, status, statusState, call, alive, blocked, personaResource, reloadPersona, onPersonaSaved, onRefreshStatus }) {
         const draft = config.draft
         const ready = config.phase === 'ready' && Boolean(draft)
         const saving = config.saving
+        const [proposalResource, reloadProposals] = useResource('/soul-proposals', call, alive)
         const jurisdictionArray = parseJurisdictions(config.jurisdictionText)
         const dirty = Boolean(draft && config.baseline) && (
           ADVANCED_FIELDS.some(name => JSON.stringify(draft[name]) !== JSON.stringify(config.baseline[name]))
@@ -2688,12 +2677,8 @@ window.__ModuleLoader__.load({
         async function saveAdvanced() {
           if (!ready || saving) return
           const target = { ...draft, jurisdictions: jurisdictionArray }
-          if (target.jurisdictions.length === 0) {
-            config.showError('至少保留一个只读辖区。')
-            return
-          }
           if (target.jurisdictions.some(root => root === '/' || root === '~')) {
-            config.showError('辖区不能是 / 或 ~。')
+            config.showError('目录不能是 / 或 ~。')
             return
           }
           if (!Number.isInteger(target.captureInterval) || target.captureInterval < 1 || target.captureInterval > 60) {
@@ -2714,11 +2699,13 @@ window.__ModuleLoader__.load({
               return
             }
           }
-          try {
-            new Intl.DateTimeFormat('en-US', { timeZone: target.timezone })
-          } catch {
-            config.showError(`无效时区：${target.timezone}。`)
-            return
+          if (target.timezone) {
+            try {
+              new Intl.DateTimeFormat('en-US', { timeZone: target.timezone })
+            } catch {
+              config.showError(`无效时区：${target.timezone}。`)
+              return
+            }
           }
           await config.save({ fields: ADVANCED_FIELDS, target, successMessage: '已保存。配置已即时生效。' })
         }
@@ -2726,9 +2713,9 @@ window.__ModuleLoader__.load({
         function restoreDefaults() {
           if (!draft || saving) return
           const next = { ...draft }
-          const configPageOnly = new Set([...MAINTENANCE_CONFIG_FIELDS, 'addressAs', 'imOwnerOnly'])
+          const configPageOnly = new Set(['addressAs', 'imOwnerOnly'])
           for (const name of ADVANCED_FIELDS) {
-            // 维护/称呼/IM 注入在「配置」「人设」页维护，高级页的“恢复默认值”不覆盖它们。
+            // 称呼/IM 注入在「人设」页维护，高级页的“恢复默认值”不覆盖它们。
             if (configPageOnly.has(name)) continue
             next[name] = Array.isArray(ADVANCED_DEFAULTS[name])
               ? ADVANCED_DEFAULTS[name].slice()
@@ -2761,11 +2748,45 @@ window.__ModuleLoader__.load({
           })
         }
 
+        const proposalData = proposalResource.data
+        const pendingProposals = proposalData && Array.isArray(proposalData.proposals)
+          ? proposalData.proposals.filter(item => item && item.status === 'pending')
+          : []
+        const soulRevision = personaResource && personaResource.data && typeof personaResource.data.revision === 'string'
+          ? personaResource.data.revision
+          : ''
+
+        async function handleProposalAccepted() {
+          await Promise.allSettled([reloadProposals(), reloadPersona?.()])
+          if (typeof onPersonaSaved === 'function') onPersonaSaved('soul')
+        }
+
+        async function handleProposalRejected() {
+          await reloadProposals()
+        }
+
         return h('div', { className: 'ta-page' },
           h(PageHeader, {
             overline: 'ADVANCED',
             title: '高级',
-            description: '通常不需要修改。维护设置在「配置」页；这里的设置写入当前 profile，保存后即时生效；家路径和 ReMe 数据目录不在普通设置里。',
+            description: '通常不需要修改。回顾、可查看的目录、时区和主动消息在这里；保存后即时生效。家路径和长期记忆不在这里。',
+          }),
+          h(ReviewSettingsCard, {
+            status,
+            config,
+            call,
+            alive,
+            onRefreshStatus,
+          }),
+          h(SoulProposalsCard, {
+            resource: proposalResource,
+            pending: pendingProposals,
+            revision: soulRevision,
+            call,
+            alive,
+            blocked,
+            onAccepted: handleProposalAccepted,
+            onRejected: handleProposalRejected,
           }),
           config.phase === 'unavailable'
             ? h(Notice, {
@@ -2788,7 +2809,7 @@ window.__ModuleLoader__.load({
                   }),
                   h(Field, { label: '每几轮封一批', hint: '1–60 的整数。' },
                     numberInput('captureInterval', 1, 60))),
-                h(Card, { title: '夜间回顾' },
+                h(Card, { title: '夜间任务', description: '这些任务在本地运行，不需要每天手动点。' },
                   h(Toggle, {
                     label: '22:30 ReMe 整理',
                     checked: Boolean(draft.dreamEnabled),
@@ -2802,17 +2823,17 @@ window.__ModuleLoader__.load({
                     onChange: value => config.update('outingCleanupEnabled', value),
                   }),
                   h(Toggle, {
-                    label: '22:45 辖区人格化查看',
-                    hint: '由 TA 自己读当天文件和对话，写一份辖区出门记录，供回顾使用。',
+                    label: '22:45 可查看目录记录',
+                    hint: '由 TA 自己读当天文件和对话，写一份目录出门记录，供回顾使用。',
                     checked: Boolean(draft.jurisdictionOutingEnabled),
                     disabled: saving,
                     onChange: value => config.update('jurisdictionOutingEnabled', value),
                   }),
-                  h(Field, { label: '辖区查看时间', hint: '24 小时制，例如 22:45。' },
+                  h(Field, { label: '目录查看时间', hint: '24 小时制，例如 22:45。' },
                     textInput('jurisdictionOutingTime', '22:45'))),
                 h(Card, { title: '主动消息' },
                   h(Toggle, {
-                    label: '启用心跳',
+                    label: '启用主动消息',
                     hint: '默认关闭。开启后只在活跃时段、inbox 非空时创建 life 会话。',
                     checked: Boolean(draft.heartbeatEnabled),
                     disabled: saving,
@@ -2820,18 +2841,21 @@ window.__ModuleLoader__.load({
                   }),
                   h(Field, { label: '活跃开始' }, textInput('heartbeatActiveStart', '08:00')),
                   h(Field, { label: '活跃结束' }, textInput('heartbeatActiveEnd', '23:00'))),
-                h(Card, { title: '只读辖区', description: 'TA 可以只读访问的目录。' },
-                  h(Field, { label: '辖区列表', hint: '每行一个根目录；不能填 / 或 ~。' },
+                h(Card, { title: '可查看的目录', description: 'TA 可以只读访问的目录；留空表示不查看任何目录。' },
+                  h(Field, { label: '目录列表', hint: '每行一个根目录，例如 ~/project；不能填 / 或 ~；留空表示不查看。' },
                     h('textarea', {
                       className: 'ta-textarea',
                       rows: 4,
+                      placeholder: '~/project',
                       value: config.jurisdictionText,
                       disabled: saving,
                       onChange: event => config.setJurisdictionText(event.target.value),
                     }))),
                 h(Card, { title: '时区' },
-                  h(Field, { label: 'IANA 时区', hint: '例如 Asia/Shanghai。' },
-                    textInput('timezone', 'Asia/Shanghai'))),
+                  h(Field, {
+                    label: 'IANA 时区',
+                    hint: `留空跟随系统（当前 ${(status && (status.systemTimezone || status.timezone)) || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'}）。影响每天什么时候回顾，以及日记/出门记到哪一天。`,
+                  }, textInput('timezone', ''))),
                 h(Card, { title: '表情频率' },
                   h(Field, { label: '两次表情的最小间隔（分钟）', hint: '0–1440。' },
                     numberInput('stickerMinGapMinutes', 0, 1440)),
@@ -2862,9 +2886,9 @@ window.__ModuleLoader__.load({
       function configuredHome() {
         try {
           const value = configForms?.get('dsh-ta')?.getSnapshot?.().value
-          return typeof value?.taHome === 'string' && value.taHome ? value.taHome : DEFAULT_HOME_PATH
+          return typeof value?.taHome === 'string' && value.taHome ? value.taHome : ''
         } catch {
-          return DEFAULT_HOME_PATH
+          return ''
         }
       }
 
@@ -2892,6 +2916,9 @@ window.__ModuleLoader__.load({
         let workspace = findWorkspace(value)
         // 新家可能还没有注册为 DSH 工作区；注册的是已有路径，不创建文件。
         if (!workspace && typeof workspaces.create === 'function') {
+          if (value.startsWith('~')) {
+            throw new Error(`工作区路径尚未展开（${value}）。请刷新页面后重试，或手动注册绝对路径。`)
+          }
           workspace = await workspaces.create({ path: value })
         }
         if (!workspace) throw new Error(`没有找到 ${value} 工作区，请先把它注册为工作区`)
@@ -2944,10 +2971,13 @@ window.__ModuleLoader__.load({
           setError('')
           try {
             let initialized
+            let home = configuredHome()
             try {
               const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(5000) : undefined
               const status = await requestJson('/status', { signal })
               initialized = status && status.initialized
+              // /status 返回 Host 展开后的绝对路径；Workspace 注册不接受 ~。
+              if (status && typeof status.home === 'string' && status.home) home = status.home
             } catch {
               /* 状态接口暂时不可用时继续按工作区查找 */
             }
@@ -2956,7 +2986,7 @@ window.__ModuleLoader__.load({
               if (alive.current) setError(message)
               return
             }
-            await openTaWorkspace(configuredHome())
+            await openTaWorkspace(home)
           } catch (cause) {
             if (alive.current && !(cause && cause.cancelled)) setError(errorMessage(cause))
           } finally {
@@ -3135,7 +3165,18 @@ window.__ModuleLoader__.load({
               onRefresh: refreshStatus,
             })),
           h(Panel, { id: 'ta-panel-advanced', labelledBy: 'ta-tab-advanced', active: tab === 'advanced' },
-            h(AdvancedPage, { config: advancedConfig })))
+            h(AdvancedPage, {
+              config: advancedConfig,
+              status,
+              statusState,
+              call,
+              alive,
+              blocked,
+              personaResource: personaState,
+              reloadPersona,
+              onPersonaSaved: handlePersonaSaved,
+              onRefreshStatus: refreshStatus,
+            })))
       }
 
       // --- Slot 注册 ---

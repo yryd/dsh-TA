@@ -89,8 +89,8 @@ export function memoryGuidanceText(config) {
 
 export const JURISDICTION_PROMPT = [
   '这是每天 22:45 的辖区查看。你要带着自己的人格，去看看博士今天手头的工作。',
-  '先调用 ta_recent，读今天辖区里的文件修改和对话。',
-  '然后调用 ta_outing_start，目的地写“辖区 ~/dsh”；用 ta_visit / ta_read_session 看关键文件或对话。',
+  '先调用 ta_recent，读今天可查看目录里的文件修改和对话。',
+  '然后调用 ta_outing_start，目的地写“辖区”；用 ta_visit / ta_read_session 看关键文件或对话。',
   '最后用 ta_outing_finish 写“看到 / 我的判断 / 跟进”，这会成为 23:00 维护写日记的材料。',
   '只在真的有信息量时写长；没有就写短，不编造。不要调用 shell、terminal、Office、MCP 或 subagent。',
 ].join('\n')

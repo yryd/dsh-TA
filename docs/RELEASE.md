@@ -2,7 +2,7 @@
 
 本包是纯 JavaScript，发布就是版本化的 npm 包加对应的 Git tag。
 
-0.4 结构重整后，包入口是根 `index.js`（薄壳），Host 实现位于 `src/host/`，设置页客户端是单文件 `src/client/client.js`（`package.json` 的 `exports["./client"]` 指向它）。
+0.5 结构重整后，包入口是根 `index.js`（薄壳），Host 实现位于 `src/host/`，设置页客户端是单文件 `src/client/client.js`（`package.json` 的 `exports["./client"]` 指向它）。
 
 ## 1. 准备
 
@@ -19,7 +19,7 @@ npm pack --dry-run
 npm test && npm run check && npm pack --dry-run
 ```
 
-测试数量以 `npm test` 输出为准（2026-12-04 本机为 259 项通过）。不要直接把本文档里的数字抄进发布说明。
+测试数量以 `npm test` 输出为准（2026-12-04 本机为 262 项通过）。不要直接把本文档里的数字抄进发布说明。
 
 发布前还要确认 CI 工作流的语法检查路径已指向当前文件布局（`index.js`、`src/client/client.js`），不要继续检查已删除的根 `client.js`。
 
@@ -51,8 +51,8 @@ npm test && npm run check && npm pack --dry-run
 ## 3. 打 tag 与发布
 
 ```bash
-git tag v0.4.1
-git push origin v0.4.1
+git tag v0.5.0
+git push origin v0.5.0
 ```
 
 `.github/workflows/publish.yml` 在 `v*` tag 上运行：
@@ -62,7 +62,7 @@ git push origin v0.4.1
 3. 安装依赖、跑测试与发布检查
 4. 通过 npm trusted publishing（OIDC）发布
 
-预发布版本（如 `0.4.1-beta.1`）发布到 `next` dist-tag，正式版本发布到 `latest`。
+预发布版本（如 `0.5.0-beta.1`）发布到 `next` dist-tag，正式版本发布到 `latest`。
 
 仓库默认不保存长期 `NPM_TOKEN`。工作流支持两种认证方式：
 
@@ -76,7 +76,7 @@ npm trusted publishing 只能为已经存在的包配置，所以首次发布通
 验证：
 
 ```bash
-npm view dsh-ta@0.4.1 version
+npm view dsh-ta@0.5.0 version
 ```
 
 在干净的 DSH profile 里安装发布版本：
@@ -88,18 +88,18 @@ dsh plugin --profile <profile> add dsh-ta
 然后打开 **设置 → TA 的家**，确认：
 
 - 配置能读写并即时生效；
-- 状态页能显示四件套状态、维护状态与最近运行；
+- 配置页不再有默认 home/ReMe；初始化后状态页显示人格文件与回顾记录；
 - 人设页只编辑 SOUL 与称呼；
-- SOUL 建议队列按预期出现。
+- 高级页有回顾设置和 SOUL 建议；状态页只读。
 
-0.4 的维护由插件内定时器直调模型，不创建会话；发布后确认 23:00 触发、`state/runs.jsonl` 与状态页显示一致。
+回顾由官方 Schedule 触发，每次新建空会话并删除；发布后确认 `TA 回顾` 任务只出现一个，运行记录与状态页一致。
 
 ## 回滚
 
 不要重复发布同一个版本。发布坏了：
 
 ```bash
-npm deprecate dsh-ta@0.4.0 "use 0.4.1"
+npm deprecate dsh-ta@<bad-version> "use 0.5.0"
 ```
 
 然后发布修复后的 patch 版本。

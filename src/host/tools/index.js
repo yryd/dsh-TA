@@ -33,10 +33,10 @@ function maintenanceTool(runtime) {
     'Run the deterministic TA maintenance pipeline once (collect, emotion, diary, RECENT, weekly self/认识 when due). This is the only allowed action in a maintenance trigger session.',
     { type: 'object', additionalProperties: false, properties: {} },
     async (_args, exec) => {
-      if (!runtime) return '维护运行时不可用。'
+      if (!runtime) return '回顾运行时不可用。'
       const sessionId = exec?.agent?.session?.id
       const started = runtime.runMaintenanceNow({ reason: 'schedule', triggerSessionId: sessionId })
-      if (!started?.started) return `维护未启动：${started?.reason ?? 'unknown'}`
+      if (!started?.started) return `回顾未启动：${started?.reason ?? 'unknown'}`
       const result = await runtime.whenIdle()
       return JSON.stringify({
         runId: result?.runId ?? started.runId,

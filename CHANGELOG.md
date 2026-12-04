@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.5.0 — 2026-12-05
+
+### 配置默认值
+
+- `taHome`、`remeEndpoint` 默认空，不再指向 `~/TATA/home` / 本机 ReMe
+- 示例统一 `~/TA`；初始化页不再预填个人路径
+- `jurisdictions` 默认空、允许为空；`~/dsh` 只作为 placeholder 示例
+- `timezone` 默认跟随系统，可填 IANA 时区覆盖；影响每日回顾时间与日期边界
+- ReMe 留空时：`ta_search` 返回“未配置长期记忆”，capture 跳过，状态显示未配置；不发起健康检查
+
+### IM 检测
+
+- 配置保留，不删除、不迁移
+- `readImState` 增加 `configured` / `pluginActive` / `state`：未配置、插件未启用、无账号、不兼容、已连接
+- 用 `config.resolveConfigByPackage('@michengai/dsh-im-connect')` 确认插件实际启用；家不存在时账号一律不兼容
+- 客户端不再把“检测到配置”显示成“已连接”
+
+### 去找Ta
+
+- 使用 `/status` 返回的绝对 home 再注册 Workspace；未展开的 `~` 路径给出明确错误，不再直接调用 `workspace.create`
+
+### 回顾与 SOUL 建议
+
+- UI 将“维护”统一改称“回顾”；设置从配置页移到高级页
+- 状态页只读，删除运行/整理按钮；高级页合并为「立即回顾」+「同时整理对自己的理解与对对方的认识」
+- SOUL 建议从人设页移到高级回顾区，支持接受/拒绝/全部忽略；状态页不再显示建议数量
+- 回顾任务标题改为 `TA 回顾`，旧的 `TA 维护` 任务会在 ensure 时清理
+- 文案清理：四件套、self/RECENT/认识、辖区、心跳等内部说法改为用户可见说法；IM 引导改为安装 `@michengai/dsh-im-connect`
+
+### 测试
+
+- 当前 262 项通过；新增默认值、IM 状态机、空 home/ReMe、全部忽略、找 Ta 路径等回归测试
+- `npm run check` 通过
+
 ## 0.4.1 — 2026-12-04
 
 - 修复全新安装（TA 家尚不存在）时仍可能创建官方 `TA 维护` 任务的问题：没有家就不建任务，等设置页初始化家后再创建
@@ -79,19 +113,19 @@
 - client 迁到单文件 `src/client/client.js`，内部按常量/样式/API/hooks/组件/四个页签/插件入口分区；DSH 客户端插件只接受 `exports["./client"]` 单文件，文件内不得 import 其他模块
 - `package.json` 的 `exports["./client"]` 指向 `src/client/client.js`，`files` 改为包含 `src`、不再包含根 `client.js`
 - 恢复最小周更：固定 `weeklyDay`（默认周日）自动整理 self/认识，状态页提供「立即整理人物与自我」强制跑一次；`self/history/` 保留最近 30 份
-- 测试从 277 项精简后再补回周更/薄触发/清理用例，当前 259 项；`npm run check` 通过
+- 测试从 277 项精简后再补回周更/薄触发/清理用例，当前 262 项；`npm run check` 通过
 - 0.4.0 与 0.4.1 均已发布到 npm
 
 ### 测试与发布
 
-- `npm test` 259 项通过（2026-12-04 本机实测）；`npm run check` 通过
-- `package.json` 版本 0.4.1；发布清单包含 `index.js`、`src/host/`、`src/client/client.js`、`cordis.patch.yml`、`locale`、`docs`
+- `npm test` 262 项通过（2026-12-04 本机实测）；`npm run check` 通过
+- `package.json` 版本 0.5.0；发布清单包含 `index.js`、`src/host/`、`src/client/client.js`、`cordis.patch.yml`、`locale`、`docs`
 - 测试覆盖状态机/锁、素材收集、LLM 契约与引擎编排；另补四件套 identity、工具、设置路由、IM 降级与客户端静态约束
 
-### 0.4.2 计划（未实现）
+### 0.5.1 计划（未实现）
 
 - 纠正自动整合：当前纠正只注入后续对话，不自动标 `integrated`
-- SOUL 建议队列 UI 完善（列表、接受/拒绝交互）
+- SOUL 建议 diff 预览与对话内 action card
 - 真机维护与发布验收
 - self/认识周更以固定周日的简化形态保留；后续如扩展节奏，会在 `src/host/maintenance/stages.js` 上迭代
 
