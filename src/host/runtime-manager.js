@@ -87,6 +87,9 @@ class RuntimeHandle {
   /** 有官方 schedule 就让 schedule 触发；没有就退回插件内定时器。 */
   attachSchedule() {
     if (this.disposed || this.scheduleActive || this.schedulePending) return
+    // 家还不存在（全新安装、家已删除）时不要建维护任务，否则会在缺失的 cwd 上
+    // 每天新建一个无法完成维护的会话。
+    if (!this.engine || !homeExists(this.config)) return
     const schedule = this.ctx.get?.('schedule')
     if (!schedule?.catalog) {
       try { this.engine?.start() } catch { /* engine start is best effort */ }
@@ -236,6 +239,9 @@ export class RuntimeManager {
   /** 有官方 schedule 就让 schedule 触发；没有就退回插件内定时器。 */
   attachSchedule() {
     if (this.disposed || this.scheduleActive || this.schedulePending) return
+    // 家还不存在（全新安装、家已删除）时不要建维护任务，否则会在缺失的 cwd 上
+    // 每天新建一个无法完成维护的会话。
+    if (!this.engine || !homeExists(this.config)) return
     const schedule = this.ctx.get?.('schedule')
     if (!schedule?.catalog) {
       try { this.engine?.start() } catch { /* engine start is best effort */ }

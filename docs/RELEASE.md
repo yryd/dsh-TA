@@ -19,7 +19,7 @@ npm pack --dry-run
 npm test && npm run check && npm pack --dry-run
 ```
 
-测试数量以 `npm test` 输出为准（2026-12-04 本机为 258 项通过）。不要直接把本文档里的数字抄进发布说明。
+测试数量以 `npm test` 输出为准（2026-12-04 本机为 259 项通过）。不要直接把本文档里的数字抄进发布说明。
 
 发布前还要确认 CI 工作流的语法检查路径已指向当前文件布局（`index.js`、`src/client/client.js`），不要继续检查已删除的根 `client.js`。
 
@@ -51,8 +51,8 @@ npm test && npm run check && npm pack --dry-run
 ## 3. 打 tag 与发布
 
 ```bash
-git tag v0.4.0
-git push origin v0.4.0
+git tag v0.4.1
+git push origin v0.4.1
 ```
 
 `.github/workflows/publish.yml` 在 `v*` tag 上运行：
@@ -62,7 +62,7 @@ git push origin v0.4.0
 3. 安装依赖、跑测试与发布检查
 4. 通过 npm trusted publishing（OIDC）发布
 
-预发布版本（如 `0.4.0-beta.1`）发布到 `next` dist-tag，正式版本发布到 `latest`。
+预发布版本（如 `0.4.1-beta.1`）发布到 `next` dist-tag，正式版本发布到 `latest`。
 
 仓库默认不保存长期 `NPM_TOKEN`。工作流支持两种认证方式：
 
@@ -76,7 +76,7 @@ npm trusted publishing 只能为已经存在的包配置，所以首次发布通
 验证：
 
 ```bash
-npm view dsh-ta@0.4.0 version
+npm view dsh-ta@0.4.1 version
 ```
 
 在干净的 DSH profile 里安装发布版本：

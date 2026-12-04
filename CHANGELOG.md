@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 — 2026-12-04
+
+- 修复全新安装（TA 家尚不存在）时仍可能创建官方 `TA 维护` 任务的问题：没有家就不建任务，等设置页初始化家后再创建
+- 补充缺失家目录的回归测试；发布清单/文档同步 0.4.1
+
 ## 0.4.0 — 2026-12-04
 
 ### 四件套
@@ -74,16 +79,16 @@
 - client 迁到单文件 `src/client/client.js`，内部按常量/样式/API/hooks/组件/四个页签/插件入口分区；DSH 客户端插件只接受 `exports["./client"]` 单文件，文件内不得 import 其他模块
 - `package.json` 的 `exports["./client"]` 指向 `src/client/client.js`，`files` 改为包含 `src`、不再包含根 `client.js`
 - 恢复最小周更：固定 `weeklyDay`（默认周日）自动整理 self/认识，状态页提供「立即整理人物与自我」强制跑一次；`self/history/` 保留最近 30 份
-- 测试从 277 项精简后再补回周更/薄触发/清理用例，当前 258 项；`npm run check` 通过
-- 包版本仍为 `0.4.0`，尚未发布
+- 测试从 277 项精简后再补回周更/薄触发/清理用例，当前 259 项；`npm run check` 通过
+- 0.4.0 与 0.4.1 均已发布到 npm
 
 ### 测试与发布
 
-- `npm test` 258 项通过（2026-12-04 本机实测）；`npm run check` 通过
-- `package.json` 版本 0.4.0；发布清单包含 `index.js`、`src/host/`、`src/client/client.js`、`cordis.patch.yml`、`locale`、`docs`
+- `npm test` 259 项通过（2026-12-04 本机实测）；`npm run check` 通过
+- `package.json` 版本 0.4.1；发布清单包含 `index.js`、`src/host/`、`src/client/client.js`、`cordis.patch.yml`、`locale`、`docs`
 - 测试覆盖状态机/锁、素材收集、LLM 契约与引擎编排；另补四件套 identity、工具、设置路由、IM 降级与客户端静态约束
 
-### 0.4.1 计划（未实现）
+### 0.4.2 计划（未实现）
 
 - 纠正自动整合：当前纠正只注入后续对话，不自动标 `integrated`
 - SOUL 建议队列 UI 完善（列表、接受/拒绝交互）

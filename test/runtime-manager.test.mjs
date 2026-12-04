@@ -106,3 +106,27 @@ test('a removed home leaves an idle runtime that can start again', () => {
     rmSync(base, { recursive: true, force: true })
   }
 })
+
+test('missing home does not create an official maintenance task', async () => {
+  const home = join(tmpdir(), `ta-missing-${Date.now()}`)
+  let created = 0
+  const schedule = {
+    async catalog() { return [] },
+    async create() { created += 1; return { id: 's1' } },
+    async edit() { return { deleted: true } },
+  }
+  const ctx = {
+    agentPresets: { presetForSession: () => 'ta' },
+    get: name => name === 'schedule' ? schedule : undefined,
+    logger: { warn() {} },
+  }
+  const manager = new RuntimeManager({ ctx, config: temporaryConfig(home), logger: ctx.logger })
+  try {
+    manager.start()
+    manager.attachSchedule()
+    await new Promise(resolve => setTimeout(resolve, 50))
+    assert.equal(created, 0)
+  } finally {
+    manager.stop()
+  }
+})
