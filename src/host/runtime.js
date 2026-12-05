@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { cleanupOutings } from './state/index.js'
 import { localClockText, todayText, writeAtomic } from './storage/index.js'
-import { JURISDICTION_PROMPT } from './prompts.js'
+import { heartbeatScene, jurisdictionScene } from './scenes.js'
 
 /**
  * Every timer starter returns its own cleanup function. RuntimeManager owns the
@@ -103,7 +103,7 @@ export function startHeartbeat(ctx, config) {
         role: 'user',
         content: [{
           type: 'text',
-          text: '这是 Ta 的心跳。先读 inbox/；如果不需要行动，输出 NO_REPLY；如果有需要，处理并最多用 ta_say 对博士说一句。不要汇报系统状态。',
+          text: heartbeatScene(),
         }],
         source: { kind: 'ta-life', form: 'notice', summary: 'Ta 心跳' },
       })
@@ -175,7 +175,7 @@ export function startJurisdictionOuting(ctx, config) {
       await resolved.agent.followup({
         id: randomUUID(),
         role: 'user',
-        content: [{ type: 'text', text: JURISDICTION_PROMPT }],
+        content: [{ type: 'text', text: jurisdictionScene() }],
         source: { kind: 'ta-life', form: 'notice', summary: '辖区查看' },
       })
     })().catch(() => {}).finally(() => { busy = false })

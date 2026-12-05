@@ -15,6 +15,13 @@ import { clearSoulProposals, readProposals } from '../records.js'
 import { latestRun } from '../maintenance/runs.js'
 import { normalizeTargets } from '../maintenance/engine.js'
 import { readMaintenanceState } from '../maintenance/state.js'
+import {
+  listReviewPrompts,
+  readReviewPrompt,
+  readReviewPromptHistory,
+  resetReviewPrompt,
+  writeReviewPrompt,
+} from '../maintenance/review-prompts.js'
 
 export const ROOT = '/api/dsh-ta'
 
@@ -28,6 +35,18 @@ function addressFromBody(body) {
   const line = body.addressAs.split(/\r?\n/)[0].trim()
   if (line.length > 40) throw badRequest('ADDRESS_TOO_LONG', '称呼最多 40 字')
   return line
+}
+
+function promptId(value) {
+  try {
+    return decodeURIComponent(String(value ?? ''))
+  } catch {
+    throw badRequest('PROMPT_INVALID', '提示词条目 id 不合法')
+  }
+}
+
+function promptWrite(host, task) {
+  return typeof host?.queue === 'function' ? host.queue(task) : task()
 }
 
 
@@ -113,6 +132,26 @@ const ROUTES = [
         run: latestRun(host.config),
         state: host?.runtime?.maintenanceStatus?.() ?? readMaintenanceState(host.config),
       }
+    },
+  },
+  {
+    pattern: /^\/prompts\/review$/,
+    allow: ['GET'],
+    run: host => listReviewPrompts(host.config),
+  },
+  {
+    pattern: /^\/prompts\/review\/([^/]+)\/history$/,
+    allow: ['GET'],
+    run: (host, { params }) => readReviewPromptHistory(host.config, promptId(params[0])),
+  },
+  {
+    pattern: /^\/prompts\/review\/([^/]+)$/,
+    allow: ['GET', 'PUT', 'DELETE'],
+    run: (host, { method, body, params }) => {
+      const id = promptId(params[0])
+      if (method === 'GET') return readReviewPrompt(host.config, id)
+      if (method === 'PUT') return promptWrite(host, () => writeReviewPrompt(host.config, id, body))
+      return promptWrite(host, () => resetReviewPrompt(host.config, id))
     },
   },
   {
@@ -212,7 +251,7 @@ export async function dispatch(host, { method, path, body } = {}) {
   assertAllowed(route, verb)
   assertBodyObject(verb, body)
   // 转生期间暂停其他写入，避免切换中的家被并发修改。
-  if (host?.lifecycle?.operation && (verb === 'PUT' || verb === 'POST')) {
+  if (host?.lifecycle?.operation && (verb === 'PUT' || verb === 'POST' || verb === 'DELETE')) {
     throw conflict('LIFECYCLE_BUSY', 'TA 正在转生中，请稍候再试')
   }
   const data = await route.run(host, { method: verb, body, params })

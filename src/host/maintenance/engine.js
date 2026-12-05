@@ -16,7 +16,8 @@ import { readConsumption, writeConsumption, markConsumed } from './consumption.j
 import { readSessionCursors, writeSessionCursors } from './cursors.js'
 import { acquireMaintenanceLock, releaseMaintenanceLock } from './lock.js'
 import { MaintenanceLlm } from './llm.js'
-import { TARGET_SPECS, soulValueSection } from './prompts.js'
+import { soulValueSection } from './prompts.js'
+import { readReviewPromptPack } from './review-prompts.js'
 import { appendCompletion } from './completions.js'
 import {
   beginRun, evaluateMaintenance, finishRun, markWeeklyResult, readMaintenanceState, runIdFor,
@@ -211,6 +212,8 @@ export class MaintenanceEngine {
       usage: emptyUsage(),
       model: this.llm.selection?.model ?? null,
       status: 'failed',
+      promptRevision: null,
+      promptOverrides: [],
     }
     const lock = acquireMaintenanceLock(config, { runId, runDate, nowMs })
     if (!lock.acquired) {
@@ -239,7 +242,11 @@ export class MaintenanceEngine {
     }
 
     let collectFailed = false
+    let prompts = null
     try {
+      prompts = readReviewPromptPack(config)
+      run.promptRevision = prompts.revision
+      run.promptOverrides = prompts.overrides
       const outingNote = await waitForOuting({
         config, now: this.now, maxWaitMs: this.outingWaitMs, pollMs: this.outingPollMs, signal: controller.signal,
       })
@@ -308,7 +315,7 @@ export class MaintenanceEngine {
         if (!selected('emotion')) {
           skippedForSelection('emotion', 'state/mood.json')
         } else if (appraisalCountForDay(config, runDate) > 0) {
-          addStage(await runEmotion({ config, llm: this.llm, runId, runDate, controller, nowMs }))
+          addStage(await runEmotion({ config, llm: this.llm, runId, runDate, controller, nowMs, prompts }))
         } else {
           addStage({
             stage: 'emotion', target: 'state/mood.json', status: 'skipped', decision: null,
@@ -323,6 +330,7 @@ export class MaintenanceEngine {
         } else if (diaryMaterials.length > 0) {
           addStage(await runDiary({
             config, llm: this.llm, runId, runDate, controller, nowMs, materials, materialsText, soulText, recentText, outingSuffix,
+            prompts,
           }))
         } else {
           addStage({
@@ -335,7 +343,7 @@ export class MaintenanceEngine {
         if (selected('recent')) {
           addStage(await updateTarget({
             config, llm: this.llm,
-            spec: TARGET_SPECS.recent,
+            spec: prompts.specs.recent,
             materials,
             soulValue,
             recentText,
@@ -344,15 +352,16 @@ export class MaintenanceEngine {
             runDate,
             controller,
             nowMs,
+            prompts,
           }))
         } else {
-          skippedForSelection('recent', TARGET_SPECS.recent.path)
+          skippedForSelection('recent', prompts.specs.recent.path)
         }
 
         if (weeklyPlanned) {
           const selfStage = selected('self') ? await updateTarget({
             config, llm: this.llm,
-            spec: TARGET_SPECS.self,
+            spec: prompts.specs.self,
             materials,
             soulValue,
             recentText,
@@ -361,11 +370,12 @@ export class MaintenanceEngine {
             runDate,
             controller,
             nowMs,
-          }) : skippedForSelection('self', TARGET_SPECS.self.path)
+            prompts,
+          }) : skippedForSelection('self', prompts.specs.self.path)
           if (selected('self')) addStage(selfStage)
           const userStage = selected('user') ? await updateTarget({
             config, llm: this.llm,
-            spec: TARGET_SPECS.user,
+            spec: prompts.specs.user,
             materials,
             soulValue,
             recentText,
@@ -374,7 +384,8 @@ export class MaintenanceEngine {
             runDate,
             controller,
             nowMs,
-          }) : skippedForSelection('user', TARGET_SPECS.user.path)
+            prompts,
+          }) : skippedForSelection('user', prompts.specs.user.path)
           if (selected('user')) addStage(userStage)
           if (!targeted) {
             const weeklyOk = selfStage.status !== 'failed' && userStage.status !== 'failed'

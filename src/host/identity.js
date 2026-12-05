@@ -10,9 +10,9 @@ import { readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { CORE_FILES } from './constants.js'
 import { isTaSession } from './gates.js'
-import { CAPABILITY_GUIDANCE } from './prompts.js'
 import { imModeFor } from './settings/im.js'
 import { withinHome } from './storage/index.js'
+import { registeredTaToolNames } from './tools/index.js'
 
 export { CORE_FILES }
 
@@ -122,10 +122,35 @@ export function personaText(ctx, session, config = {}) {
   return parts.filter(Boolean).join('\n\n')
 }
 
-/** 能力段：只写事实，不假装目录隔离。 */
+/**
+ * 能力段：固定策略只留边界与禁止项；具体工具清单由当前会话的
+ * 工具注册表生成，避免与工具定义重复维护。
+ */
+const CAPABILITY_BASE = [
+  '# 我的能力边界',
+  '',
+  '我可以读取 $TA_HOME、网页，以及当前只读工具允许的其他路径。',
+  '只读权限不是目录隔离；不要声称自己只能读 $TA_HOME。',
+  '',
+  '我不能：',
+  '- 使用 shell、terminal、通用写文件、Office、MCP 或 subagent',
+  '- 修改 SOUL',
+  '- 修改旧日记',
+  '- 写 $TA_HOME 之外的文件',
+  '- 伪造记忆、经历或工具结果',
+].join('\n')
+
 export function capabilityText(ctx, session, config = {}) {
   if (!isTaSession(ctx, session, config)) return ''
-  return CAPABILITY_GUIDANCE
+  const tools = registeredTaToolNames(ctx, session)
+  const lines = [CAPABILITY_BASE]
+  if (tools.length > 0) {
+    lines.push('', '当前可用的 ta_* 工具：', ...tools.map(name => `- ${name}`))
+  } else {
+    lines.push('', '具体工具清单以当前会话实际注册为准。')
+  }
+  lines.push('', '需要确认当前能力时，调用 ta_capabilities，不要猜。')
+  return lines.join('\n')
 }
 
 /** 设置页/状态用的四件套摘要。 */

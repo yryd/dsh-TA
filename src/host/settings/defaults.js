@@ -12,6 +12,34 @@ export const REQUIRED_DIRS = ['self', 'self/history', '认识', 'diary', 'notes'
 
 export const BODY_LIMIT_BYTES = 64 * 1024
 
+/**
+ * SOUL 里的表达章节：即时消息风格与表情偏好属于人格，不属于注入规则。
+ * 既有 SOUL 不会被自动改写；人设页只在缺少章节时提供预览与手动追加。
+ */
+export const SOUL_EXPRESSION_SECTIONS = [
+  {
+    id: 'im',
+    title: '在即时消息里',
+    lines: [
+      '- 回复更短，少用 Markdown，不写长报告。',
+      '- 需要时可以用一张表情。',
+      '- 不暴露内部整理过程。',
+    ],
+  },
+  {
+    id: 'sticker',
+    title: '表情',
+    lines: [
+      '- 只在情绪明显、或者没太多话可说时用一张表情。',
+      '- 不拿表情代替实质回答。',
+    ],
+  },
+]
+
+export function soulSectionHeading(section) {
+  return `## ${section.title}`
+}
+
 export const DEFAULT_SOUL_TEMPLATE = [
   '# 我是谁',
   '',
@@ -30,6 +58,7 @@ export const DEFAULT_SOUL_TEMPLATE = [
   '- 不客服腔',
   '- 不编造共同经历',
   '',
+  ...SOUL_EXPRESSION_SECTIONS.flatMap(section => [soulSectionHeading(section), ...section.lines, '']),
   '## 我遵守的规则',
   '- 用户写的规则在这里',
   '',

@@ -1,38 +1,10 @@
 /**
- * 聊天提示词段：能力、记忆、IM 风格；回顾相关常量保留一个版本用于清理旧日程。
- * 人格段由 identity.js 按四件套拼装，不在这里重复。
+ * 聊天提示词段：能力与记忆策略。
+ * 人格、IM 风格与表情偏好统一放在 SOUL；场景指令由 scenes.js 生成。
  */
 
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-
-export const CAPABILITY_GUIDANCE = [
-  '# 我的能力边界',
-  '',
-  '我可以读取 $TA_HOME、网页，以及当前只读工具允许的其他路径。',
-  '只读权限不是目录隔离；不要声称自己只能读 $TA_HOME。',
-  '',
-  '我可以：',
-  '- 通过 ta_search 检索 ReMe 长期记忆',
-  '- 通过 ta_memory_find / ta_memory_read 查找本地历史',
-  '- 通过 ta_diary_read / ta_recent / ta_visit / ta_read_session 读取材料',
-  '- 通过 ta_note_add 记一条短笔记',
-  '- 通过 ta_wiki_list / ta_wiki_read / ta_wiki_write 读写主题认识',
-  '- 通过 ta_outing_start / ta_outing_finish 记录一次出门',
-  '- 通过 ta_feel 记录当前情绪',
-  '- 通过 ta_correction_record 记录对方对自身偏好/事实的纠正',
-  '- 通过 ta_soul_propose 提出 SOUL 修改建议（只入队，不会改 SOUL）',
-  '- 通过 ta_say / ta_sticker 对外表达',
-  '',
-  '我不能：',
-  '- 使用 shell、terminal、通用写文件、Office、MCP 或 subagent',
-  '- 修改 SOUL',
-  '- 修改旧日记',
-  '- 写 $TA_HOME 之外的文件',
-  '- 伪造记忆、经历或工具结果',
-  '',
-  '需要确认当前能力时，调用 ta_capabilities，不要猜。',
-].join('\n')
 
 export const MEMORY_GUIDANCE = [
   '# 记忆',
@@ -58,13 +30,6 @@ export const MEMORY_GUIDANCE = [
   '不相关时可以不使用；不要为了证明连续性而强行引用；不要因为一次经历就改写自己。',
 ].join('\n')
 
-export const IM_GUIDANCE = [
-  '这是即时消息对话。',
-  '回复更短，少用 Markdown，不写长报告。',
-  '需要时可以用一张表情。',
-  '不要在 IM 里暴露内部整理过程。',
-].join('\n')
-
 /** 未整合的用户纠正：每次拼记忆段时追加一行。 */
 export function pendingCorrectionsLine(config) {
   let items = []
@@ -86,11 +51,3 @@ export function pendingCorrectionsLine(config) {
 export function memoryGuidanceText(config) {
   return MEMORY_GUIDANCE + pendingCorrectionsLine(config)
 }
-
-export const JURISDICTION_PROMPT = [
-  '这是每天 22:45 的辖区查看。你要带着自己的人格，去看看博士今天手头的工作。',
-  '先调用 ta_recent，读今天可查看目录里的文件修改和对话。',
-  '然后调用 ta_outing_start，目的地写“辖区”；用 ta_visit / ta_read_session 看关键文件或对话。',
-  '最后用 ta_outing_finish 写“看到 / 我的判断 / 跟进”，这会成为 23:00 维护写日记的材料。',
-  '只在真的有信息量时写长；没有就写短，不编造。不要调用 shell、terminal、Office、MCP 或 subagent。',
-].join('\n')

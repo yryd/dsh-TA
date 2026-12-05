@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { findSayTarget } from './bindings.js'
+import { sayScene } from '../scenes.js'
 
 export async function sayToFeishu(ctx, config, currentSessionId, text) {
   const target = findSayTarget(config, currentSessionId)
@@ -13,12 +14,11 @@ export async function sayToFeishu(ctx, config, currentSessionId, text) {
   await agent.followup({
     id: randomUUID(),
     role: 'user',
-    content: [{
-      type: 'text',
-      text: `这是你主动想对博士说的一句话。不要调用 ta_say、不要调用任何工具，也不要解释；直接输出这句要发给博士的文本，im-connect 会负责投递：\n${text}`,
+        content: [{
+          type: 'text',
+          text: sayScene(text),
     }],
     source: { kind: 'ta-say', form: 'notice', summary: '主动对Ta说一句' },
   })
   return `已交给飞书会话 ${target.sessionId}`
 }
-

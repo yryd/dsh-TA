@@ -16,6 +16,26 @@ const SAFE_INHERITED_TOOLS = [
 
 const toolSets = new Map()
 
+/**
+ * 当前会话实际注册的 ta_* 工具名，供能力段生成使用。
+ * 只读注册表，不创建工具，也不依赖具体工具实现。
+ */
+export function registeredTaToolNames(ctx, session) {
+  const id = session?.id ?? session?.header?.id
+  if (typeof id !== 'string' || id.length === 0) return []
+  try {
+    const agent = ctx?.agents?.get?.(id)
+    const tools = agent?.ctx?.tools?.getAll?.(agent)
+    if (!Array.isArray(tools)) return []
+    return [...new Set(tools
+      .map(tool => tool?.name)
+      .filter(name => typeof name === 'string' && name.startsWith('ta_')))]
+      .sort()
+  } catch {
+    return []
+  }
+}
+
 function buildTools(ctx, config) {
   const tools = [
     ...createReadTools(ctx, config),

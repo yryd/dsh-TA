@@ -12,6 +12,7 @@ import { readRuns } from '../src/host/maintenance/runs.js'
 import { acquireMaintenanceLock } from '../src/host/maintenance/lock.js'
 import { readSessionCursors } from '../src/host/maintenance/cursors.js'
 import { todayText } from '../src/host/storage/index.js'
+import { listReviewPrompts, writeReviewPrompt } from '../src/host/maintenance/review-prompts.js'
 
 const RUN_DATE = '2026-12-04'
 const NOW = Date.UTC(2026, 11, 4, 15, 5, 0) // 23:05 +08:00
@@ -96,7 +97,12 @@ function fixture({ configExtra = {}, scripts = {} } = {}) {
     selection: { provider: 'deepseek-official', model: 'deepseek-flash' },
     available() { return this.selection },
     async call(params) {
-      calls.push({ stage: params.stage, input: params.input?.slice(0, 200) })
+      calls.push({
+        stage: params.stage,
+        system: params.system,
+        input: params.input?.slice(0, 200),
+        inputFull: params.input,
+      })
       const handler = handlers[params.stage]
       if (!handler) throw new Error(`unexpected stage ${params.stage}`)
       return handler(params)
@@ -141,6 +147,8 @@ test('完整日常运行：日记 + RECENT 落盘，写 runs/消费/状态/游�
   assert.deepEqual(runs[0].artifacts.sort(), ['RECENT-MEMORY.md', 'diary/2026-12-04.md', 'self/ME.md', '认识/USER.md'])
   assert.ok(runs[0].stages.some(stage => stage.stage === 'emotion' && stage.status === 'skipped'))
   assert.ok(runs[0].usage.uncachedInput >= 100)
+  assert.match(runs[0].promptRevision, /^sha256:[0-9a-f]{64}$/)
+  assert.deepEqual(runs[0].promptOverrides, [])
 
   const consumption = readConsumption(config)
   const chatId = 'chat:s1:2026-12-04'
@@ -288,6 +296,32 @@ test('辖区 outing 未结束时记录 outing-active 但继续跑', async () => 
   const collect = run.stages.find(stage => stage.stage === 'collect')
   assert.equal(collect.decision, 'outing-active')
   assert.ok(existsSync(join(home, 'diary/2026-12-04.md')))
+})
+
+test('自定义回顾提示词进入模型调用，runs 记录 revision 与覆盖项', async () => {
+  const { config, engine, calls } = fixture()
+  const items = listReviewPrompts(config).items
+  writeReviewPrompt(config, 'system.judgment', {
+    text: '判断前先读最近的素材。',
+    revision: items.find(item => item.id === 'system.judgment').revision,
+  })
+  writeReviewPrompt(config, 'target.recent.criteria', {
+    text: '- 只有真正新的事才更新。',
+    revision: items.find(item => item.id === 'target.recent.criteria').revision,
+  })
+
+  engine.runNow({ nowMs: NOW })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+
+  const judgmentCall = calls.find(call => call.stage === 'recent:judgment')
+  assert.match(judgmentCall.system, /判断前先读最近的素材。/)
+  assert.match(judgmentCall.system, /只输出 JSON/, '只读契约必须仍然追加')
+  assert.match(judgmentCall.inputFull, /只有真正新的事才更新。/)
+
+  const run = readRuns(config)[0]
+  assert.match(run.promptRevision, /^sha256:[0-9a-f]{64}$/)
+  assert.deepEqual(run.promptOverrides.sort(), ['system.judgment', 'target.recent.criteria'])
 })
 
 test('tick 依据状态机触发，成功后当天不再触发', async () => {

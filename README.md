@@ -1,12 +1,12 @@
 # dsh-TA
 
-一个运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里的个人助理适配器，当前版本 **0.5.0**。
+一个运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里的个人助理适配器，当前版本 **0.6.0**。
 
 > GitHub: [yryd/dsh-TA](https://github.com/yryd/dsh-TA)
 
 Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日记、自我理解和主题认识；日常聊天、飞书私聊、回顾、主动消息和可查看目录都围绕同一份文件与记忆展开。
 
-## 能力（0.5.0）
+## 能力（0.6.0）
 
 - **人格与记忆常驻**：`SOUL.md`（2,500）→ `self/ME.md`（2,500）→ `RECENT-MEMORY.md`（1,200）→ `认识/USER.md`（1,200）→ 称呼（`addressAs`）；空文件不输出标题，超限截断；读取经 `withinHome` realpath
 - **回顾由 DSH Schedule 触发**：每天到点新建一个空会话，只调用 `ta_maintenance_run`，工具内部跑 `collect → emotion → diary → recent →（周日 self/认识）→ finalize`；成功后自动删除该会话，不在对话列表留记录。Schedule 不可用时退回插件内定时器
@@ -16,6 +16,10 @@ Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日�
 - **情绪与 appraisal**：`ta_feel` 写 `state/appraisals.jsonl` 与 `state/mood.json`；回顾只在当天有 appraisal 时整合情绪
 - **纠正与 SOUL 建议**：`ta_correction_record` 写 `state/pending-corrections.json`，下一次对话注入；`ta_soul_propose` 只写 `state/soul-proposals.jsonl`（带 `baseRevision`），设置页只读展示、最多清空，不会改 SOUL；要改 SOUL 请到人设页手动编辑
 - **IM 降级**：`imOwnerOnly=false` 或多私聊绑定 → `reduced`，只注入人格；`owner` 才注入其余记忆与称呼
+- **表达归 SOUL**：IM 回复风格与表情偏好写进 `SOUL.md`；表情的机械限制（限一张、不能只发表情、Markdown 要出现在最终回复）写在 `ta_sticker` 工具描述里；既有 SOUL 不自动改写，人设页只提供预览和手动补章节
+- **回顾提示词可迭代**：高级页可编辑 4 个系统提示和 8 个目标规则；系统提示保留只读 JSON / 正文契约，目标规则只覆盖判断标准与写作上下文。支持保存、恢复默认、历史版本、预览和 revision 冲突检测
+- **能力清单程序化**：常驻能力段从当前会话工具注册表生成，不再手写重复清单；不确定能力时调用 `ta_capabilities`
+- **场景构建器**：心跳、辖区查看、主动消息、回顾触发统一由 `src/host/scenes.js` 生成动作契约；语气由 SOUL 决定
 - **每周整理自我/认识**：周日回顾末尾整理 `self/ME.md` 与 `认识/USER.md`；状态页「立即回顾」里也可按目标手动补整理，无需等周日
 - **设置页**：状态页显示人格文件、回顾记录、连接情况与 SOUL 建议；手动回顾也在状态页；回顾设置在高级页；SOUL 编辑器默认折叠，展开后编辑；SOUL 建议只读、可清空，不提供写 SOUL 的操作；`认识/USER.md` 不由设置页编辑
 - 默认只读，不提供 shell / terminal / 通用写文件
@@ -327,9 +331,20 @@ finalize（runs/consumption/state/lock）
 - 默认每天一次，单日最多 2 次尝试；失败 30 分钟后重试，第二次失败当天停止；`lastSuccessDate` 只在所有必跑阶段 ok/skipped 时写
 - 每个阶段独立失败；失败保留旧文件，下一次尝试再补
 - 回顾写 `diary/<date>.md` 与 `RECENT-MEMORY.md`；`self/ME.md`、`认识/USER.md` 存在时注入
-- 运行记录写 `$TA_HOME/state/runs.jsonl`（最近 400 行），素材消费写 `$TA_HOME/state/material-consumption.json`
+- 运行记录写 `$TA_HOME/state/runs.jsonl`（最近 400 行），每次运行记录 `promptRevision` 与 `promptOverrides`；素材消费写 `$TA_HOME/state/material-consumption.json`
 - 22:45 可查看目录出门未结束时最多等 10 分钟；仍在进行则继续回顾，日记提示出门记录可能不完整
 - `state/maintenance.lock` 是跨进程互斥；陈旧锁按 pid 和开始时间（2 小时）判定
+
+#### 回顾提示词
+
+**高级 → 回顾设置**下面有一张默认折叠的「回顾提示词」卡片：
+
+- 系统提示：判断、写作、情绪、日记。可编辑自然语言说明；JSON / 正文输出契约只读，始终追加在末尾
+- 目标规则：最近记着的事、对自己的理解、对对方的认识、日记，各有「更新标准」和「写作上下文」。只覆盖 criteria / context；文件标题、占位符、长度上限、渲染顺序由程序固定
+
+保存后从**下一次回顾**开始生效。文件存在 `$TA_HOME/prompts/review/<id>.md`；文件不存在即使用代码默认值。恢复默认会删除覆盖文件，并把刚才的自定义内容留在历史里。每个条目保留最近 20 个历史版本，可载入草稿后再保存。保存带 revision，多个页面同时编辑会返回 409 并提示刷新。
+
+自定义内容导致输出不合格时，按现有机制重试；仍失败则本次回顾失败，不会悄悄改回默认。状态页「回顾」卡会显示最近一次回顾使用的提示词版本（前 8 位）和失败阶段。
 
 ### 主动消息
 
@@ -348,7 +363,7 @@ finalize（runs/consumption/state/lock）
 
 ### 表情
 
-Ta 可以在情绪明显或没什么可说时，通过 `ta_sticker` 偶尔发一张本地表情。频率由高级配置里的最小间隔和每日上限控制。
+什么时候用表情、用不用表情属于表达偏好，写在 `SOUL.md` 的「表情」章节；`ta_sticker` 工具描述只负责机械规则：每轮最多一张、不能替代实质回答、工具返回的 Markdown 必须原样出现在最终回复里、不能只发表情结束本轮。频率由高级配置里的最小间隔和每日上限控制。
 
 npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `$TA_HOME/stickers/packs/`。没有 Pack 时工具不注册。
 
@@ -446,7 +461,7 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 npm test
 ```
 
-2026-12-04 本机实测 266 项通过（以 `npm test` 输出为准）。测试覆盖：
+2026-12-05 本机实测 287 项通过（以 `npm test` 输出为准）。测试覆盖：
 
 - origin / cwd / preset 门控
 - 人格与记忆注入顺序、标签、截断与 symlink 越界
@@ -461,6 +476,8 @@ npm test
 - 情绪整合、日记、回顾引擎编排与失败保留
 - 家初始化、标记与已有文件不覆盖
 - 人设 revision、预算与预览；`PUT /persona` 只写 SOUL
+- 回顾提示词包：默认值、覆盖、revision 冲突、历史上限、路径与长度校验、runs 记录
+- SOUL 表达章节迁移预览；能力清单来自工具注册表；四类场景构建器
 - ReMe / IM 状态派生与 IM 降级
 - 设置路由（称呼、建议、手动回顾、清空建议）、生命周期与路径保护
 - usage 账本、callId 去重与本地清零
@@ -479,8 +496,8 @@ npm pack --dry-run
 发布使用 tag 触发：
 
 ```bash
-git tag v0.5.0
-git push origin v0.5.0
+git tag v0.6.0
+git push origin v0.6.0
 ```
 
 `.github/workflows/ci.yml` 在 push/PR 时验证语法、单测、发布检查和 tarball 内容；`.github/workflows/publish.yml` 只在 `v*` tag 上发布。预发布版本走 `next` dist-tag，正式版本走 `latest`。
@@ -488,7 +505,7 @@ git push origin v0.5.0
 首次发布可以二选一：
 
 - 先手动 `npm login && npm publish`，再在 npm 配置 trusted publisher；
-- 在 GitHub 仓库添加 `NPM_TOKEN` secret，然后直接推 `v0.5.0` tag，由工作流发布。
+- 在 GitHub 仓库添加 `NPM_TOKEN` secret，然后直接推 `v0.6.0` tag，由工作流发布。
 
 首次发布后建议改用 OIDC trusted publishing；此后的 tag 不再需要长期 token。
 
@@ -502,7 +519,7 @@ git push origin v0.5.0
 
 变更记录见 [CHANGELOG.md](CHANGELOG.md)。完整发布步骤见 [docs/RELEASE.md](docs/RELEASE.md)。
 
-## 后续版本（0.5.1 计划，未开启）
+## 后续版本（0.6.1 计划，未开启）
 
 - **纠正自动整合**：当前纠正写入后会在对话中注入，但不会自动标 `integrated`；后续版本再设计整合路径
 - **SOUL 建议处理**：当前只读展示、可清空；后续如需应用建议，由用户手动编辑 SOUL 或另做明确的用户操作入口

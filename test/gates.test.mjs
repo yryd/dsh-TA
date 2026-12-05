@@ -60,6 +60,31 @@ test('能力段写事实，不声称目录隔离', () => {
   assert.match(text, /只读权限不是目录隔离/)
   assert.match(text, /不能/)
   assert.doesNotMatch(text, /只能读取 \$TA_HOME/)
+  assert.match(text, /以当前会话实际注册为准/)
+})
+
+test('能力段的工具清单来自当前会话注册表，不再手写重复清单', () => {
+  const { ctx, session, config } = fixture()
+  const agent = {
+    ctx: {
+      tools: {
+        getAll: () => [
+          { name: 'read' },
+          { name: 'ta_say' },
+          { name: 'ta_search' },
+          { name: 'ta_sticker' },
+        ],
+      },
+    },
+  }
+  const withId = { ...session, id: 'session-1' }
+  const text = capabilityText({ ...ctx, agents: { get: () => agent } }, withId, config)
+  assert.match(text, /当前可用的 ta_\* 工具：/)
+  assert.match(text, /- ta_say/)
+  assert.match(text, /- ta_search/)
+  assert.match(text, /- ta_sticker/)
+  assert.doesNotMatch(text, /- read/)
+  assert.match(text, /调用 ta_capabilities，不要猜/)
 })
 
 test('称呼在人格段末尾注入，单行清洗', () => {

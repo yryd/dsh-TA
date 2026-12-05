@@ -14,12 +14,10 @@ import { createLifecycleQueue } from './settings/lifecycle.js'
 import { mountSettingsRoutes } from './settings/http.js'
 import { RuntimeManager } from './runtime-manager.js'
 import { MaintenanceSessionWatcher } from './maintenance/session-watcher.js'
-import { IM_GUIDANCE, memoryGuidanceText } from './prompts.js'
-import { isImSession } from './identity.js'
+import { memoryGuidanceText } from './prompts.js'
 import { UsageLedger } from './usage/ledger.js'
 import { mountStickerRoute } from './stickers/serve.js'
 import { mountUsageRoute } from './usage/serve.js'
-import { stickerGuidance } from './stickers/select.js'
 
 export { Config } from './config.js'
 
@@ -67,36 +65,10 @@ export function apply(ctx, input = {}) {
   })
 
   ctx.systemPrompt.section({
-    name: 'ta-sticker-guidance',
-    order: 35,
-    interpolate: false,
-    text: (context) => {
-      if (!isTaSession(ctx, context?.session, config)) return ''
-      let preset
-      try {
-        preset = ctx.agentPresets?.presetForSession?.(context.session)
-      } catch {
-        preset = undefined
-      }
-      return preset === 'ta' ? stickerGuidance(config) : ''
-    },
-  })
-
-  ctx.systemPrompt.section({
     name: 'ta-mood',
     order: 30,
     interpolate: false,
     text: (context) => isTaSession(ctx, context?.session, config) ? moodLine(config) : '',
-  })
-
-  ctx.systemPrompt.section({
-    name: 'ta-im',
-    order: 40,
-    interpolate: false,
-    text: (context) => {
-      if (!isTaSession(ctx, context?.session, config)) return ''
-      return isImSession(config, context.session) ? IM_GUIDANCE : ''
-    },
   })
 
   ctx.on('agent/created', ({ agent }) => {

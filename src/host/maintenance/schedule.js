@@ -2,15 +2,12 @@
  * 官方 Schedule 任务：每天到点新建一个空会话，只调用 ta_maintenance_run。
  * 这是维护的唯一调度入口；任务不存在或 schedule 服务不可用时由插件内定时器兜底。
  */
+import { reviewScene } from '../scenes.js'
+
 export const MAINTENANCE_TASK_TITLE = 'TA 回顾'
 export const LEGACY_MAINTENANCE_TASK_TITLE = 'TA 维护'
 export const LEGACY_REVIEW_TASK_TITLE = 'Ta 夜间回顾'
-export const MAINTENANCE_PROMPT = [
-  '[DSH-TA 回顾触发]',
-  '只做一件事：调用 ta_maintenance_run 工具执行今天的回顾。',
-  '不要使用其他工具，不要读写文件，不要创建子任务或会话。',
-  '工具返回后，用一句话说明结果并结束本轮。',
-].join('\n')
+export const MAINTENANCE_PROMPT = reviewScene()
 
 export function desiredTiming(config) {
   const time = typeof config?.maintenanceTime === 'string' ? config.maintenanceTime : '23:00'

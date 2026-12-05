@@ -7,7 +7,12 @@
 
 import { statSync } from 'node:fs'
 import { readTextIfExists, sha256Revision, withinHome, writeAtomic } from '../storage/index.js'
-import { PERSONA_BUDGETS, PERSONA_MAX_CHARS } from './defaults.js'
+import {
+  PERSONA_BUDGETS,
+  PERSONA_MAX_CHARS,
+  SOUL_EXPRESSION_SECTIONS,
+  soulSectionHeading,
+} from './defaults.js'
 import { badRequest, conflict } from './errors.js'
 
 const SOUL_FILE = 'SOUL.md'
@@ -57,6 +62,31 @@ function budgetWarnings(soul) {
   return []
 }
 
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function hasSection(soul, section) {
+  return new RegExp(`^${escapeRegExp(soulSectionHeading(section))}\\s*$`, 'm').test(soul)
+}
+
+/**
+ * 表达章节迁移信息：只列出当前 SOUL 缺少的章节，供人设页预览后手动追加。
+ * 这里不写文件，也不返回完整 SOUL。
+ */
+function expressionRecord(soul) {
+  const missing = SOUL_EXPRESSION_SECTIONS.filter(section => !hasSection(soul, section))
+  if (missing.length === 0) return null
+  return {
+    missing: missing.map(section => section.id),
+    sections: missing.map(section => ({
+      id: section.id,
+      heading: soulSectionHeading(section),
+      text: section.lines.join('\n'),
+    })),
+  }
+}
+
 function personaRecord(soul) {
   return {
     field: 'soul',
@@ -65,6 +95,7 @@ function personaRecord(soul) {
     budget: PERSONA_BUDGETS.soul,
     maxChars: PERSONA_MAX_CHARS.soul,
     warnings: budgetWarnings(soul),
+    expression: expressionRecord(soul),
   }
 }
 

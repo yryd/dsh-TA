@@ -6,7 +6,11 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readPersona, writePersonaField } from '../src/host/settings/persona.js'
-import { PERSONA_BUDGETS, PERSONA_MAX_CHARS } from '../src/host/settings/defaults.js'
+import {
+  DEFAULT_SOUL_TEMPLATE,
+  PERSONA_BUDGETS,
+  PERSONA_MAX_CHARS,
+} from '../src/host/settings/defaults.js'
 import { sha256Revision } from '../src/host/storage/index.js'
 
 function fixture(t) {
@@ -39,6 +43,39 @@ test('SOUL.md 不存在时按空串返回，revision 为 sha256 空串', () => {
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('新家默认 SOUL 自带即时消息与表情章节；旧 SOUL 只提示缺失章节', async t => {
+  assert.match(DEFAULT_SOUL_TEMPLATE, /^## 在即时消息里$/m)
+  assert.match(DEFAULT_SOUL_TEMPLATE, /^## 表情$/m)
+  assert.match(DEFAULT_SOUL_TEMPLATE, /回复更短/)
+  assert.match(DEFAULT_SOUL_TEMPLATE, /不拿表情代替实质回答/)
+
+  const { home, config } = fixture(t)
+  writeFileSync(join(home, 'SOUL.md'), '# 我是谁\n\n## 我的底色\n- 慢一点\n')
+  const before = readPersona(config)
+  assert.deepEqual(before.expression.missing, ['im', 'sticker'])
+  assert.deepEqual(before.expression.sections.map(section => section.heading), ['## 在即时消息里', '## 表情'])
+  assert.match(before.expression.sections[0].text, /回复更短/)
+
+  const appended = `${before.soul}\n\n${before.expression.sections
+    .map(section => `${section.heading}\n${section.text}`)
+    .join('\n\n')}\n`
+  const saved = await writePersonaField(config, {
+    field: 'soul',
+    content: appended,
+    revision: before.revision,
+  })
+  assert.equal(saved.expression, null)
+  assert.equal(readFileSync(join(home, 'SOUL.md'), 'utf8'), appended)
+})
+
+test('只有缺少一个表达章节时只提示该章节，已有章节不重复追加', async t => {
+  const { home, config } = fixture(t)
+  writeFileSync(join(home, 'SOUL.md'), '# 我是谁\n\n## 表情\n- 少用表情\n')
+  const record = readPersona(config)
+  assert.deepEqual(record.expression.missing, ['im'])
+  assert.deepEqual(record.expression.sections.map(section => section.id), ['im'])
 })
 
 test('空内容允许保存，之后可以凭新 revision 继续保存', async t => {

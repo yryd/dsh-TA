@@ -307,6 +307,13 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** 只展示 revision 的前 8 位，完整值留在 Host 运行记录里。 */
+    function formatRevision(value) {
+      if (typeof value !== 'string' || !value) return ''
+      const hex = value.startsWith('sha256:') ? value.slice('sha256:'.length) : value
+      return hex.slice(0, 8)
+    }
+
     function formatMoney(value) {
       if (value == null) return ''
       const number = Number(value)
@@ -492,6 +499,24 @@ window.__ModuleLoader__.load({
 .ta-counter{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--dsw-alias-label-tertiary,inherit);min-width:0}
 .ta-counter-warn{color:var(--dsw-alias-state-warn-primary,inherit)}
 .ta-counter-error{color:var(--dsw-alias-state-error-primary,inherit)}
+.ta-prompt-group{display:grid;gap:6px;min-width:0}
+.ta-prompt-group-title{margin:6px 0 0;font-size:12px;font-weight:650;color:var(--dsw-alias-label-secondary,inherit)}
+.ta-prompt-group-desc{margin:0 0 2px;font-size:11px;line-height:1.55;color:var(--dsw-alias-label-tertiary,inherit)}
+.ta-prompt-row{display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:9px 11px;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:10px;background:var(--dsw-alias-bg-layer-2,transparent);color:inherit;font:inherit;text-align:left;cursor:pointer;transition:border-color .2s,background .2s}
+.ta-prompt-row:hover{border-color:var(--dsw-alias-border-l2,transparent);background:var(--dsw-alias-bg-layer-1,transparent)}
+.ta-prompt-row.is-open{border-color:var(--dsw-alias-brand-primary,var(--dsw-alias-border-l2,transparent));background:var(--dsw-alias-bg-layer-1,transparent)}
+.ta-prompt-row-title{flex:1 1 auto;min-width:0;font-size:12.5px;font-weight:600;overflow-wrap:anywhere}
+.ta-prompt-state{flex:none;font-size:11px;font-weight:600;color:var(--dsw-alias-label-tertiary,inherit)}
+.ta-prompt-state.is-custom{color:var(--dsw-alias-brand-primary,var(--dsw-alias-label-secondary,inherit))}
+.ta-prompt-chevron{flex:none;font-size:10px;color:var(--dsw-alias-label-tertiary,inherit)}
+.ta-prompt-editor{display:grid;gap:10px;padding:12px;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:12px;background:var(--dsw-alias-bg-layer-1,transparent);min-width:0}
+.ta-prompt-contract{display:grid;gap:5px;min-width:0}
+.ta-prompt-contract strong{font-size:11.5px;font-weight:650;color:var(--dsw-alias-label-secondary,inherit)}
+.ta-prompt-contract pre,.ta-prompt-preview{margin:0;padding:10px;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:9px;background:var(--dsw-alias-bg-layer-2,transparent);font-size:11px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
+.ta-prompt-preview{font-family:inherit}
+.ta-prompt-history{display:grid;gap:6px;min-width:0}
+.ta-prompt-history-item{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:7px 9px;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:9px;background:var(--dsw-alias-bg-layer-2,transparent);font-size:11.5px;min-width:0}
+.ta-prompt-history-meta{min-width:0;color:var(--dsw-alias-label-tertiary,inherit);overflow-wrap:anywhere}
 .ta-check{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:9px;padding:8px 0;cursor:pointer}
 .ta-check input[type="checkbox"]{width:15px;height:15px;margin:3px 0 0;accent-color:var(--dsw-alias-brand-primary,currentColor)}
 .ta-check-copy{display:grid;gap:2px;min-width:0}
@@ -1337,6 +1362,15 @@ window.__ModuleLoader__.load({
               lastRun.model ? String(lastRun.model) : '',
             ].filter(Boolean).join(' · ')
           : '还没有运行记录'
+        const lastPromptRevision = lastRun && typeof lastRun.promptRevision === 'string'
+          ? lastRun.promptRevision
+          : ''
+        const lastPromptOverrides = lastRun && Array.isArray(lastRun.promptOverrides)
+          ? lastRun.promptOverrides.length
+          : 0
+        const lastFailedStage = lastRun && Array.isArray(lastRun.stages)
+          ? lastRun.stages.find(stage => stage && stage.status === 'failed')
+          : null
         const selectedLabels = selected
           .map(value => REVIEW_SCOPE_OPTIONS.find(item => item.value === value)?.label || value)
           .join('、')
@@ -1409,6 +1443,18 @@ window.__ModuleLoader__.load({
           : h('dl', { className: 'ta-facts' },
               h(Fact, { label: '上次成功', value: maintenance.lastSuccessDate || '还没有成功记录' }),
               h(Fact, { label: '上次运行', value: lastRunText }),
+              lastPromptRevision
+                ? h(Fact, {
+                    label: '提示词版本',
+                    value: `${formatRevision(lastPromptRevision)}${lastPromptOverrides > 0 ? ` · 自定义 ${lastPromptOverrides} 项` : ' · 默认'}`,
+                  })
+                : null,
+              lastFailedStage
+                ? h(Fact, {
+                    label: '失败阶段',
+                    value: `${lastFailedStage.stage || '未知'}：${lastFailedStage.error || '未知错误'}`,
+                  })
+                : null,
               h(Fact, {
                 label: '每周整理',
                 value: maintenance.weekly && maintenance.weekly.lastSuccessAnchor
@@ -1935,6 +1981,7 @@ window.__ModuleLoader__.load({
         const [hydrated, setHydrated] = React.useState(false)
         const [expanded, setExpanded] = React.useState(false)
         const [previewOpen, setPreviewOpen] = React.useState(false)
+        const [expressionPreviewOpen, setExpressionPreviewOpen] = React.useState(false)
         const [saving, setSaving] = React.useState(false)
         const [saveError, setSaveError] = React.useState('')
         const [conflict, setConflict] = React.useState(false)
@@ -1959,6 +2006,12 @@ window.__ModuleLoader__.load({
         const disabled = !hasHome || !data || saving || !hydrated || blocked
         const overBudget = draft.length > budget
         const overMax = draft.length > maxChars
+        const expressionSections = data && data.expression && Array.isArray(data.expression.sections)
+          ? data.expression.sections
+          : []
+        const missingExpression = hydrated
+          ? expressionSections.filter(section => !draft.includes(section.heading))
+          : []
 
         React.useEffect(() => {
           if (typeof onDirtyChange === 'function') onDirtyChange('soul', dirty)
@@ -2027,6 +2080,18 @@ window.__ModuleLoader__.load({
           setConflict(false)
           setNotice('')
           setWarnings([])
+        }
+
+        function appendExpressionSections() {
+          if (disabled || missingExpression.length === 0) return
+          const block = missingExpression
+            .map(section => `${section.heading}\n${section.text}`)
+            .join('\n\n')
+          const base = String(draft || '').replace(/\s+$/, '')
+          update(base ? `${base}\n\n${block}` : block)
+          setExpressionPreviewOpen(false)
+          setExpanded(true)
+          setNotice('已追加到草稿；点「保存 SOUL.md」后才会生效。')
         }
 
         async function save() {
@@ -2119,6 +2184,24 @@ window.__ModuleLoader__.load({
           : null,
         loading
           ? h('p', { className: 'ta-muted', role: 'status', 'aria-busy': 'true' }, '正在读取…')
+          : null,
+        missingExpression.length > 0
+          ? h(Notice, {
+              tone: 'info',
+              action: h('div', { className: 'ta-actions' },
+                h(ActionButton, {
+                  onClick: () => setExpressionPreviewOpen(value => !value),
+                }, expressionPreviewOpen ? '收起预览' : '预览'),
+                h(ActionButton, {
+                  variant: 'primary',
+                  disabled: disabled || !hydrated,
+                  onClick: appendExpressionSections,
+                }, '补充到草稿')),
+            }, 'SOUL 里还没有「即时消息 / 表情」表达章节。可把默认章节追加到草稿；不会自动改写，保存后才生效。')
+          : null,
+        missingExpression.length > 0 && expressionPreviewOpen
+          ? h('pre', { className: 'ta-preview' },
+              missingExpression.map(section => `${section.heading}\n${section.text}`).join('\n\n'))
           : null,
         h('button', {
           type: 'button',
@@ -2698,7 +2781,360 @@ window.__ModuleLoader__.load({
 
       // ===== 9. 高级页 =====
 
-      function AdvancedPage({ config, status }) {
+      // --- 高级页 · 回顾提示词 ---
+
+      function promptPreview(entry, text) {
+        const template = entry && typeof entry.previewTemplate === 'string' ? entry.previewTemplate : ''
+        return template.split('{{editable}}').join(String(text ?? ''))
+      }
+
+      function ReviewPromptsCard({ call, alive, homeReady }) {
+        const [state, setState] = React.useState({
+          phase: 'loading',
+          items: [],
+          groups: [],
+          maxChars: 20000,
+          historyLimit: 20,
+          homeReady: true,
+          error: '',
+        })
+        const [expanded, setExpanded] = React.useState(false)
+        const [openId, setOpenId] = React.useState('')
+        const [draftId, setDraftId] = React.useState('')
+        const [draft, setDraft] = React.useState('')
+        const [notice, setNotice] = React.useState('')
+        const [error, setError] = React.useState('')
+        const [saving, setSaving] = React.useState(false)
+        const [pendingId, setPendingId] = React.useState('')
+        const [history, setHistory] = React.useState(null)
+        const [showPreview, setShowPreview] = React.useState(false)
+        const [confirmReset, setConfirmReset] = React.useState(false)
+
+        const current = state.items.find(item => item.id === openId) || null
+        const pending = state.items.find(item => item.id === pendingId) || null
+        const draftItem = state.items.find(item => item.id === draftId) || null
+        const dirty = Boolean(draftItem) && draft !== draftItem.text
+        const canEdit = Boolean(homeReady) && state.homeReady === true && Boolean(current)
+        const customized = state.items.some(item => item.isCustom)
+        const badgeText = customized ? '已自定义' : '默认'
+
+        const load = React.useCallback(async () => {
+          setState(previous => ({
+            ...previous,
+            phase: previous.items.length > 0 ? 'ready' : 'loading',
+            error: '',
+          }))
+          try {
+            const data = await call('/prompts/review')
+            if (!alive.current) return
+            setState({
+              phase: 'ready',
+              items: Array.isArray(data && data.items) ? data.items : [],
+              groups: Array.isArray(data && data.groups) ? data.groups : [],
+              maxChars: Number(data && data.maxChars) > 0 ? Number(data.maxChars) : 20000,
+              historyLimit: Number(data && data.historyLimit) > 0 ? Number(data.historyLimit) : 20,
+              homeReady: !(data && data.homeReady === false),
+              error: '',
+            })
+          } catch (cause) {
+            if (!alive.current || (cause && cause.cancelled)) return
+            setState(previous => ({
+              ...previous,
+              phase: cause && cause.unavailable ? 'unavailable' : 'error',
+              error: errorMessage(cause),
+            }))
+          }
+        }, [call, alive])
+
+        React.useEffect(() => {
+          void load()
+        }, [load])
+
+        function resetEditorState() {
+          setNotice('')
+          setError('')
+          setHistory(null)
+          setShowPreview(false)
+          setConfirmReset(false)
+          setPendingId('')
+        }
+
+        function expand(item) {
+          setOpenId(item.id)
+          if (draftId !== item.id) {
+            setDraftId(item.id)
+            setDraft(item.text)
+          }
+          resetEditorState()
+        }
+
+        function choose(item) {
+          if (item.id === openId) {
+            setOpenId('')
+            setPendingId('')
+            return
+          }
+          if (dirty && draftId && draftId !== item.id) {
+            setPendingId(item.id)
+            return
+          }
+          expand(item)
+        }
+
+        async function save() {
+          if (!current || !canEdit || saving) return
+          const text = draft
+          if (!text.trim()) {
+            setError('提示词不能为空。')
+            return
+          }
+          if (text.length > state.maxChars) {
+            setError(`提示词最多 ${state.maxChars} 字，请压缩后再保存。`)
+            return
+          }
+          setSaving(true)
+          setError('')
+          setNotice('')
+          try {
+            const saved = await call(`/prompts/review/${encodeURIComponent(current.id)}`, {
+              method: 'PUT',
+              body: { text, revision: current.revision },
+            })
+            if (!alive.current) return
+            setState(previous => ({
+              ...previous,
+              items: previous.items.map(item => (item.id === saved.id ? saved : item)),
+              homeReady: previous.homeReady,
+            }))
+            setDraft(saved.text)
+            setDraftId(saved.id)
+            setConfirmReset(false)
+            setNotice('已保存；下一次回顾生效。')
+          } catch (cause) {
+            if (!alive.current || (cause && cause.cancelled)) return
+            if (cause && cause.status === 409) {
+              setError('这个条目已被其他会话修改，已为你刷新；请重新编辑。')
+              await load()
+            } else {
+              setError(errorMessage(cause))
+            }
+          } finally {
+            if (alive.current) setSaving(false)
+          }
+        }
+
+        async function restoreDefault() {
+          if (!current || !current.isCustom || !canEdit || saving) return
+          if (!confirmReset) {
+            setConfirmReset(true)
+            setError('')
+            setNotice('')
+            return
+          }
+          setSaving(true)
+          setError('')
+          try {
+            const saved = await call(`/prompts/review/${encodeURIComponent(current.id)}`, {
+              method: 'DELETE',
+            })
+            if (!alive.current) return
+            setState(previous => ({
+              ...previous,
+              items: previous.items.map(item => (item.id === saved.id ? saved : item)),
+            }))
+            setDraft(saved.text)
+            setDraftId(saved.id)
+            setConfirmReset(false)
+            setNotice('已恢复默认；下一次回顾生效。历史版本里仍可找回刚才的内容。')
+          } catch (cause) {
+            if (alive.current && !(cause && cause.cancelled)) setError(errorMessage(cause))
+          } finally {
+            if (alive.current) setSaving(false)
+          }
+        }
+
+        async function loadHistory() {
+          if (!current) return
+          setHistory({ loading: true, items: [], error: '' })
+          try {
+            const data = await call(`/prompts/review/${encodeURIComponent(current.id)}/history`)
+            if (!alive.current) return
+            setHistory({
+              loading: false,
+              items: Array.isArray(data && data.items) ? data.items : [],
+              error: '',
+            })
+          } catch (cause) {
+            if (!alive.current || (cause && cause.cancelled)) return
+            setHistory({ loading: false, items: [], error: errorMessage(cause) })
+          }
+        }
+
+        function applyHistory(record) {
+          if (!current) return
+          setDraft(record.text)
+          setDraftId(current.id)
+          setNotice('已把历史版本载入草稿；保存后才会生效。')
+          setError('')
+          setConfirmReset(false)
+        }
+
+        function editorFor(item) {
+          const itemDirty = draftId === item.id && draft !== item.text
+          return h('div', { className: 'ta-prompt-editor' },
+            h('p', { className: 'ta-hint' }, item.description),
+            h('textarea', {
+              className: 'ta-textarea ta-textarea--tall',
+              value: draft,
+              disabled: saving || !canEdit,
+              'aria-label': item.title,
+              onChange: event => {
+                setDraft(event.target.value)
+                setNotice('')
+                setError('')
+                setConfirmReset(false)
+              },
+            }),
+            h('div', { className: 'ta-counter' },
+              h('span', {
+                className: draft.length > item.maxChars ? 'ta-counter-error' : undefined,
+              }, `${draft.length} / ${item.maxChars} 字`),
+              h('span', null, itemDirty ? '有未保存修改' : '已保存'),
+              item.updatedAt ? h('span', null, `更新于 ${formatDateTime(item.updatedAt)}`) : null),
+            h('div', { className: 'ta-prompt-contract' },
+              h('strong', null, '只读契约（不可编辑）'),
+              h('pre', null, item.contract)),
+            showPreview
+              ? h('div', { className: 'ta-prompt-contract' },
+                  h('strong', null, '预览拼装结果'),
+                  h('pre', { className: 'ta-prompt-preview' }, promptPreview(item, draft)))
+              : null,
+            h('div', { className: 'ta-actions' },
+              h(ActionButton, {
+                variant: 'primary',
+                busy: saving,
+                disabled: saving || !canEdit || !itemDirty,
+                onClick: save,
+              }, saving ? '保存中…' : '保存'),
+              item.isCustom
+                ? h(ActionButton, {
+                    variant: confirmReset ? 'danger' : 'secondary',
+                    disabled: saving || !canEdit,
+                    onClick: restoreDefault,
+                  }, confirmReset ? '确认恢复默认' : '恢复默认')
+                : null,
+              h(ActionButton, { variant: 'ghost', disabled: saving, onClick: loadHistory }, '历史版本'),
+              h(ActionButton, {
+                variant: 'ghost',
+                onClick: () => setShowPreview(value => !value),
+              }, showPreview ? '收起预览' : '预览拼装结果'),
+              itemDirty ? h('span', { className: 'ta-muted ta-actions-end' }, '未保存') : null),
+            confirmReset
+              ? h('p', { className: 'ta-hint' }, '恢复默认会删除这个条目的自定义覆盖；删除前的内容会留在历史版本里。')
+              : null,
+            notice ? h(Notice, { tone: 'success' }, notice) : null,
+            error ? h(Notice, { tone: 'error' }, error) : null,
+            history
+              ? h('div', { className: 'ta-prompt-history' },
+                  h('strong', { className: 'ta-subtitle' }, '历史版本'),
+                  history.loading ? h('p', { className: 'ta-muted' }, '正在读取历史版本…') : null,
+                  history.error ? h('p', { className: 'ta-error-text' }, history.error) : null,
+                  !history.loading && !history.error && history.items.length === 0
+                    ? h('p', { className: 'ta-hint' }, '还没有保存过历史版本。')
+                    : null,
+                  history.items.map((record, index) => h('div', {
+                    key: `${record.revision || 'history'}-${index}`,
+                    className: 'ta-prompt-history-item',
+                  },
+                  h('span', { className: 'ta-prompt-history-meta' },
+                    `${record.savedAt ? formatDateTime(record.savedAt) : '时间未知'} · ${record.chars} 字 · ${formatRevision(record.revision) || '无版本号'}`),
+                  h(ActionButton, {
+                    variant: 'ghost',
+                    disabled: saving || !canEdit,
+                    onClick: () => applyHistory(record),
+                  }, '载入草稿'))),
+                  h('p', { className: 'ta-hint' }, `最多保留最近 ${state.historyLimit} 个版本。`))
+              : null)
+        }
+
+        function body() {
+          if (state.phase === 'loading') {
+            return h('p', { className: 'ta-muted', role: 'status', 'aria-busy': 'true' }, '正在读取回顾提示词…')
+          }
+          if (state.phase === 'unavailable' || state.phase === 'error') {
+            return h(Notice, {
+              tone: state.phase === 'unavailable' ? 'warn' : 'error',
+              action: h(ActionButton, { onClick: () => { void load() } }, '重试'),
+            }, state.error || '暂时无法读取回顾提示词。')
+          }
+          const groups = state.groups.length > 0
+            ? state.groups
+            : [{ id: 'system', title: '系统提示' }, { id: 'target', title: '目标规则' }]
+          return h(React.Fragment, null,
+            !homeReady
+              ? h(Notice, { tone: 'info' }, '先创建 TA 的家，才能保存回顾提示词；现在只能查看默认内容。')
+              : null,
+            !state.homeReady
+              ? h(Notice, { tone: 'info' }, 'TA 的家尚未初始化；覆盖文件现在不会生效。')
+              : null,
+            pending
+              ? h(Notice, {
+                  tone: 'warn',
+                  action: h('div', { className: 'ta-actions' },
+                    h(ActionButton, {
+                      onClick: () => {
+                        setPendingId('')
+                        expand(pending)
+                      },
+                    }, '放弃修改并切换'),
+                    h(ActionButton, {
+                      variant: 'ghost',
+                      onClick: () => setPendingId(''),
+                    }, '留在这里')),
+                }, `切换到「${pending.title}」会丢失「${draftItem ? draftItem.title : '当前条目'}」未保存的修改。`)
+              : null,
+            groups.map(group => {
+              const items = state.items.filter(item => item.group === group.id)
+              if (items.length === 0) return null
+              return h('div', { key: group.id, className: 'ta-prompt-group' },
+                h('h4', { className: 'ta-prompt-group-title' }, group.title),
+                group.description ? h('p', { className: 'ta-prompt-group-desc' }, group.description) : null,
+                items.map(item => h(React.Fragment, { key: item.id },
+                  h('button', {
+                    type: 'button',
+                    className: `ta-prompt-row${openId === item.id ? ' is-open' : ''}`,
+                    'aria-expanded': openId === item.id,
+                    onClick: () => choose(item),
+                  },
+                  h('span', { className: 'ta-prompt-row-title' }, item.title),
+                  h('span', {
+                    className: `ta-prompt-state${item.isCustom ? ' is-custom' : ''}`,
+                  }, item.isCustom ? '已修改' : '默认'),
+                  h('span', { className: 'ta-prompt-chevron', 'aria-hidden': true }, openId === item.id ? '▴' : '▾')),
+                  openId === item.id ? editorFor(item) : null)))
+            }))
+        }
+
+        return h(Card, {
+          title: '回顾提示词',
+          description: '修改后从下一次回顾开始生效；JSON 输出、占位符与文件结构由程序固定。',
+          badge: h(Badge, { tone: customized ? 'business' : 'idle' }, badgeText),
+        },
+        h('button', {
+          type: 'button',
+          className: 'ta-fold-head',
+          'aria-expanded': expanded,
+          onClick: () => setExpanded(value => !value),
+        },
+        h('span', { className: 'ta-fold-path' }, expanded
+          ? '展开编辑：系统提示与目标规则'
+          : '默认收起；展开后可编辑 12 个回顾提示词条目'),
+        h('span', { className: 'ta-fold-action' }, expanded ? '收起' : '展开'),
+        h('span', { className: 'ta-fold-chevron', 'aria-hidden': true }, expanded ? '▴' : '▾')),
+        expanded ? h('div', { className: 'ta-fold-body' }, body()) : null)
+      }
+
+      function AdvancedPage({ config, status, call, alive }) {
         const draft = config.draft
         const ready = config.phase === 'ready' && Boolean(draft)
         const saving = config.saving
@@ -2790,6 +3226,11 @@ window.__ModuleLoader__.load({
           h(ReviewSettingsCard, {
             status,
             config,
+          }),
+          h(ReviewPromptsCard, {
+            call,
+            alive,
+            homeReady: Boolean(status && status.initialized),
           }),
           config.phase === 'unavailable'
             ? h(Notice, {
@@ -3174,6 +3615,8 @@ window.__ModuleLoader__.load({
             h(AdvancedPage, {
               config: advancedConfig,
               status,
+              call,
+              alive,
             })))
       }
 

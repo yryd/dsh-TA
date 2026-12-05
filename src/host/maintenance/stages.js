@@ -8,7 +8,6 @@ import {
   applyEmotionUpdate, appraisalCountForDay, readAppraisals, readMood,
 } from '../state/index.js'
 import {
-  DIARY_SYSTEM, EMOTION_SYSTEM, JUDGMENT_SYSTEM, TARGET_SPECS, WRITING_SYSTEM,
   diaryPrompt, emotionPrompt, judgmentPrompt, writingPrompt,
 } from './prompts.js'
 import { parseJsonOutput, validateDecision, validateEmotion, validateWriting } from './llm.js'
@@ -35,14 +34,14 @@ export async function waitForOuting({ config, now, maxWaitMs, pollMs, signal }) 
   return 'outing-active'
 }
 
-export async function runEmotion({ config, llm, runId, runDate, controller, nowMs }) {
+export async function runEmotion({ config, llm, runId, runDate, controller, nowMs, prompts }) {
   const currentMood = readMood(config, nowMs)
   const appraisals = readAppraisals(config)
     .filter(item => localDateText(config, Date.parse(item.at ?? '')) === runDate)
     .map(item => `- ${item.label}（${item.valence}，能量 ${item.energy}，注意力 ${item.attention}）：${item.event}；${item.why}`)
     .join('\n')
   const result = await llm.call({
-    runId, stage: 'emotion', system: EMOTION_SYSTEM,
+    runId, stage: 'emotion', system: prompts.systems.emotion,
     input: emotionPrompt({ currentMood, appraisals }), maxTokens: 600, timeoutMs: 30_000,
     signal: controller.signal,
   })
@@ -77,8 +76,8 @@ export async function runEmotion({ config, llm, runId, runDate, controller, nowM
   }
 }
 
-export async function runDiary({ config, llm, runId, runDate, controller, nowMs, materials, materialsText, soulText, recentText, outingSuffix }) {
-  const spec = TARGET_SPECS.diary
+export async function runDiary({ config, llm, runId, runDate, controller, nowMs, materials, materialsText, soulText, recentText, outingSuffix, prompts }) {
+  const spec = prompts.specs.diary
   const relative = `diary/${runDate}.md`
   const target = withinHome(relative, config)
   if (readTextIfExists(target)) {
@@ -97,10 +96,12 @@ export async function runDiary({ config, llm, runId, runDate, controller, nowMs,
     materialsText: sourceText,
     recent: recentText,
     date: runDate,
+    criteria: spec.criteria,
+    context: spec.context,
   })
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const result = await llm.call({
-      runId, stage: 'diary', system: DIARY_SYSTEM, input,
+      runId, stage: 'diary', system: prompts.systems.diary, input,
       maxTokens: spec.maxTokens, timeoutMs: 120_000, signal: controller.signal,
     })
     usage = result.usage ?? usage
@@ -153,7 +154,7 @@ function archiveSelf(config, previous, nowMs) {
  * 判断失败/写作失败都保留旧文件；只有成功落盘才返回 artifact。
  */
 export async function updateTarget({
-config, llm, spec, materials, soulValue, recentText, materialsText, runId, runDate, controller, nowMs,
+config, llm, spec, materials, soulValue, recentText, materialsText, runId, runDate, controller, nowMs, prompts,
 }) {
   const relative = spec.path
   const target = withinHome(relative, config)
@@ -167,7 +168,7 @@ config, llm, spec, materials, soulValue, recentText, materialsText, runId, runDa
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const result = await llm.call({
-      runId, stage: `${spec.stage}:judgment`, system: JUDGMENT_SYSTEM, input,
+      runId, stage: `${spec.stage}:judgment`, system: prompts.systems.judgment, input,
       maxTokens: spec.maxTokens, timeoutMs: 60_000, signal: controller.signal,
     })
     usage = result.usage ?? usage
@@ -212,7 +213,7 @@ config, llm, spec, materials, soulValue, recentText, materialsText, runId, runDa
   let lastWritingError = null
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const result = await llm.call({
-      runId, stage: `${spec.stage}:writing`, system: WRITING_SYSTEM, input: writingInput,
+      runId, stage: `${spec.stage}:writing`, system: prompts.systems.writing, input: writingInput,
       maxTokens: spec.maxTokens, timeoutMs: 120_000, signal: controller.signal,
     })
     usage = result.usage ?? usage
@@ -238,4 +239,3 @@ config, llm, spec, materials, soulValue, recentText, materialsText, runId, runDa
     artifact: null, sourceIds, error: lastWritingError, usage,
   }
 }
-
