@@ -2838,10 +2838,13 @@ window.__ModuleLoader__.load({
             })
           } catch (cause) {
             if (!alive.current || (cause && cause.cancelled)) return
+            const staleHost = Boolean(cause && cause.status === 404)
             setState(previous => ({
               ...previous,
-              phase: cause && cause.unavailable ? 'unavailable' : 'error',
-              error: errorMessage(cause),
+              phase: staleHost || (cause && cause.unavailable) ? 'unavailable' : 'error',
+              error: staleHost
+                ? '设置服务还没有加载回顾提示词接口；重启 DSH 后再打开这里。'
+                : errorMessage(cause),
             }))
           }
         }, [call, alive])

@@ -308,6 +308,7 @@ test('高级页回顾提示词：默认折叠、只读契约、保存/恢复/历
   assert.match(source, /放弃修改并切换/)
   assert.match(source, /已被其他会话修改/)
   assert.match(source, /先创建 TA 的家，才能保存回顾提示词/)
+  assert.match(source, /重启 DSH 后再打开这里/)
   assert.match(source, /未保存修改/)
 })
 
