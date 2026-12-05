@@ -218,6 +218,13 @@ window.__ModuleLoader__.load({
       return 'idle'
     }
 
+    function describeImConnectionShort(im) {
+      if (!im) return '未检测'
+      const compatible = im.state === 'ready' || imCompatible(im)
+      if (!compatible) return describeImShort(im)
+      return Number(im.dmBindings) > 0 ? '已连接' : '账号已配置'
+    }
+
     function describeRemeDetail(reme) {
       if (!reme) return '尚未检测'
       if (reme.state === 'connected') {
@@ -512,6 +519,8 @@ window.__ModuleLoader__.load({
 .ta-fact-value{margin:0;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
 .ta-status-hero{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2,transparent);border-radius:12px;background:var(--dsw-alias-bg-layer-1,transparent)}
 .ta-status-line{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:12px;min-width:0}
+.ta-connect-block{display:grid;gap:6px;min-width:0}
+.ta-status-label{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,inherit)}
 .ta-usage-bar{display:grid;gap:6px;min-width:0}
 .ta-usage-bar-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:12px}
 .ta-bar{height:5px;border-radius:999px;background:var(--dsw-alias-bg-layer-3,var(--dsw-alias-bg-layer-2,transparent));overflow:hidden}
@@ -1237,7 +1246,7 @@ window.__ModuleLoader__.load({
         return h(Card, {
           title: 'IM 连接',
           description: '在飞书等 IM 里找到 TA；设置页只做只读检测，不会修改 IM Connect 的配置。',
-          badge: h(Badge, { tone: imTone(im) }, describeImShort(im)),
+          badge: h(Badge, { tone: imTone(im) }, describeImConnectionShort(im)),
         },
         h('p', { className: 'ta-text' }, imGuidance(im)),
         h('dl', { className: 'ta-facts' },
@@ -2594,16 +2603,20 @@ window.__ModuleLoader__.load({
             onCleared: reloadProposals,
           }),
           h('div', { className: 'ta-grid ta-grid--2' },
-            h(Card, { title: '连接', description: 'ReMe 和 IM 都是可选的。' },
-              h('div', { className: 'ta-status-line' },
-                h(Badge, { tone: remeTone(reme) }, describeRemeShort(reme)),
-                h('span', { className: 'ta-muted' }, (reme && reme.endpoint) || '地址未配置')),
-              h('div', { className: 'ta-status-line' },
-                h(Badge, { tone: imTone(im) }, describeImShort(im)),
-                h('span', { className: 'ta-muted' }, describeImSummary(im))),
-              h('dl', { className: 'ta-facts' },
-                h(Fact, { label: 'IM 绑定', value: `${imBindings} 个 · ${imMode}` }),
-                h(Fact, { label: '注入模式', value: describeImMode(imMode) })),
+            h(Card, { title: '连接', description: '长期记忆和 IM 是两条独立连接。' },
+              h('div', { className: 'ta-connect-block' },
+                h('strong', { className: 'ta-status-label' }, '长期记忆 ReMe'),
+                h('div', { className: 'ta-status-line' },
+                  h(Badge, { tone: remeTone(reme) }, describeRemeShort(reme)),
+                  h('span', { className: 'ta-muted' }, (reme && reme.endpoint) || '地址未配置'))),
+              h('div', { className: 'ta-connect-block' },
+                h('strong', { className: 'ta-status-label' }, 'IM Connect'),
+                h('div', { className: 'ta-status-line' },
+                  h(Badge, { tone: imTone(im) }, describeImConnectionShort(im)),
+                  h('span', { className: 'ta-muted' }, describeImSummary(im))),
+                h('dl', { className: 'ta-facts' },
+                  h(Fact, { label: 'IM 绑定', value: `${imBindings} 个 · ${imMode}` }),
+                  h(Fact, { label: '注入模式', value: describeImMode(imMode) }))),
               imWarning ? h(Notice, { tone: 'warn' }, imWarning) : null,
               imMode === 'reduced'
                 ? h(Notice, { tone: 'warn' }, '当前是 reduced 模式：IM 只注入人格，不注入其余记忆。')

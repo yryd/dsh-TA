@@ -429,3 +429,11 @@ test('状态页回顾卡合并状态和操作，高级页只留回顾设置', ()
   assert.match(source, /className: 'ta-check-hint'[^\n]*item\.hint/)
   assert.match(source, /不会算作当天完整回顾完成/)
 })
+
+test('状态页连接卡把 ReMe 和 IM 分成两条独立连接', () => {
+  assert.match(source, /长期记忆 ReMe/)
+  assert.match(source, /IM Connect/)
+  assert.match(source, /describeImConnectionShort/)
+  assert.match(source, /账号已配置/)
+  assert.match(source, /className: 'ta-connect-block'/)
+})
