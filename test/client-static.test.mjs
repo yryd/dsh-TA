@@ -85,8 +85,8 @@ test('四个页签与配置页信息架构', () => {
     previous = index
   }
 
-  // 配置页内部顺序：家置顶 → ReMe/IM 两列 → 服务就绪条置底；回顾在高级页。
-  const order = ['h(HomeCard', 'h(RemeCard', 'h(ImCard', 'h(ReadyStrip']
+  // 配置页只做配置：家置顶 → ReMe/IM 两列；全局状态和回顾在状态页。
+  const order = ['h(HomeCard', 'h(RemeCard', 'h(ImCard']
   previous = -1
   for (const needle of order) {
     const index = indexOfOrFail(needle)
@@ -102,7 +102,10 @@ test('四个页签与配置页信息架构', () => {
   assert.match(source, /h\(Panel, \{ id: 'ta-panel-status'/)
   assert.match(source, /h\(Panel, \{ id: 'ta-panel-advanced'/)
   assert.equal(source.includes('CompletionCard'), false)
+  assert.equal(source.includes('h(ReadyStrip'), false)
   assert.equal(source.includes('完成设置'), false)
+  assert.match(source, /h\(ReviewCard, \{/)
+  assert.match(source, /h\(SoulProposalsCard, \{/)
 
   // 状态页花销卡在状态信息之前。
   const usage = indexOfOrFail('h(UsageCard, null)')
@@ -234,9 +237,10 @@ test('状态页四件套只读 status.core，不再回退 status.persona 或旧 
   assert.equal(source.includes('暂时无法读取这个文件的状态'), true, '缺失时应显示中性的“暂时无法读取”')
 })
 
-test('状态页回顾卡：只读统计，不放操作按钮', () => {
-  assert.match(source, /function ReviewStatusCard\(/)
-  assert.match(source, /title: '回顾记录'/)
+test('状态页回顾卡：状态统计与立即回顾合并在同一张卡', () => {
+  assert.match(source, /function ReviewCard\(/)
+  assert.equal(source.includes('function ReviewStatusCard'), false)
+  assert.match(source, /title: '回顾'/)
   assert.match(source, /maintenance\.lastSuccessDate/)
   assert.match(source, /maintenance\.lastAttemptAt/)
   assert.match(source, /maintenance\.nextRetryAt/)
@@ -247,7 +251,9 @@ test('状态页回顾卡：只读统计，不放操作按钮', () => {
   assert.match(source, /下次重试/)
   assert.match(source, /连续失败/)
   assert.match(source, /maintenance\.weekly/)
-  assert.equal(source.includes("'立即运行维护'"), false, '状态页不再放运行按钮')
+  assert.match(source, /className: 'ta-action-block'/)
+  assert.match(source, /'立即回顾'/)
+  assert.equal(source.includes("'立即运行维护'"), false, '旧文案已删除')
   assert.equal(source.includes("'立即整理人物与自我'"), false, '旧双按钮已删除')
 })
 
@@ -410,12 +416,13 @@ test('0.5 默认值不再指向个人路径，SOUL 建议只可清空', () => {
   assert.match(source, /清空建议/)
 })
 
-test('回顾拆成“立即回顾”和“回顾设置”两张卡，不再用分隔线塞在设置卡里', () => {
-  assert.match(source, /function ReviewNowCard\(/)
-  assert.match(source, /function ReviewSettingsCard\(/)
-  assert.match(source, /h\(ReviewNowCard, \{/)
+test('状态页回顾卡合并状态和操作，高级页只留回顾设置', () => {
+  assert.match(source, /function ReviewCard\(/)
+  assert.equal(source.includes('function ReviewNowCard'), false)
+  assert.match(source, /h\(ReviewCard, \{/)
   assert.match(source, /h\(ReviewSettingsCard, \{/)
-  assert.match(source, /title: '立即回顾'/)
+  assert.match(source, /h\(SoulProposalsCard, \{/)
+  assert.match(source, /title: '回顾'/)
   assert.match(source, /title: '回顾设置'/)
   assert.equal(source.includes("h('hr', { className: 'ta-divider' })"), false)
   assert.match(source, /className: 'ta-check-title'[^\n]*item\.label/)

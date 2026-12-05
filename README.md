@@ -16,8 +16,8 @@ Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日�
 - **情绪与 appraisal**：`ta_feel` 写 `state/appraisals.jsonl` 与 `state/mood.json`；回顾只在当天有 appraisal 时整合情绪
 - **纠正与 SOUL 建议**：`ta_correction_record` 写 `state/pending-corrections.json`，下一次对话注入；`ta_soul_propose` 只写 `state/soul-proposals.jsonl`（带 `baseRevision`），设置页只读展示、最多清空，不会改 SOUL；要改 SOUL 请到人设页手动编辑
 - **IM 降级**：`imOwnerOnly=false` 或多私聊绑定 → `reduced`，只注入人格；`owner` 才注入其余记忆与称呼
-- **每周整理自我/认识**：周日回顾末尾整理 `self/ME.md` 与 `认识/USER.md`；高级页「立即回顾」里可选同时整理，无需等周日
-- **设置页**：状态页显示人格文件、回顾记录与连接情况（只读）；回顾设置在高级页；SOUL 建议在高级回顾区，只读、可清空，不提供写 SOUL 的操作；`认识/USER.md` 不由设置页编辑
+- **每周整理自我/认识**：周日回顾末尾整理 `self/ME.md` 与 `认识/USER.md`；状态页「立即回顾」里也可按目标手动补整理，无需等周日
+- **设置页**：状态页显示人格文件、回顾记录、连接情况与 SOUL 建议；手动回顾也在状态页；回顾设置在高级页；SOUL 建议只读、可清空，不提供写 SOUL 的操作；`认识/USER.md` 不由设置页编辑
 - 默认只读，不提供 shell / terminal / 通用写文件
 - 回顾写日记、`RECENT-MEMORY.md`，并在周日整理 `self/ME.md` 与 `认识/USER.md`；这些文件都会注入
 - 支持 Web 入口和飞书私聊
@@ -77,7 +77,7 @@ npm 包名必须使用小写 `dsh-ta`，这是 npm 的命名规则；DSH 中显�
 
 - 没有默认路径；示例是 `~/TA`，首次创建时自己填写绝对路径或 `~/` 开头的路径，创建后路径即锁定
 - 空目录会创建标准目录、默认 `SOUL.md`、空的 `认识/USER.md` 模板和 `.ta-home` 标记
-- 不再创建根 `USER.md`；`RECENT-MEMORY.md` 由回顾按需生成，`self/ME.md` 与 `认识/USER.md` 由周日回顾整理（也可在高级页手动勾选）
+- 不再创建根 `USER.md`；`RECENT-MEMORY.md` 由回顾按需生成，`self/ME.md` 与 `认识/USER.md` 由周日回顾整理（也可在状态页手动选择目标）
 - 路径已存在时会识别并接管已有内容：**不覆盖**已有的 `SOUL.md` / `认识/USER.md` 和任何其他文件
 - 创建失败会显示具体原因，可以修改路径后重试
 
@@ -254,7 +254,7 @@ dsh plugin --profile <profile> add @michengai/dsh-im-connect
 - 时区（留空跟随系统）
 - 表情频率：两次表情最小间隔、每个会话每天上限
 
-回顾开关、时间、尝试次数、重试间隔与推理强度在高级页的「回顾」卡片；称呼在人设页；ReMe 地址在配置页。
+回顾开关、时间、尝试次数、重试间隔与推理强度在高级页的「回顾设置」；手动回顾在状态页的「回顾」卡片；称呼在人设页；ReMe 地址在配置页。
 
 普通设置**不显示家路径编辑**，`taHome` 只走初始化 / 转生。
 
@@ -323,7 +323,7 @@ finalize（runs/consumption/state/lock）
 
 - 回顾开关、时间、单日尝试次数、重试间隔与推理强度在 **高级 → 回顾**；`weeklyDay` 默认周日（0），可在 profile 配置里改
 - 官方任务名为 **`TA 回顾`**，每次投递创建一个 `ta-maintenance` 预设的空会话；成功后自动删除。插件内定时器只在 schedule 服务不可用时兜底
-- 手动操作在高级页，和「回顾设置」拆成两张卡：**立即回顾** 默认跑完整日常回顾，展开「自定义范围」后可以只更新日记、最近记着的事、对自己的理解（ME）、对对方的认识（USER）或情绪；手动子集不会算作当天完整回顾，也不推进周更状态；状态页只读，不放按钮
+- 手动操作在**状态页**：状态和「立即回顾」合并在同一张「回顾」卡；默认跑完整日常回顾，展开「自定义范围」后可以只更新日记、最近记着的事、对自己的理解（ME）、对对方的认识（USER）或情绪；手动子集不会算作当天完整回顾，也不推进周更状态；高级页只保留回顾设置
 - 默认每天一次，单日最多 2 次尝试；失败 30 分钟后重试，第二次失败当天停止；`lastSuccessDate` 只在所有必跑阶段 ok/skipped 时写
 - 每个阶段独立失败；失败保留旧文件，下一次尝试再补
 - 回顾写 `diary/<date>.md` 与 `RECENT-MEMORY.md`；`self/ME.md`、`认识/USER.md` 存在时注入
@@ -543,7 +543,7 @@ Pack 格式、manifest 示例和安装步骤见 [docs/PACKS.md](docs/PACKS.md)�
 
 ### 回顾没有自动运行
 
-确认 TA 家已初始化、`maintenanceEnabled` 为 true、当前时间已过 `maintenanceTime`、单日尝试次数没有用完（默认 2 次），并且 DSH 有可用的默认模型。运行记录见 `$TA_HOME/state/runs.jsonl`，状态页「回顾记录」卡会显示最近运行与下次重试时间。
+确认 TA 家已初始化、`maintenanceEnabled` 为 true、当前时间已过 `maintenanceTime`、单日尝试次数没有用完（默认 2 次），并且 DSH 有可用的默认模型。运行记录见 `$TA_HOME/state/runs.jsonl`，状态页「回顾」卡会显示最近运行与下次重试时间。
 
 ### 设置页提示“设置接口不可用”
 

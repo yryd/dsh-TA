@@ -490,6 +490,7 @@ window.__ModuleLoader__.load({
 .ta-check-copy{display:grid;gap:2px;min-width:0}
 .ta-divider{border:0;border-top:1px solid var(--dsw-alias-border-l2,transparent);margin:2px 0}
 .ta-scope{display:grid;gap:2px;padding:8px 12px;border:1px solid var(--dsw-alias-border-l2,transparent);border-radius:12px;background:var(--dsw-alias-bg-layer-2,transparent)}
+.ta-action-block{display:grid;gap:10px;margin-top:4px}
 .ta-check-title{font-size:12.5px;font-weight:600}
 .ta-check-hint{font-size:11px;line-height:1.55;color:var(--dsw-alias-label-tertiary,inherit)}
 
@@ -1098,46 +1099,6 @@ window.__ModuleLoader__.load({
 
       // ===== 6. 配置页 =====
 
-      // --- 配置页 · 服务就绪条 ---
-
-      function ReadyStrip({ status, reme, im }) {
-        const hasHome = Boolean(status && (status.existing || status.initialized))
-        const items = [
-          {
-            key: 'home',
-            label: '本地档案',
-            tone: hasHome ? 'success' : 'idle',
-            value: hasHome ? '已创建' : '未创建',
-            detail: (status && status.home) || '未配置',
-          },
-          {
-            key: 'reme',
-            label: '长期记忆 ReMe',
-            tone: remeTone(reme),
-            value: describeRemeShort(reme),
-            detail: (reme && reme.endpoint) || '地址未配置',
-          },
-          {
-            key: 'im',
-            label: 'IM',
-            tone: imTone(im),
-            value: describeImShort(im),
-            detail: describeImSummary(im),
-          },
-        ]
-        return h('div', { className: 'ta-ready', role: 'list', 'aria-label': '服务就绪情况' },
-          items.map(item => h('div', {
-            key: item.key,
-            role: 'listitem',
-            className: `ta-ready-item is-${item.tone}`,
-          },
-          h('span', { className: 'ta-dot', 'aria-hidden': true }),
-          h('div', { className: 'ta-ready-text' },
-            h('span', { className: 'ta-ready-label' }, item.label),
-            h('span', { className: 'ta-ready-value' }, item.value),
-            h('span', { className: 'ta-ready-detail', title: item.detail }, item.detail)))))
-      }
-
       // --- 配置页 · 长期记忆（ReMe） ---
 
       function RemeCard({ reme, config, refreshConnections, alive }) {
@@ -1333,11 +1294,12 @@ window.__ModuleLoader__.load({
 
       // --- 高级页 · 回顾 ---
 
-      function ReviewNowCard({ status, config, call, alive, onRefreshStatus }) {
+      function ReviewCard({ status, config, call, alive, onRefreshStatus }) {
         const maintenance = status && status.maintenance && typeof status.maintenance === 'object'
           ? status.maintenance
           : null
         const homeReady = Boolean(status && status.initialized)
+        const enabled = Boolean(maintenance && maintenance.enabled)
         const [starting, setStarting] = React.useState(false)
         const [tracking, setTracking] = React.useState(false)
         const [scopeOpen, setScopeOpen] = React.useState(false)
@@ -1347,6 +1309,29 @@ window.__ModuleLoader__.load({
         const startingRef = React.useRef(false)
         const watching = Boolean(maintenance && maintenance.running) || tracking
         const busy = Boolean(config && config.saving)
+        const lastRun = maintenance && maintenance.lastRun && typeof maintenance.lastRun === 'object'
+          ? maintenance.lastRun
+          : null
+        const lastRunCost = lastRun && lastRun.usage && lastRun.usage.costCny != null
+          ? lastRun.usage.costCny
+          : null
+        const lastRunScope = lastRun && lastRun.kind === 'manual-targets'
+          && Array.isArray(lastRun.targets) && lastRun.targets.length > 0
+          ? `手动：${lastRun.targets.map(value => REVIEW_SCOPE_OPTIONS.find(item => item.value === value)?.label || value).join('、')}`
+          : null
+        const lastRunText = lastRun
+          ? [
+              lastRun.runDate || '未知日期',
+              lastRunScope,
+              maintenanceRunLabel(lastRun.status),
+              lastRunCost != null ? formatMoney(lastRunCost) : '',
+              lastRun.model ? String(lastRun.model) : '',
+            ].filter(Boolean).join(' · ')
+          : '还没有运行记录'
+        const selectedLabels = selected
+          .map(value => REVIEW_SCOPE_OPTIONS.find(item => item.value === value)?.label || value)
+          .join('、')
+        const disabled = watching || starting || busy || !maintenance || !homeReady
 
         async function runNow() {
           if (startingRef.current || watching || busy || !call) return
@@ -1401,61 +1386,77 @@ window.__ModuleLoader__.load({
           }
         }, [tracking, call, alive, onRefreshStatus])
 
-        const disabled = watching || starting || busy || !maintenance || !homeReady
-        const selectedLabels = selected
-          .map(value => REVIEW_SCOPE_OPTIONS.find(item => item.value === value)?.label || value)
-          .join('、')
-
         return h(Card, {
-          title: '立即回顾',
-          description: '现在补跑一次，不用等每日时间。默认是完整日常回顾；也可以只更新某一部分。',
-          badge: h(Badge, { tone: watching ? 'business' : 'idle' }, watching ? '运行中' : '空闲'),
+          title: '回顾',
+          description: '最近运行与手动补跑；自动设置在高级页。',
+          badge: h(Badge, { tone: watching ? 'business' : enabled ? 'success' : 'idle' },
+            watching ? '运行中' : enabled ? '已开启' : '已关闭'),
         },
         !homeReady
           ? h(Notice, { tone: 'info' }, '先创建 TA 的家，才能开始回顾。')
           : null,
         !maintenance
           ? h(Notice, { tone: 'warn' }, '暂时无法读取回顾状态，请稍后刷新。')
-          : null,
-        h('div', { className: 'ta-actions' },
-          h(ActionButton, {
-            variant: 'ghost',
-            disabled,
-            'aria-expanded': scopeOpen,
-            onClick: () => setScopeOpen(value => !value),
-          }, scopeOpen ? '收起范围' : '自定义范围'),
-          h(ActionButton, {
-            variant: 'primary',
-            busy: starting || watching,
-            disabled,
-            onClick: runNow,
-          }, watching ? '回顾中…' : starting ? '正在启动…' : selected.length > 0 ? '更新选中项' : '立即回顾')),
-        scopeOpen
-          ? h('div', { className: 'ta-scope' },
-              REVIEW_SCOPE_OPTIONS.map(item => h('label', {
-                key: item.value,
-                className: 'ta-check',
-              },
-              h('input', {
-                type: 'checkbox',
-                checked: selected.includes(item.value),
-                disabled,
-                onChange: () => setSelected(prev => prev.includes(item.value)
-                  ? prev.filter(value => value !== item.value)
-                  : [...prev, item.value]),
+          : h('dl', { className: 'ta-facts' },
+              h(Fact, { label: '上次成功', value: maintenance.lastSuccessDate || '还没有成功记录' }),
+              h(Fact, { label: '上次运行', value: lastRunText }),
+              h(Fact, {
+                label: '每周整理',
+                value: maintenance.weekly && maintenance.weekly.lastSuccessAnchor
+                  ? `最近 ${maintenance.weekly.lastSuccessAnchor} 已完成`
+                  : '还没整理过',
               }),
-              h('span', { className: 'ta-check-copy' },
-                h('span', { className: 'ta-check-title' }, item.label),
-                h('span', { className: 'ta-check-hint' }, item.hint)))),
-              h('p', { className: 'ta-hint' }, selected.length > 0
-                ? '只更新选中项；不勾选则执行完整日常回顾。'
-                : '勾选后只跑选中项；不勾选则执行完整日常回顾。'))
-          : null,
-        selected.length > 0
-          ? h('p', { className: 'ta-hint' }, `只更新：${selectedLabels}。这次不会算作当天完整回顾完成。`)
-          : null,
-        notice ? h(Notice, { tone: 'success' }, notice) : null,
-        error ? h(Notice, { tone: 'error' }, error) : null)
+              h(Fact, {
+                label: '上次尝试',
+                value: maintenance.lastAttemptAt ? formatDateTime(maintenance.lastAttemptAt) : '无',
+              }),
+              h(Fact, {
+                label: '下次重试',
+                value: maintenance.nextRetryAt ? formatDateTime(maintenance.nextRetryAt) : '无',
+              }),
+              h(Fact, { label: '连续失败', value: `${Number(maintenance.consecutiveFailures) || 0} 次` })),
+        h('div', { className: 'ta-action-block' },
+          h('h4', { className: 'ta-subtitle' }, '立即回顾'),
+          h('p', { className: 'ta-hint' }, '现在补跑一次，不用等每日时间。默认是完整日常回顾；也可以只更新某一部分。'),
+          h('div', { className: 'ta-actions' },
+            h(ActionButton, {
+              variant: 'ghost',
+              disabled,
+              'aria-expanded': scopeOpen,
+              onClick: () => setScopeOpen(value => !value),
+            }, scopeOpen ? '收起范围' : '自定义范围'),
+            h(ActionButton, {
+              variant: 'primary',
+              busy: starting || watching,
+              disabled,
+              onClick: runNow,
+            }, watching ? '回顾中…' : starting ? '正在启动…' : selected.length > 0 ? '更新选中项' : '立即回顾')),
+          scopeOpen
+            ? h('div', { className: 'ta-scope' },
+                REVIEW_SCOPE_OPTIONS.map(item => h('label', {
+                  key: item.value,
+                  className: 'ta-check',
+                },
+                h('input', {
+                  type: 'checkbox',
+                  checked: selected.includes(item.value),
+                  disabled,
+                  onChange: () => setSelected(prev => prev.includes(item.value)
+                    ? prev.filter(value => value !== item.value)
+                    : [...prev, item.value]),
+                }),
+                h('span', { className: 'ta-check-copy' },
+                  h('span', { className: 'ta-check-title' }, item.label),
+                  h('span', { className: 'ta-check-hint' }, item.hint)))),
+                h('p', { className: 'ta-hint' }, selected.length > 0
+                  ? '只更新选中项；不勾选则执行完整日常回顾。'
+                  : '勾选后只跑选中项；不勾选则执行完整日常回顾。'))
+            : null,
+          selected.length > 0
+            ? h('p', { className: 'ta-hint' }, `只更新：${selectedLabels}。这次不会算作当天完整回顾完成。`)
+            : null,
+          notice ? h(Notice, { tone: 'success' }, notice) : null,
+          error ? h(Notice, { tone: 'error' }, error) : null))
       }
 
       function ReviewSettingsCard({ status, config }) {
@@ -1910,8 +1911,7 @@ window.__ModuleLoader__.load({
           }),
           h('div', { className: 'ta-grid ta-grid--2' },
             h(RemeCard, { reme, config, refreshConnections, alive }),
-            h(ImCard, { status, im, config, integrationsState, refreshConnections, alive })),
-          h(ReadyStrip, { status, reme, im }))
+            h(ImCard, { status, im, config, integrationsState, refreshConnections, alive })))
       }
 
       // ===== 7. 人设页 =====
@@ -2396,57 +2396,6 @@ window.__ModuleLoader__.load({
           : h('p', { className: 'ta-muted' }, fallback || '暂时无法读取。'))
       }
 
-      function ReviewStatusCard({ maintenance }) {
-        const enabled = Boolean(maintenance && maintenance.enabled)
-        const watching = Boolean(maintenance && maintenance.running)
-        const lastRun = maintenance && maintenance.lastRun && typeof maintenance.lastRun === 'object'
-          ? maintenance.lastRun
-          : null
-        const lastRunCost = lastRun && lastRun.usage && lastRun.usage.costCny != null
-          ? lastRun.usage.costCny
-          : null
-        const lastRunScope = lastRun && lastRun.kind === 'manual-targets'
-          && Array.isArray(lastRun.targets) && lastRun.targets.length > 0
-          ? `手动：${lastRun.targets.map(value => REVIEW_SCOPE_OPTIONS.find(item => item.value === value)?.label || value).join('、')}`
-          : null
-        const lastRunText = lastRun
-          ? [
-              lastRun.runDate || '未知日期',
-              lastRunScope,
-              maintenanceRunLabel(lastRun.status),
-              lastRunCost != null ? formatMoney(lastRunCost) : '',
-              lastRun.model ? String(lastRun.model) : '',
-            ].filter(Boolean).join(' · ')
-          : '还没有运行记录'
-
-        return h(Card, {
-          title: '回顾记录',
-          description: '只读状态；需要手动回顾时，去「高级 → 回顾」。',
-          badge: h(Badge, { tone: watching ? 'business' : enabled ? 'success' : 'idle' },
-            watching ? '运行中' : enabled ? '已开启' : '已关闭'),
-        },
-        !maintenance
-          ? h(Notice, { tone: 'warn' }, '暂时无法读取回顾状态，请稍后刷新。')
-          : h('dl', { className: 'ta-facts' },
-              h(Fact, { label: '上次成功', value: maintenance.lastSuccessDate || '还没有成功记录' }),
-              h(Fact, { label: '上次运行', value: lastRunText }),
-              h(Fact, {
-                label: '每周整理',
-                value: maintenance.weekly && maintenance.weekly.lastSuccessAnchor
-                  ? `最近 ${maintenance.weekly.lastSuccessAnchor} 已完成`
-                  : '还没整理过',
-              }),
-              h(Fact, {
-                label: '上次尝试',
-                value: maintenance.lastAttemptAt ? formatDateTime(maintenance.lastAttemptAt) : '无',
-              }),
-              h(Fact, {
-                label: '下次重试',
-                value: maintenance.nextRetryAt ? formatDateTime(maintenance.nextRetryAt) : '无',
-              }),
-              h(Fact, { label: '连续失败', value: `${Number(maintenance.consecutiveFailures) || 0} 次` })))
-      }
-
       // --- 状态页 · 花销卡 ---
 
       function UsageCard() {
@@ -2571,13 +2520,14 @@ window.__ModuleLoader__.load({
       }
 
       function StatusPage({
-        status, statusState, integrations, active, call, onRetry, onRefresh,
+        status, statusState, integrations, active, config, call, alive, blocked, onRetry, onRefresh,
       }) {
+        const [proposalResource, reloadProposals] = useResource('/soul-proposals', call, alive)
         if (!status) {
           return h(LoadPlaceholder, {
             overline: 'STATUS',
             title: '状态',
-            description: 'TA 的只读运行状态。',
+            description: 'TA 的运行状态与回顾。',
             state: statusState,
             onRetry,
           })
@@ -2602,6 +2552,10 @@ window.__ModuleLoader__.load({
         const imBindings = im ? Number(im.dmBindings) || 0 : 0
         const imMode = im && im.mode === 'reduced' ? 'reduced' : 'owner'
         const hostImWarning = im && typeof im.warning === 'string' ? im.warning : ''
+        const proposalData = proposalResource.data
+        const proposalDataProposals = proposalData && Array.isArray(proposalData.proposals)
+          ? proposalData.proposals.filter(item => item && item.status === 'pending')
+          : []
         const imWarning = hostImWarning || (imBindings > 1
           ? '检测到多个 IM 私聊绑定；已自动降级为 reduced（IM 不注入对自己的理解、最近记着的事和对对方的认识）'
           : '')
@@ -2610,7 +2564,7 @@ window.__ModuleLoader__.load({
           h(PageHeader, {
             overline: 'STATUS',
             title: '状态',
-            description: '人格文件、回顾与连接情况；这里只读，除花销清零外不改动任何内容。',
+            description: '运行状态与回顾；手动回顾会写日记和记忆文件，人设建议只读，其余不改动。',
           }),
           h(UsageCard, null),
           h('div', { className: 'ta-status-hero' },
@@ -2624,7 +2578,21 @@ window.__ModuleLoader__.load({
               info: item.info,
               fallback: '暂时无法读取这个文件的状态。',
             }))),
-          h(ReviewStatusCard, { maintenance }),
+          h(ReviewCard, {
+            status,
+            config,
+            call,
+            alive,
+            onRefreshStatus: onRefresh,
+          }),
+          h(SoulProposalsCard, {
+            resource: proposalResource,
+            pending: proposalDataProposals,
+            call,
+            alive,
+            blocked,
+            onCleared: reloadProposals,
+          }),
           h('div', { className: 'ta-grid ta-grid--2' },
             h(Card, { title: '连接', description: 'ReMe 和 IM 都是可选的。' },
               h('div', { className: 'ta-status-line' },
@@ -2672,11 +2640,10 @@ window.__ModuleLoader__.load({
 
       // ===== 9. 高级页 =====
 
-      function AdvancedPage({ config, status, call, alive, blocked, onRefreshStatus }) {
+      function AdvancedPage({ config, status }) {
         const draft = config.draft
         const ready = config.phase === 'ready' && Boolean(draft)
         const saving = config.saving
-        const [proposalResource, reloadProposals] = useResource('/soul-proposals', call, alive)
         const jurisdictionArray = parseJurisdictions(config.jurisdictionText)
         const dirty = Boolean(draft && config.baseline) && (
           ADVANCED_FIELDS.some(name => JSON.stringify(draft[name]) !== JSON.stringify(config.baseline[name]))
@@ -2756,34 +2723,15 @@ window.__ModuleLoader__.load({
           })
         }
 
-        const proposalData = proposalResource.data
-        const pendingProposals = proposalData && Array.isArray(proposalData.proposals)
-          ? proposalData.proposals.filter(item => item && item.status === 'pending')
-          : []
         return h('div', { className: 'ta-page' },
           h(PageHeader, {
             overline: 'ADVANCED',
             title: '高级',
-            description: '通常不需要修改。回顾、可查看的目录、时区和主动消息在这里；保存后即时生效。家路径和长期记忆不在这里。',
-          }),
-          h(ReviewNowCard, {
-            status,
-            config,
-            call,
-            alive,
-            onRefreshStatus,
+            description: '通常不需要修改。回顾设置、可查看的目录、时区和主动消息在这里；保存后即时生效。家路径和长期记忆不在这里。',
           }),
           h(ReviewSettingsCard, {
             status,
             config,
-          }),
-          h(SoulProposalsCard, {
-            resource: proposalResource,
-            pending: pendingProposals,
-            call,
-            alive,
-            blocked,
-            onCleared: reloadProposals,
           }),
           config.phase === 'unavailable'
             ? h(Notice, {
@@ -3157,7 +3105,10 @@ window.__ModuleLoader__.load({
               statusState,
               integrations: integrationsState.data,
               active: tab === 'status',
+              config: advancedConfig,
               call,
+              alive,
+              blocked,
               onRetry: () => { void reloadStatus() },
               onRefresh: refreshStatus,
             })),
@@ -3165,10 +3116,6 @@ window.__ModuleLoader__.load({
             h(AdvancedPage, {
               config: advancedConfig,
               status,
-              call,
-              alive,
-              blocked,
-              onRefreshStatus: refreshStatus,
             })))
       }
 
