@@ -1933,6 +1933,7 @@ window.__ModuleLoader__.load({
         const [draft, setDraft] = React.useState('')
         const [baseline, setBaseline] = React.useState({ content: '', revision: '' })
         const [hydrated, setHydrated] = React.useState(false)
+        const [expanded, setExpanded] = React.useState(false)
         const [previewOpen, setPreviewOpen] = React.useState(false)
         const [saving, setSaving] = React.useState(false)
         const [saveError, setSaveError] = React.useState('')
@@ -1942,6 +1943,8 @@ window.__ModuleLoader__.load({
         const savingRef = React.useRef(false)
         const syncedRef = React.useRef(-1)
         const forceReloadRef = React.useRef(false)
+        const autoExpandedRef = React.useRef(false)
+        const textareaRef = React.useRef(null)
         const draftRef = React.useRef('')
         const baselineRef = React.useRef({ content: '', revision: '' })
         draftRef.current = draft
@@ -1960,6 +1963,18 @@ window.__ModuleLoader__.load({
         React.useEffect(() => {
           if (typeof onDirtyChange === 'function') onDirtyChange('soul', dirty)
         }, [dirty, onDirtyChange])
+
+        // 第一次读到 SOUL 时：有内容默认折叠，空文件默认展开方便填写。
+        React.useEffect(() => {
+          if (!data || autoExpandedRef.current) return
+          autoExpandedRef.current = true
+          if (!String(data.soul ?? '').trim()) setExpanded(true)
+        }, [data])
+
+        React.useEffect(() => {
+          if (!expanded || !hydrated) return
+          textareaRef.current?.focus?.()
+        }, [expanded, hydrated])
 
         React.useEffect(() => {
           if (!data) return
@@ -2067,6 +2082,22 @@ window.__ModuleLoader__.load({
               : failed
                 ? 'SOUL 读取失败，重新加载后编辑'
                 : ''
+        const summary = loading
+          ? '正在读取…'
+          : failed
+            ? '读取失败，展开后重新加载'
+            : !data
+              ? '尚未读取'
+              : `${draft.length} / ${budget} 字 · ${
+                saving ? '保存中…'
+                  : overMax ? '超过硬上限'
+                    : overBudget ? '超出预算'
+                      : dirty ? '有未保存修改'
+                        : '已保存'}`
+        const toggleExpanded = () => {
+          autoExpandedRef.current = true
+          setExpanded(value => !value)
+        }
 
         return h(Card, {
           title: 'SOUL.md · TA 是谁',
@@ -2089,62 +2120,76 @@ window.__ModuleLoader__.load({
         loading
           ? h('p', { className: 'ta-muted', role: 'status', 'aria-busy': 'true' }, '正在读取…')
           : null,
-        h('textarea', {
-          className: 'ta-textarea ta-textarea--tall',
-          rows: 12,
-          value: draft,
-          placeholder,
-          disabled,
-          'aria-label': 'SOUL.md（TA 是谁）',
-          onChange: event => update(event.target.value),
-        }),
-        h('div', { className: 'ta-counter' },
-          h('span', { className: overBudget ? 'ta-counter-warn' : 'ta-muted' }, `${draft.length} / ${budget} 字`),
-          overBudget
-            ? h('span', { className: 'ta-counter-warn' },
-                `超出预算 ${draft.length - budget} 字，实际注入时只使用前 ${budget} 字；仍可保存`)
-            : null,
-          !draft.length && data && hasHome
-            ? h('span', { className: 'ta-muted' }, '尚未填写（可选）')
-            : null,
-          overMax
-            ? h('span', { className: 'ta-counter-error' }, `超过 ${maxChars} 字硬上限，无法保存`)
-            : null,
-          dirty ? h('span', { className: 'ta-counter-warn' }, '有未保存修改') : null),
-        h('div', { className: 'ta-actions' },
-          h(ActionButton, {
-            variant: 'primary',
-            disabled: !dirty || disabled,
-            busy: saving,
-            onClick: save,
-          }, saving ? '保存中…' : '保存 SOUL.md'),
-          h(ActionButton, {
-            disabled: !data || saving,
-            onClick: () => setPreviewOpen(value => !value),
-          }, previewOpen ? '收起预览' : '预览'),
-          h(ActionButton, {
-            variant: 'ghost',
-            disabled: !dirty || saving,
-            onClick: resetDraft,
-          }, '撤销修改'),
-          h('span', { className: 'ta-muted ta-actions-end' },
-            saving ? '保存中…' : dirty ? '有未保存修改' : hydrated ? '已保存' : '')),
-        blocked
-          ? h(Notice, { tone: 'info' }, 'TA 正在转生中，SOUL 暂时不能保存；操作完成后会自动恢复。')
-          : null,
-        previewOpen
-          ? h('div', { className: 'ta-preview-box' },
-              h('h4', { className: 'ta-subtitle' }, '保存后实际注入内容'),
-              h('p', { className: 'ta-hint' }, `预算 ${budget} 字，硬上限 ${maxChars} 字；超出预算的部分不会注入。`),
-              h('pre', { className: 'ta-preview' }, buildSoulPreview(draft, budget)),
+        h('button', {
+          type: 'button',
+          className: 'ta-fold-head ta-soul-fold',
+          'aria-expanded': expanded,
+          'aria-controls': 'ta-soul-editor',
+          onClick: toggleExpanded,
+        },
+        h('span', { className: 'ta-fold-path' }, summary),
+        h('span', { className: 'ta-fold-action' }, expanded ? '收起' : '展开编辑'),
+        h('span', { className: 'ta-fold-chevron', 'aria-hidden': true }, expanded ? '▴' : '▾')),
+        expanded
+          ? h('div', { className: 'ta-fold-body', id: 'ta-soul-editor' },
+              h('textarea', {
+                ref: textareaRef,
+                className: 'ta-textarea ta-textarea--tall',
+                rows: 12,
+                value: draft,
+                placeholder,
+                disabled,
+                'aria-label': 'SOUL.md（TA 是谁）',
+                onChange: event => update(event.target.value),
+              }),
+              h('div', { className: 'ta-counter' },
+                h('span', { className: overBudget ? 'ta-counter-warn' : 'ta-muted' }, `${draft.length} / ${budget} 字`),
+                overBudget
+                  ? h('span', { className: 'ta-counter-warn' },
+                      `超出预算 ${draft.length - budget} 字，实际注入时只使用前 ${budget} 字；仍可保存`)
+                  : null,
+                !draft.length && data && hasHome
+                  ? h('span', { className: 'ta-muted' }, '尚未填写（可选）')
+                  : null,
+                overMax
+                  ? h('span', { className: 'ta-counter-error' }, `超过 ${maxChars} 字硬上限，无法保存`)
+                  : null,
+                dirty ? h('span', { className: 'ta-counter-warn' }, '有未保存修改') : null),
               h('div', { className: 'ta-actions' },
                 h(ActionButton, {
                   variant: 'primary',
+                  disabled: !dirty || disabled,
                   busy: saving,
-                  disabled,
                   onClick: save,
                 }, saving ? '保存中…' : '保存 SOUL.md'),
-                h(ActionButton, { disabled: saving, onClick: () => setPreviewOpen(false) }, '返回修改')))
+                h(ActionButton, {
+                  disabled: !data || saving,
+                  onClick: () => setPreviewOpen(value => !value),
+                }, previewOpen ? '收起预览' : '预览'),
+                h(ActionButton, {
+                  variant: 'ghost',
+                  disabled: !dirty || saving,
+                  onClick: resetDraft,
+                }, '撤销修改'),
+                h('span', { className: 'ta-muted ta-actions-end' },
+                  saving ? '保存中…' : dirty ? '有未保存修改' : hydrated ? '已保存' : '')),
+              previewOpen
+                ? h('div', { className: 'ta-preview-box' },
+                    h('h4', { className: 'ta-subtitle' }, '保存后实际注入内容'),
+                    h('p', { className: 'ta-hint' }, `预算 ${budget} 字，硬上限 ${maxChars} 字；超出预算的部分不会注入。`),
+                    h('pre', { className: 'ta-preview' }, buildSoulPreview(draft, budget)),
+                    h('div', { className: 'ta-actions' },
+                      h(ActionButton, {
+                        variant: 'primary',
+                        busy: saving,
+                        disabled,
+                        onClick: save,
+                      }, saving ? '保存中…' : '保存 SOUL.md'),
+                      h(ActionButton, { disabled: saving, onClick: () => setPreviewOpen(false) }, '返回修改')))
+                : null)
+          : null,
+        blocked
+          ? h(Notice, { tone: 'info' }, 'TA 正在转生中，SOUL 暂时不能保存；操作完成后会自动恢复。')
           : null,
         conflict
           ? h(Notice, {

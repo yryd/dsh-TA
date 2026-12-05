@@ -437,3 +437,12 @@ test('状态页连接卡把 ReMe 和 IM 分成两条独立连接', () => {
   assert.match(source, /账号已配置/)
   assert.match(source, /className: 'ta-connect-block'/)
 })
+
+test('SOUL 编辑器默认折叠，空内容展开，便于长文本页面滑动', () => {
+  assert.match(source, /className: 'ta-fold-head ta-soul-fold'/)
+  assert.match(source, /'aria-expanded': expanded/)
+  assert.match(source, /展开编辑/)
+  assert.match(source, /autoExpandedRef/)
+  assert.match(source, /!String\(data\.soul \?\? ''\)\.trim\(\)/)
+  assert.match(source, /className: 'ta-textarea ta-textarea--tall'/)
+})

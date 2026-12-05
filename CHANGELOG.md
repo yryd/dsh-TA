@@ -35,9 +35,14 @@
 - 子集运行只写选中目标，不更新 `lastSuccessDate`、尝试次数或周更 anchor，不推进会话游标；`runs.jsonl` 与 `lastRun` 记录 `kind: manual-targets` 和 `targets`
 - 状态页「立即回顾」加入「自定义范围」渐进式折叠，按目标展示并提示子集不会算作完整回顾；回顾设置仍在高级页
 
+### SOUL 编辑器
+
+- 人设页 SOUL 编辑区默认折叠，显示字数/保存状态；有内容时不再把页面撑长
+- SOUL 为空时自动展开，方便第一次填写；折叠不丢草稿，保存后保持展开
+
 ### 测试
 
-- 当前 265 项通过；新增默认值、IM 状态机、空 home/ReMe、清空建议、找 Ta 路径等回归测试
+- 当前 266 项通过；新增默认值、IM 状态机、空 home/ReMe、清空建议、找 Ta 路径等回归测试
 - `npm run check` 通过
 
 ## 0.4.1 — 2026-12-04
@@ -119,12 +124,12 @@
 - client 迁到单文件 `src/client/client.js`，内部按常量/样式/API/hooks/组件/四个页签/插件入口分区；DSH 客户端插件只接受 `exports["./client"]` 单文件，文件内不得 import 其他模块
 - `package.json` 的 `exports["./client"]` 指向 `src/client/client.js`，`files` 改为包含 `src`、不再包含根 `client.js`
 - 恢复最小周更：固定 `weeklyDay`（默认周日）自动整理 self/认识，状态页提供「立即整理人物与自我」强制跑一次；`self/history/` 保留最近 30 份
-- 测试从 277 项精简后再补回周更/薄触发/清理用例，当前 265 项；`npm run check` 通过
+- 测试从 277 项精简后再补回周更/薄触发/清理用例，当前 266 项；`npm run check` 通过
 - 0.4.0 与 0.4.1 均已发布到 npm
 
 ### 测试与发布
 
-- `npm test` 265 项通过（2026-12-04 本机实测）；`npm run check` 通过
+- `npm test` 266 项通过（2026-12-04 本机实测）；`npm run check` 通过
 - `package.json` 版本 0.5.0；发布清单包含 `index.js`、`src/host/`、`src/client/client.js`、`cordis.patch.yml`、`locale`、`docs`
 - 测试覆盖状态机/锁、素材收集、LLM 契约与引擎编排；另补四件套 identity、工具、设置路由、IM 降级与客户端静态约束
 

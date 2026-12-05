@@ -17,7 +17,7 @@ Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日�
 - **纠正与 SOUL 建议**：`ta_correction_record` 写 `state/pending-corrections.json`，下一次对话注入；`ta_soul_propose` 只写 `state/soul-proposals.jsonl`（带 `baseRevision`），设置页只读展示、最多清空，不会改 SOUL；要改 SOUL 请到人设页手动编辑
 - **IM 降级**：`imOwnerOnly=false` 或多私聊绑定 → `reduced`，只注入人格；`owner` 才注入其余记忆与称呼
 - **每周整理自我/认识**：周日回顾末尾整理 `self/ME.md` 与 `认识/USER.md`；状态页「立即回顾」里也可按目标手动补整理，无需等周日
-- **设置页**：状态页显示人格文件、回顾记录、连接情况与 SOUL 建议；手动回顾也在状态页；回顾设置在高级页；SOUL 建议只读、可清空，不提供写 SOUL 的操作；`认识/USER.md` 不由设置页编辑
+- **设置页**：状态页显示人格文件、回顾记录、连接情况与 SOUL 建议；手动回顾也在状态页；回顾设置在高级页；SOUL 编辑器默认折叠，展开后编辑；SOUL 建议只读、可清空，不提供写 SOUL 的操作；`认识/USER.md` 不由设置页编辑
 - 默认只读，不提供 shell / terminal / 通用写文件
 - 回顾写日记、`RECENT-MEMORY.md`，并在周日整理 `self/ME.md` 与 `认识/USER.md`；这些文件都会注入
 - 支持 Web 入口和飞书私聊
@@ -446,7 +446,7 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 npm test
 ```
 
-2026-12-04 本机实测 265 项通过（以 `npm test` 输出为准）。测试覆盖：
+2026-12-04 本机实测 266 项通过（以 `npm test` 输出为准）。测试覆盖：
 
 - origin / cwd / preset 门控
 - 人格与记忆注入顺序、标签、截断与 symlink 越界
