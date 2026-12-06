@@ -3327,6 +3327,325 @@ window.__ModuleLoader__.load({
 
       // --- 高级页 · 出门探索 ---
 
+      function OutingPromptsCard({ call, alive, homeReady }) {
+        const [state, setState] = React.useState({
+          phase: 'loading', items: [], groups: [], maxChars: 20000, historyLimit: 20, homeReady: true, error: '',
+        })
+        const [expanded, setExpanded] = React.useState(false)
+        const [openId, setOpenId] = React.useState('')
+        const [draftId, setDraftId] = React.useState('')
+        const [draft, setDraft] = React.useState('')
+        const [notice, setNotice] = React.useState('')
+        const [error, setError] = React.useState('')
+        const [saving, setSaving] = React.useState(false)
+        const [pendingId, setPendingId] = React.useState('')
+        const [history, setHistory] = React.useState(null)
+        const [showPreview, setShowPreview] = React.useState(false)
+        const [confirmReset, setConfirmReset] = React.useState(false)
+
+        const current = state.items.find(item => item.id === openId) || null
+        const pending = state.items.find(item => item.id === pendingId) || null
+        const draftItem = state.items.find(item => item.id === draftId) || null
+        const dirty = Boolean(draftItem) && draft !== draftItem.text
+        const canEdit = Boolean(homeReady) && state.homeReady === true && Boolean(current)
+        const customized = state.items.some(item => item.isCustom)
+
+        const load = React.useCallback(async () => {
+          try {
+            const data = await call('/prompts/outing')
+            if (!alive.current) return
+            setState({
+              phase: 'ready',
+              items: Array.isArray(data && data.items) ? data.items : [],
+              groups: Array.isArray(data && data.groups) ? data.groups : [],
+              maxChars: Number(data && data.maxChars) > 0 ? Number(data.maxChars) : 20000,
+              historyLimit: Number(data && data.historyLimit) > 0 ? Number(data && data.historyLimit) : 20,
+              homeReady: !(data && data.homeReady === false),
+              error: '',
+            })
+          } catch (cause) {
+            if (!alive.current || (cause && cause.cancelled)) return
+            const staleHost = Boolean(cause && cause.status === 404)
+            setState(previous => ({
+              ...previous,
+              phase: staleHost || (cause && cause.unavailable) ? 'unavailable' : 'error',
+              error: staleHost
+                ? '设置服务还没有加载出门提示词接口；重载 dsh-ta 或重启 DSH 后再打开这里。'
+                : errorMessage(cause),
+            }))
+          }
+        }, [call, alive])
+
+        React.useEffect(() => { void load() }, [load])
+
+        function resetEditorState() {
+          setNotice('')
+          setError('')
+          setHistory(null)
+          setShowPreview(false)
+          setConfirmReset(false)
+          setPendingId('')
+        }
+
+        function expand(item) {
+          setOpenId(item.id)
+          if (draftId !== item.id) {
+            setDraftId(item.id)
+            setDraft(item.text)
+          }
+          resetEditorState()
+        }
+
+        function choose(item) {
+          if (item.id === openId) {
+            setOpenId('')
+            setPendingId('')
+            return
+          }
+          if (dirty && draftId && draftId !== item.id) {
+            setPendingId(item.id)
+            return
+          }
+          expand(item)
+        }
+
+        async function save() {
+          if (!current || !canEdit || saving) return
+          const text = draft
+          if (!text.trim()) { setError('提示词不能为空。'); return }
+          if (text.length > state.maxChars) {
+            setError(`提示词最多 ${state.maxChars} 字，请压缩后再保存。`)
+            return
+          }
+          setSaving(true)
+          setError('')
+          setNotice('')
+          try {
+            const saved = await call(`/prompts/outing/${encodeURIComponent(current.id)}`, {
+              method: 'PUT',
+              body: { text, revision: current.revision },
+            })
+            if (!alive.current) return
+            setState(previous => ({
+              ...previous,
+              items: previous.items.map(item => (item.id === saved.id ? saved : item)),
+            }))
+            setDraft(saved.text)
+            setDraftId(saved.id)
+            setConfirmReset(false)
+            setNotice('已保存；下一次出门生效。')
+          } catch (cause) {
+            if (!alive.current || (cause && cause.cancelled)) return
+            if (cause && cause.status === 409) {
+              setError('这个条目已被其他会话修改，已为你刷新；请重新编辑。')
+              await load()
+            } else {
+              setError(errorMessage(cause))
+            }
+          } finally {
+            if (alive.current) setSaving(false)
+          }
+        }
+
+        async function restoreDefault() {
+          if (!current || !current.isCustom || !canEdit || saving) return
+          if (!confirmReset) { setConfirmReset(true); setError(''); setNotice(''); return }
+          setSaving(true)
+          setError('')
+          try {
+            const saved = await call(`/prompts/outing/${encodeURIComponent(current.id)}`, { method: 'DELETE' })
+            if (!alive.current) return
+            setState(previous => ({
+              ...previous,
+              items: previous.items.map(item => (item.id === saved.id ? saved : item)),
+            }))
+            setDraft(saved.text)
+            setDraftId(saved.id)
+            setConfirmReset(false)
+            setNotice('已恢复默认；下一次出门生效。历史版本里仍可找回刚才的内容。')
+          } catch (cause) {
+            if (alive.current && !(cause && cause.cancelled)) setError(errorMessage(cause))
+          } finally {
+            if (alive.current) setSaving(false)
+          }
+        }
+
+        async function loadHistory() {
+          if (!current) return
+          setHistory({ loading: true, items: [], error: '' })
+          try {
+            const data = await call(`/prompts/outing/${encodeURIComponent(current.id)}/history`)
+            if (!alive.current) return
+            setHistory({ loading: false, items: Array.isArray(data && data.items) ? data.items : [], error: '' })
+          } catch (cause) {
+            if (!alive.current || (cause && cause.cancelled)) return
+            setHistory({ loading: false, items: [], error: errorMessage(cause) })
+          }
+        }
+
+        function applyHistory(record) {
+          if (!current) return
+          setDraft(record.text)
+          setDraftId(current.id)
+          setNotice('已把历史版本载入草稿；保存后才会生效。')
+          setError('')
+          setConfirmReset(false)
+        }
+
+        function previewFor(item, text) {
+          const recordItem = state.items.find(entry => entry.id === 'record.guidance')
+          const template = item.previewTemplate || ''
+          if (!template) return `${text}\n\n${item.contract || ''}`
+          return template
+            .replaceAll('{{editable}}', text)
+            .replaceAll('{{record}}', recordItem ? recordItem.text : '')
+        }
+
+        function editorFor(item) {
+          const itemDirty = draftId === item.id && draft !== item.text
+          return h('div', { className: 'ta-prompt-editor' },
+            h('p', { className: 'ta-hint' }, item.description),
+            h('textarea', {
+              className: 'ta-textarea ta-textarea--tall',
+              value: draft,
+              disabled: saving || !canEdit,
+              'aria-label': item.title,
+              onChange: event => {
+                setDraft(event.target.value)
+                setNotice('')
+                setError('')
+                setConfirmReset(false)
+              },
+            }),
+            h('div', { className: 'ta-counter' },
+              h('span', {
+                className: draft.length > item.maxChars ? 'ta-counter-error' : undefined,
+              }, `${draft.length} / ${item.maxChars} 字`),
+              h('span', null, itemDirty ? '有未保存修改' : '已保存'),
+              item.updatedAt ? h('span', null, `更新于 ${formatDateTime(item.updatedAt)}`) : null),
+            h('div', { className: 'ta-prompt-contract' },
+              h('strong', null, '只读契约（不可编辑）'),
+              h('pre', null, item.contract)),
+            showPreview
+              ? h('div', { className: 'ta-prompt-contract' },
+                  h('strong', null, '预览拼装结果'),
+                  h('pre', { className: 'ta-prompt-preview' }, previewFor(item, draft)))
+              : null,
+            h('div', { className: 'ta-actions' },
+              h(ActionButton, {
+                variant: 'primary',
+                busy: saving,
+                disabled: saving || !canEdit || !itemDirty,
+                onClick: save,
+              }, saving ? '保存中…' : '保存'),
+              item.isCustom
+                ? h(ActionButton, {
+                    variant: confirmReset ? 'danger' : 'secondary',
+                    disabled: saving || !canEdit,
+                    onClick: restoreDefault,
+                  }, confirmReset ? '确认恢复默认' : '恢复默认')
+                : null,
+              h(ActionButton, { variant: 'ghost', disabled: saving, onClick: loadHistory }, '历史版本'),
+              h(ActionButton, {
+                variant: 'ghost',
+                onClick: () => setShowPreview(value => !value),
+              }, showPreview ? '收起预览' : '预览拼装结果'),
+              itemDirty ? h('span', { className: 'ta-muted ta-actions-end' }, '未保存') : null),
+            confirmReset
+              ? h('p', { className: 'ta-hint' }, '恢复默认会删除这个条目的自定义覆盖；删除前的内容会留在历史版本里。')
+              : null,
+            notice ? h(Notice, { tone: 'success' }, notice) : null,
+            error ? h(Notice, { tone: 'error' }, error) : null,
+            history
+              ? h('div', { className: 'ta-prompt-history' },
+                  h('strong', { className: 'ta-subtitle' }, '历史版本'),
+                  history.loading ? h('p', { className: 'ta-muted' }, '正在读取历史版本…') : null,
+                  history.error ? h('p', { className: 'ta-error-text' }, history.error) : null,
+                  !history.loading && !history.error && history.items.length === 0
+                    ? h('p', { className: 'ta-hint' }, '还没有保存过历史版本。')
+                    : null,
+                  history.items.map((record, index) => h('div', {
+                    key: `${record.revision || 'history'}-${index}`,
+                    className: 'ta-prompt-history-item',
+                  },
+                  h('span', { className: 'ta-prompt-history-meta' },
+                    `${record.savedAt ? formatDateTime(record.savedAt) : '时间未知'} · ${record.chars} 字 · ${formatRevision(record.revision) || '无版本号'}`),
+                  h(ActionButton, {
+                    variant: 'ghost',
+                    disabled: saving || !canEdit,
+                    onClick: () => applyHistory(record),
+                  }, '载入草稿'))),
+                  h('p', { className: 'ta-hint' }, `最多保留最近 ${state.historyLimit} 个版本。`))
+              : null)
+        }
+
+        function body() {
+          if (state.phase === 'loading') {
+            return h('p', { className: 'ta-muted', role: 'status', 'aria-busy': 'true' }, '正在读取出门提示词…')
+          }
+          if (state.phase === 'unavailable' || state.phase === 'error') {
+            return h(Notice, {
+              tone: state.phase === 'unavailable' ? 'warn' : 'error',
+              action: h(ActionButton, { onClick: () => { void load() } }, '重试'),
+            }, state.error || '暂时无法读取出门提示词。')
+          }
+          const groups = state.groups.length > 0
+            ? state.groups
+            : [{ id: 'scene', title: '出门场景' }, { id: 'record', title: '记录写作' }]
+          return h(React.Fragment, null,
+            !homeReady || !state.homeReady
+              ? h(Notice, { tone: 'info' }, '先创建 TA 的家，才能保存出门提示词；现在只能查看默认内容。')
+              : null,
+            pending
+              ? h(Notice, {
+                  tone: 'warn',
+                  action: h('div', { className: 'ta-actions' },
+                    h(ActionButton, {
+                      onClick: () => { setPendingId(''); expand(pending) },
+                    }, '放弃修改并切换'),
+                    h(ActionButton, { variant: 'ghost', onClick: () => setPendingId('') }, '留在这里')),
+                }, `切换到「${pending.title}」会丢失「${draftItem ? draftItem.title : '当前条目'}」未保存的修改。`)
+              : null,
+            groups.map(group => {
+              const items = state.items.filter(item => item.group === group.id)
+              if (items.length === 0) return null
+              return h('div', { key: group.id, className: 'ta-prompt-group' },
+                h('h4', { className: 'ta-prompt-group-title' }, group.title),
+                group.description ? h('p', { className: 'ta-prompt-group-desc' }, group.description) : null,
+                items.map(item => h(React.Fragment, { key: item.id },
+                  h('button', {
+                    type: 'button',
+                    className: `ta-prompt-row${openId === item.id ? ' is-open' : ''}`,
+                    'aria-expanded': openId === item.id,
+                    onClick: () => choose(item),
+                  },
+                  h('span', { className: 'ta-prompt-row-title' }, item.title),
+                  h('span', { className: `ta-prompt-state${item.isCustom ? ' is-custom' : ''}` },
+                    item.isCustom ? '已修改' : '默认'),
+                  h('span', { className: 'ta-prompt-chevron', 'aria-hidden': true }, openId === item.id ? '▴' : '▾')),
+                  openId === item.id ? editorFor(item) : null)))
+            }))
+        }
+
+        return h(Card, {
+          title: '出门提示词',
+          description: '修改后从下一次出门开始生效；工具调用与记录结构由程序固定。',
+          badge: h(Badge, { tone: customized ? 'business' : 'idle' }, customized ? '已自定义' : '默认'),
+        },
+        h('button', {
+          type: 'button',
+          className: 'ta-fold-head',
+          'aria-expanded': expanded,
+          onClick: () => setExpanded(value => !value),
+        },
+        h('span', { className: 'ta-fold-path' }, expanded
+          ? '展开编辑：4 个场景 + 记录写作提示'
+          : '默认收起；展开后可编辑出门场景与记录写作提示'),
+        h('span', { className: 'ta-fold-action' }, expanded ? '收起' : '展开'),
+        h('span', { className: 'ta-fold-chevron', 'aria-hidden': true }, expanded ? '▴' : '▾')),
+        expanded ? h('div', { className: 'ta-fold-body' }, body()) : null)
+      }
+
       function OutingCard({ config, call, alive }) {
         const draft = config.draft
         const saving = config.saving
@@ -3806,6 +4125,11 @@ window.__ModuleLoader__.load({
             config,
           }),
           h(ReviewPromptsCard, {
+            call,
+            alive,
+            homeReady: Boolean(status && status.initialized),
+          }),
+          h(OutingPromptsCard, {
             call,
             alive,
             homeReady: Boolean(status && status.initialized),

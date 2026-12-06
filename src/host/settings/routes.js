@@ -27,6 +27,13 @@ import {
 } from '../outing/index.js'
 import { generateSeedCandidates } from '../outing/seeds/index.js'
 import { runOutingNow } from '../outing/runner.js'
+import {
+  listOutingPrompts,
+  readOutingPrompt,
+  readOutingPromptHistory,
+  resetOutingPrompt,
+  writeOutingPrompt,
+} from '../outing/prompts.js'
 import { isTaHome } from './home.js'
 
 export const ROOT = '/api/dsh-ta'
@@ -277,6 +284,26 @@ const ROUTES = [
       if (method === 'GET') return readReviewPrompt(host.config, id)
       if (method === 'PUT') return promptWrite(host, () => writeReviewPrompt(host.config, id, body))
       return promptWrite(host, () => resetReviewPrompt(host.config, id))
+    },
+  },
+  {
+    pattern: /^\/prompts\/outing$/,
+    allow: ['GET'],
+    run: host => listOutingPrompts(host.config),
+  },
+  {
+    pattern: /^\/prompts\/outing\/([^/]+)\/history$/,
+    allow: ['GET'],
+    run: (host, { params }) => readOutingPromptHistory(host.config, promptId(params[0])),
+  },
+  {
+    pattern: /^\/prompts\/outing\/([^/]+)$/,
+    allow: ['GET', 'PUT', 'DELETE'],
+    run: (host, { method, body, params }) => {
+      const id = promptId(params[0])
+      if (method === 'GET') return readOutingPrompt(host.config, id)
+      if (method === 'PUT') return promptWrite(host, () => writeOutingPrompt(host.config, id, body))
+      return promptWrite(host, () => resetOutingPrompt(host.config, id))
     },
   },
   {

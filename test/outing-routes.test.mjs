@@ -135,3 +135,34 @@ test('GET /outing 预算摘要跟随配置', async t => {
   assert.equal(result.data.budget.limitForNextTrip, 0.5)
   assert.equal(result.data.config.outingRandomSource, 'corpus')
 })
+
+test('出门提示词 API：列表、保存、历史与恢复默认', async t => {
+  const world = makeWorld()
+  t.after(() => world.cleanup())
+  const list = await call(world.host, 'GET', '/prompts/outing')
+  assert.equal(list.status, 200)
+  assert.equal(list.data.items.length, 5)
+  assert.equal(list.data.homeReady, true)
+  const current = list.data.items.find(item => item.id === 'scene.explore.given')
+  const saved = await call(world.host, 'PUT', '/prompts/outing/scene.explore.given', {
+    text: '先看两条再决定要不要继续。',
+    revision: current.revision,
+  })
+  assert.equal(saved.status, 200)
+  assert.equal(saved.data.isCustom, true)
+  assert.match(saved.data.previewTemplate, /\{\{editable\}\}/)
+
+  const conflict = await call(world.host, 'PUT', '/prompts/outing/scene.explore.given', {
+    text: '旧版本',
+    revision: current.revision,
+  })
+  assert.equal(conflict.status, 409)
+
+  const history = await call(world.host, 'GET', '/prompts/outing/scene.explore.given/history')
+  assert.equal(history.status, 200)
+  assert.ok(history.data.items.some(item => item.text === '先看两条再决定要不要继续。'))
+
+  const reset = await call(world.host, 'DELETE', '/prompts/outing/scene.explore.given')
+  assert.equal(reset.status, 200)
+  assert.equal(reset.data.isCustom, false)
+})

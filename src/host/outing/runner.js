@@ -225,7 +225,7 @@ export async function runScheduledOuting(ctx, config, {
     keyword: direction.keyword,
     candidates: direction.candidates,
     history,
-  })
+  }, config)
   const limitCny = preflight.limitCny
   const running = markPlanRunning(config, {
     mode: direction.mode,
@@ -298,7 +298,7 @@ export async function runOutingNow(ctx, config, {
     keyword: direction.keyword,
     candidates: direction.candidates,
     history,
-  })
+  }, config)
   // 手动/现在出门不改计划时刻与状态，只把本次额度快照进计划，供 start 工具写进 active。
   try {
     updatePlan(config, {

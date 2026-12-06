@@ -236,3 +236,17 @@ test('错误显示服务端 message，且请求复用 call 的超时与卸载 ab
   assert.match(source, /const controller = new AbortController\(\)/)
   assert.match(source, /controller\.abort\(\)/)
 })
+
+test('出门提示词卡片：列表、编辑、契约、预览、历史与恢复默认', () => {
+  assert.match(source, /function OutingPromptsCard/)
+  assert.match(source, /title: '出门提示词'/)
+  assert.match(source, /call\('\/prompts\/outing'\)/)
+  assert.match(source, /call\(`\/prompts\/outing\/\$\{encodeURIComponent\(current\.id\)\}`/)
+  assert.match(source, /只读契约（不可编辑）/)
+  assert.match(source, /预览拼装结果/)
+  assert.match(source, /历史版本/)
+  assert.match(source, /恢复默认/)
+  assert.match(source, /previewTemplate/)
+  assert.match(source, /h\(OutingPromptsCard, \{/)
+  assert.match(source, /下一次出门生效/)
+})

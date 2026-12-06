@@ -186,7 +186,7 @@ export function startJurisdictionOuting(ctx, config) {
       await resolved.agent.followup({
         id: randomUUID(),
         role: 'user',
-        content: [{ type: 'text', text: jurisdictionScene() }],
+        content: [{ type: 'text', text: jurisdictionScene(config) }],
         source: { kind: 'ta-life', form: 'notice', summary: '辖区查看' },
       })
     })().catch(() => {}).finally(() => { busy = false })

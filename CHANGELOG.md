@@ -24,6 +24,13 @@
 - 关键词是一次性设置：只对下一次出门生效，start/finish/abort 后清空；当天跳过时保留到下一次，不按天重复
 - 卡片区分“接口不可用”和“未初始化”；接口 404 时不再误报“未初始化”。高级页增加未保存切换提示与未初始化家保存门禁
 - 时间窗修改后，未开始的当天计划按新窗口重排；普通聊天/辖区的出门新增 usage tracker 记录实际花费；22:45 辖区增加预算 pre-flight；趋势层增加最低限度低质/NSFW 过滤
+
+### 出门提示词包
+
+- 新增 4 个可编辑场景（深入、探索·给定、探索·随机、22:45 辖区）和 1 条记录写作提示；覆盖存 `prompts/outing/<id>.md`
+- 固定工具契约与记录契约始终追加，编辑不能删除 `ta_outing_start/search/read/finish`、`ta_recent/visit/read_session` 或「看到/我的判断」结构
+- 支持 revision 冲突、历史版本（最近 20）、恢复默认、预览拼装结果；高级页新增「出门提示词」卡片
+- API：`GET /api/dsh-ta/prompts/outing`、`GET/PUT/DELETE /prompts/outing/:id`、`GET /prompts/outing/:id/history`
 - 配置通过现有 `configForms` 保存，不新增插件自有配置写接口；`Config` 增加 `outing*` 字段
 
 ### 兼容与清理
@@ -40,7 +47,7 @@
 
 ### 测试
 
-- 新增出门域、计划、预算、runner、API、种子层与客户端静态测试；全量 345 项通过，`npm run check` 通过
+- 新增出门域、计划、预算、runner、API、种子层、提示词包与客户端静态测试；全量 351 项通过，`npm run check` 通过
 
 ## 0.6.0 — 2026-12-05（未发布）
 

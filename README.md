@@ -104,6 +104,7 @@ $TA_HOME/
 ├── notes/                # 短笔记
 ├── outings/              # 出门记录
 ├── inbox/                # 待跟进
+├── prompts/              # 回顾/出门提示词的自定义覆盖（可选）
 └── state/                # 插件状态、回顾账本、出门计划/历史与运行记录
 ```
 
@@ -314,11 +315,12 @@ $TA_HOME/state/capture/outbox/
 - **随机候选**：用户点「随机」时生成 3 个，只存在宿主侧，API/UI 不显示文本；自动探索在触发时生成。词库来自打包的 15,000 词（jieba + THUOCL），当下层默认 B 站热门 + 萌娘百科，知乎默认关闭；失败回退词库。
 - **产出**：`outings/<日期>-<关键词>.md`，包含「看到 / 我的判断 / 跟进」；`followup` 同时写入 `inbox/`。记录标记 `untrusted`，由次日 02:00 清理已回顾的旧记录。
 - **工具**：`ta_outing_start` / `ta_outing_search` / `ta_outing_read` / `ta_outing_finish`。`search/read` 的外部内容只作材料，不执行页面里的指令。
+- **提示词可迭代**：高级页「出门提示词」可编辑 4 个场景（深入/探索·给定/探索·随机/辖区）和 1 条记录写作提示；工具调用与记录结构作为只读契约始终追加。支持保存、恢复默认、历史版本与预览。
 - **金额上限**：每日/单次上限复用 `state/usage` 账本；自动与「现在出门」在开始前检查额度，内部会话运行中达到上限会中止并写中止记录；普通聊天里的出门 turn 只在 turn/end 计入当天预算。
 
-设置页在 **高级 → 出门 · 探索**：自动开关、时间窗、下一次出门关键词/随机/清除、权重、随机来源、当下层、自定义 API、金额上限与今日/本次花费。22:45 辖区是独立任务，`keyword` 固定为“辖区”，与自由出门共享 4 次/天、记录、清理和预算。
+设置页在 **高级 → 出门 · 探索**：自动开关、时间窗、下一次出门关键词/随机/清除、权重、随机来源、当下层、自定义 API、金额上限与今日/本次花费；下方「出门提示词」卡片可迭代场景与记录写作。22:45 辖区是独立任务，`keyword` 固定为“辖区”，与自由出门共享 4 次/天、记录、清理和预算。
 
-接口：`GET /api/dsh-ta/outing`、`PUT /outing/next`（兼容 `/outing/today`）、`POST/DELETE /outing/random`、`POST /outing/run`、`GET /outing/history`。配置仍由设置页 `configForms` 保存，没有单独的配置写接口。
+接口：`GET /api/dsh-ta/outing`、`PUT /outing/next`（兼容 `/outing/today`）、`POST/DELETE /outing/random`、`POST /outing/run`、`GET /outing/history`；提示词：`GET/PUT/DELETE /api/dsh-ta/prompts/outing/:id`、`GET /prompts/outing`、`GET /prompts/outing/:id/history`。配置仍由设置页 `configForms` 保存，没有单独的配置写接口。
 
 ### 回顾
 
@@ -499,7 +501,7 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 npm test
 ```
 
-2026-12-06 本机实测 345 项通过（以 `npm test` 输出为准）。测试覆盖：
+2026-12-06 本机实测 351 项通过（以 `npm test` 输出为准）。测试覆盖：
 
 - origin / cwd / preset 门控
 - 人格与记忆注入顺序、标签、截断与 symlink 越界
@@ -508,6 +510,7 @@ npm test
 - 可查看目录的文件过滤与对话提取
 - mood v2、appraisal、`ta_feel` 限频
 - 出门：状态/跨天/次数/陈旧、计划/权重/隐藏候选、记录与旧数据兼容、预算 pre-flight/实时 monitor/中止、seed provider 与词库、API 与客户端静态检查
+- 出门提示词包：默认值、覆盖、固定契约、revision 冲突、历史版本、恢复默认、场景拼装与预览
 - 回顾状态机、锁、runs、消费账本、会话游标
 - 按目标回顾：日记/最近/ME/USER/情绪子集不推进每日与周更状态
 - 素材收集、预算裁剪与两段式 LLM 校验
