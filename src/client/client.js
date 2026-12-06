@@ -768,11 +768,13 @@ window.__ModuleLoader__.load({
 .ta-task-prompt-items{display:flex;flex-direction:column;gap:4px;padding:7px 0 2px}
 .ta-task-prompt-item{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--dsw-alias-label-secondary,inherit)}
 .ta-task-prompt-name{min-width:0;overflow-wrap:anywhere}
-.ta-task-edit{margin-top:7px;height:28px;padding:0 10px;font-size:11.5px}
+.ta-task-edit{display:inline-flex;align-items:center;justify-content:center;width:34px;height:22px;padding:0;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:6px;background:var(--dsw-alias-bg-layer-2,transparent);color:inherit;font:10.5px/1 inherit;cursor:pointer;flex:none}
+.ta-task-edit:hover{background:var(--dsw-alias-bg-layer-1,transparent);border-color:var(--dsw-alias-border-l2,transparent)}
+.ta-task-edit-slot{display:inline-block;width:34px;height:22px;flex:none}
 .ta-task-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:9px 12px;margin:9px 0}
 .ta-task-types{display:flex;gap:8px;flex-wrap:wrap;padding:4px 0}
 .ta-task-check{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;white-space:nowrap}
-.ta-task-check input{width:auto;margin:0}
+.ta-task-check input{width:15px;height:15px;margin:0;accent-color:var(--dsw-alias-brand-primary,currentColor)}
 .ta-task-actions,.ta-task-preview-bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .ta-task-message{margin:8px 0 0;font-size:12px;color:var(--dsw-alias-label-secondary,inherit)}
 .ta-task-warning{margin:6px 0;font-size:11.5px;color:var(--dsw-alias-state-warning-primary,inherit)}
@@ -787,7 +789,7 @@ window.__ModuleLoader__.load({
 .ta-task-preview-section>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;cursor:pointer;font-size:11.5px;list-style:none}
 .ta-task-preview-section>summary::-webkit-details-marker{display:none}
 .ta-task-role{font-size:10.5px;color:var(--dsw-alias-label-secondary,inherit);opacity:.8}
-.ta-task-pre{max-height:320px;overflow:auto;margin:0;padding:9px;border-top:1px solid var(--dsw-alias-border-l1,transparent);font:11px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.ta-task-pre{max-height:none;overflow:visible;margin:0;padding:9px;border-top:1px solid var(--dsw-alias-border-l1,transparent);font:11px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .ta-task-empty{margin-top:8px;font-size:11px;color:var(--dsw-alias-label-secondary,inherit)}
 .ta-task-empty summary{cursor:pointer}
 .ta-task-recipe-paths{display:flex;flex-direction:column;gap:10px;margin-top:10px}
@@ -805,13 +807,13 @@ window.__ModuleLoader__.load({
 .ta-task-block-list{display:flex;flex-direction:column;gap:5px;padding:7px 0 2px}
 .ta-task-block{border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:9px;background:var(--dsw-alias-bg-layer-1,transparent)}
 .ta-task-block.is-locked{background:var(--dsw-alias-bg-layer-2,transparent);opacity:.82}
-.ta-task-block-main{display:flex;align-items:center;gap:7px;padding:5px 7px;flex-wrap:wrap}
-.ta-task-block-check{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;cursor:pointer}
-.ta-task-block-check input{width:auto;margin:0}
+.ta-task-block-main{display:grid;grid-template-columns:minmax(0,1fr) 62px 82px;align-items:center;gap:8px;min-height:36px;padding:4px 8px}
+.ta-task-block-check{display:flex;align-items:center;gap:7px;min-width:0;cursor:pointer}
+.ta-task-block-check input{width:15px;height:15px;margin:0;accent-color:var(--dsw-alias-brand-primary,currentColor);flex:none}
 .ta-task-block-title{font-size:11.5px;overflow-wrap:anywhere}
-.ta-task-block-role{font-size:10px;color:var(--dsw-alias-label-tertiary,inherit);opacity:.8}
+.ta-task-block-role{font-size:10px;color:var(--dsw-alias-label-tertiary,inherit);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ta-task-block-lock{font-size:10px;color:var(--dsw-alias-label-secondary,inherit);opacity:.75}
-.ta-task-block-actions{display:flex;gap:2px;margin-left:auto}
+.ta-task-block-actions{display:flex;gap:2px;justify-content:flex-end;align-items:center;width:82px;flex:none}
 .ta-task-icon-btn{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 5px;border:1px solid transparent;border-radius:6px;background:transparent;color:inherit;font:11px/1 inherit;cursor:pointer;opacity:.7}
 .ta-task-icon-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2,transparent);border-color:var(--dsw-alias-border-l1,transparent);opacity:1}
 .ta-task-icon-btn:disabled{opacity:.3;cursor:not-allowed}
@@ -4000,8 +4002,6 @@ window.__ModuleLoader__.load({
 
 
         function promptTarget(pathId, blockId) {
-          if (blockId === 'soul') return { kind: 'soul', id: 'soul' }
-          if (blockId === 'address') return { kind: 'address', id: 'address' }
           if (pathId === 'review.emotion' && blockId === 'system') {
             return { kind: 'review', id: 'system.emotion' }
           }
@@ -4179,8 +4179,8 @@ window.__ModuleLoader__.load({
                   onChange: event => updateBlock(path.id, block.id, { enabled: event.target.checked }),
                 }),
                 h('span', { className: 'ta-task-block-title' }, block.title)),
-              h('span', { className: 'ta-task-block-role' }, roleLabel(block.role)),
-              block.locked ? h('span', { className: 'ta-task-block-lock' }, '锁定') : null,
+              h('span', { className: 'ta-task-block-role' },
+                `${roleLabel(block.role)}${block.locked ? ' · 锁' : ''}`),
               h('div', { className: 'ta-task-block-actions' },
                 h('button', {
                   type: 'button', className: 'ta-task-icon-btn', 'aria-label': '上移',
@@ -4190,10 +4190,12 @@ window.__ModuleLoader__.load({
                   type: 'button', className: 'ta-task-icon-btn', 'aria-label': '下移',
                   disabled: block.locked, onClick: () => moveBlock(path.id, index, 1),
                 }, '↓'),
-                editable ? h('button', {
-                  type: 'button', className: 'ta-btn ta-task-edit',
-                  onClick: () => { void openEditor(path.id, block) },
-                }, '编辑') : null)),
+                editable
+                  ? h('button', {
+                      type: 'button', className: 'ta-task-edit',
+                      onClick: () => { void openEditor(path.id, block) },
+                    }, '编辑')
+                  : h('span', { className: 'ta-task-edit-slot', 'aria-hidden': true }))),
             renderInlineEditor(key))
         }
 
