@@ -104,6 +104,18 @@ function part(config, spec) {
   return text ? `${spec.title}\n${text}` : ''
 }
 
+export function coreFileText(config, key) {
+  const spec = CORE_FILES[key]
+  return spec ? part(config, spec) : ''
+}
+
+export function addressText(config) {
+  const address = typeof config?.addressAs === 'string'
+    ? config.addressAs.split(/\r?\n/)[0].trim().slice(0, 40)
+    : ''
+  return address ? `对方希望你称呼 TA 为「${address}」` : ''
+}
+
 /** 人格段：四件套 + 称呼；IM reduced 只给 SOUL。 */
 export function personaText(ctx, session, config = {}) {
   if (!isTaSession(ctx, session, config)) return ''
@@ -114,10 +126,7 @@ export function personaText(ctx, session, config = {}) {
     parts.push(part(config, CORE_FILES.self))
     parts.push(part(config, CORE_FILES.recent))
     parts.push(part(config, CORE_FILES.user))
-    const address = typeof config.addressAs === 'string'
-      ? config.addressAs.split(/\r?\n/)[0].trim().slice(0, 40)
-      : ''
-    if (address) parts.push(`对方希望你称呼 TA 为「${address}」`)
+    parts.push(addressText(config))
   }
   return parts.filter(Boolean).join('\n\n')
 }

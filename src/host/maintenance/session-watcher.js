@@ -13,7 +13,7 @@ function quietMs() {
   return Number(process.env.DSH_TA_CLEANUP_QUIET_MS ?? 2000)
 }
 const RECOVER_DELAY_MS = 1500
-const LIFE_PURPOSES = new Set(['heartbeat', 'outing'])
+const LIFE_PURPOSES = new Set(['heartbeat', 'outing', 'jurisdiction'])
 
 /** internal-sessions.json 里的用途标记：区分心跳/辖区等生活活动会话。 */
 function internalPurpose(config, sessionId) {

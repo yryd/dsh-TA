@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalizeConfig } from '../src/host/config.js'
@@ -11,6 +11,10 @@ import {
   DEFAULT_TASK_PROFILES, readTaskProfile, readTaskProfiles, resetTaskProfile, selectTaskMaterials,
   taskProfilesHomeReady, writeTaskProfile,
 } from '../src/host/tasks/profiles.js'
+import {
+  readTaskComposition, resetTaskComposition, writeTaskComposition,
+} from '../src/host/tasks/composition.js'
+import { composeSessionContext } from '../src/host/tasks/context.js'
 
 function makeWorld() {
   const root = mkdtempSync(join(tmpdir(), 'dsh-ta-tasks-'))
@@ -171,7 +175,7 @@ test('任务预览：回顾显示判断/写作两阶段，样例不冒充实际'
 
     const chat = await api(world, 'GET', '/tasks/chat/preview')
     assert.deepEqual(chat.stages.map(stage => stage.id), ['heartbeat', 'say'])
-    assert.ok(chat.sections.some(item => item.id === 'persona'))
+    assert.ok(chat.sections.some(item => item.id === 'soul'))
 
     for (const id of ['diary', 'workspace', 'outing']) {
       const preview = await api(world, 'GET', `/tasks/${id}/preview`)
@@ -179,6 +183,124 @@ test('任务预览：回顾显示判断/写作两阶段，样例不冒充实际'
       assert.ok(preview.stages.length > 0)
     }
     await assert.rejects(() => api(world, 'GET', '/tasks/nope/preview'), error => error.status === 404)
+  } finally {
+    world.cleanup()
+  }
+})
+
+test('任务配方：默认块、锁定块、顺序覆盖与恢复默认', () => {
+  const world = makeWorld()
+  try {
+    const initial = readTaskComposition(world.config, 'chat')
+    assert.deepEqual(initial.paths.map(path => path.id), ['chat', 'chat.heartbeat', 'chat.say'])
+    const blocks = initial.paths[0].blocks
+    assert.deepEqual(blocks.map(block => block.id), [
+      'soul', 'self', 'recent', 'user', 'address', 'capability', 'memory', 'corrections', 'mood', 'tools',
+    ])
+    assert.equal(blocks.find(block => block.id === 'capability').locked, true)
+    assert.equal(blocks.find(block => block.id === 'tools').locked, true)
+
+    const custom = blocks.map(block => ({
+      id: block.id,
+      enabled: block.id === 'soul' ? false : true,
+      order: block.id === 'soul' ? 1 : (block.id === 'mood' ? 0 : block.order),
+    }))
+    const paths = Object.fromEntries(initial.paths.map(path => [path.id, path.blocks]))
+    paths.chat = custom
+    const saved = writeTaskComposition(world.config, 'chat', { paths }, {
+      revision: initial.revision,
+    })
+    const savedBlocks = saved.paths[0].blocks
+    assert.equal(savedBlocks.find(block => block.id === 'soul').enabled, false)
+    assert.equal(savedBlocks.find(block => block.id === 'capability').enabled, true)
+    assert.equal(savedBlocks[0].id, 'mood')
+
+    assert.throws(() => writeTaskComposition(world.config, 'chat', { paths }, {
+      revision: initial.revision,
+    }), error => error.status === 409)
+
+    const reset = resetTaskComposition(world.config, 'chat', { revision: saved.revision })
+    assert.equal(reset.paths[0].blocks.find(block => block.id === 'soul').enabled, true)
+    assert.deepEqual(reset.paths[0].blocks.map(block => block.id), blocks.map(block => block.id))
+  } finally {
+    world.cleanup()
+  }
+})
+
+test('任务配方 API：GET/PUT/reset 与非法路径', async () => {
+  const world = makeWorld()
+  try {
+    const initial = await api(world, 'GET', '/tasks/review/composition')
+    assert.equal(initial.paths.length, 7)
+    const paths = Object.fromEntries(initial.paths.map(path => [path.id, path.blocks]))
+    const saved = await api(world, 'PUT', '/tasks/review/composition', {
+      revision: initial.revision,
+      paths,
+    })
+    assert.equal(saved.revision, initial.revision)
+
+    const reset = await api(world, 'POST', '/tasks/review/composition/reset', {
+      revision: saved.revision,
+    })
+    assert.equal(reset.paths.length, 7)
+
+    await assert.rejects(() => api(world, 'PUT', '/tasks/review/composition', {
+      revision: reset.revision,
+      paths: { bad: [] },
+    }), error => error.status === 400)
+  } finally {
+    world.cleanup()
+  }
+})
+
+test('常驻上下文按任务配方选择/排序，锁定能力仍在', () => {
+  const world = makeWorld()
+  try {
+    const home = world.home
+    writeFileSync(join(home, 'SOUL.md'), '# 我的人格\n\n## 我在意的事\n- 真实\n')
+    writeFileSync(join(home, 'self/ME.md'), '# 我对自己的理解\n- 慢一点\n')
+    writeFileSync(join(home, 'RECENT-MEMORY.md'), '# 最近\n- 旧书\n')
+    writeFileSync(join(home, '认识/USER.md'), '# 认识\n- 喜欢青绿色\n')
+    const ctx = {
+      agentPresets: { presetForSession: () => 'ta' },
+      agents: { get: () => null },
+    }
+    const session = { id: 's-preview', header: { id: 's-preview', cwd: home } }
+    const initial = readTaskComposition(world.config, 'chat')
+    const blocks = initial.paths[0].blocks.map(block => ({
+      id: block.id,
+      enabled: block.id !== 'self' && block.id !== 'recent',
+      order: block.id === 'mood' ? 0 : block.order,
+    }))
+    const paths = Object.fromEntries(initial.paths.map(path => [path.id, path.blocks]))
+    paths.chat = blocks
+    writeTaskComposition(world.config, 'chat', { paths }, { revision: initial.revision })
+    const text = composeSessionContext(ctx, session, world.config)
+    assert.doesNotMatch(text, /我对自己的理解/)
+    assert.doesNotMatch(text, /最近\n- 旧书/)
+    assert.match(text, /能力边界/)
+  } finally {
+    world.cleanup()
+  }
+})
+
+test('辖区内部会话使用工作区任务配方，而不是日常会话配方', () => {
+  const world = makeWorld()
+  try {
+    const home = world.home
+    writeFileSync(join(home, 'SOUL.md'), '# 我的人格\n- 真实\n')
+    writeFileSync(join(home, 'state/internal-sessions.json'), JSON.stringify({ 'sid-j': 'jurisdiction' }))
+    const composition = readTaskComposition(world.config, 'workspace')
+    const paths = Object.fromEntries(composition.paths.map(path => [path.id, path.blocks]))
+    paths['workspace.context'] = paths['workspace.context'].map(block => (
+      block.id === 'soul' ? { ...block, enabled: false } : block
+    ))
+    writeTaskComposition(world.config, 'workspace', { paths }, { revision: composition.revision })
+    const ctx = { agentPresets: { presetForSession: () => 'ta' }, agents: { get: () => null } }
+    const session = { id: 'sid-j', header: { id: 'sid-j', cwd: home } }
+    const text = composeSessionContext(ctx, session, world.config)
+    assert.doesNotMatch(text, /我的人格/)
+    assert.match(text, /能力边界/)
   } finally {
     world.cleanup()
   }

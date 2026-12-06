@@ -14,6 +14,7 @@ import { readSessionCursors } from '../src/host/maintenance/cursors.js'
 import { todayText } from '../src/host/storage/index.js'
 import { listReviewPrompts, writeReviewPrompt } from '../src/host/maintenance/review-prompts.js'
 import { readTaskProfile, writeTaskProfile } from '../src/host/tasks/profiles.js'
+import { readTaskComposition, writeTaskComposition } from '../src/host/tasks/composition.js'
 import { ensureHome } from '../src/host/settings/home.js'
 
 const RUN_DATE = '2026-12-04'
@@ -461,4 +462,37 @@ test('按目标运行日记只写 diary', async () => {
   assert.ok(existsSync(join(home, 'diary/2026-12-04.md')))
   assert.equal(existsSync(join(home, 'RECENT-MEMORY.md')), false)
   assert.equal(existsSync(join(home, 'self/ME.md')), false)
+})
+
+test('回顾输入块配方实际决定判断/写作输入', async () => {
+  const { home, config, engine, calls } = fixture()
+  ensureHome(home)
+  const composition = readTaskComposition(config, 'review')
+  const paths = Object.fromEntries(composition.paths.map(path => [path.id, path.blocks]))
+  paths['review.recent.judgment'] = paths['review.recent.judgment'].map(block => (
+    block.id === 'criteria' ? { ...block, enabled: false } : block
+  ))
+  writeTaskComposition(config, 'review', { paths }, { revision: composition.revision })
+
+  engine.runNow({ nowMs: NOW })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  const judgment = calls.find(call => call.stage === 'recent:judgment')
+  assert.doesNotMatch(judgment.inputFull, /更新标准/)
+  assert.match(judgment.inputFull, /候选素材/)
+})
+
+test('日记输入块配方实际决定日记输入', async () => {
+  const { home, config, engine, calls } = fixture()
+  ensureHome(home)
+  const composition = readTaskComposition(config, 'diary')
+  const paths = Object.fromEntries(composition.paths.map(path => [path.id, path.blocks]))
+  paths.diary = paths.diary.map(block => block.id === 'date' ? { ...block, enabled: false } : block)
+  writeTaskComposition(config, 'diary', { paths }, { revision: composition.revision })
+
+  engine.runNow({ nowMs: NOW })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  const diary = calls.find(call => call.stage === 'diary')
+  assert.doesNotMatch(diary.inputFull, /今天是 2026-12-04/)
 })

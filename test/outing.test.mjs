@@ -16,6 +16,8 @@ import { appendUsageRecord } from '../src/host/usage/ledger.js'
 import { emptyConsumption, markConsumed, writeConsumption } from '../src/host/maintenance/consumption.js'
 import { todayText } from '../src/host/storage/index.js'
 import { composeOutingScene } from '../src/host/outing/prompts.js'
+import { ensureHome } from '../src/host/settings/home.js'
+import { readTaskComposition, writeTaskComposition } from '../src/host/tasks/composition.js'
 
 function configFor(dir) {
   return normalizeConfig({ taHome: dir, timezone: 'Asia/Shanghai' })
@@ -410,4 +412,19 @@ test('深入场景按实际传入的历史条数渲染，不截断为 3', () => 
   assert.match(scene, /最近几次出门/)
   assert.equal((scene.match(/^- 2026-12/gm) ?? []).length, 5)
   assert.match(scene, /历史-5/)
+})
+
+test('外出场景配方可以关闭记录写作提示，契约仍保留', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-outing-scene-recipe-'))
+  ensureHome(dir)
+  const config = configFor(dir)
+  const composition = readTaskComposition(config, 'outing')
+  const paths = Object.fromEntries(composition.paths.map(path => [path.id, path.blocks]))
+  paths['outing.deepen'] = paths['outing.deepen'].map(block => (
+    block.id === 'record' ? { ...block, enabled: false } : block
+  ))
+  writeTaskComposition(config, 'outing', { paths }, { revision: composition.revision })
+  const scene = composeOutingScene(config, 'deepen', { history: [] })
+  assert.doesNotMatch(scene, /只写真的有信息量的内容/)
+  assert.match(scene, /记录契约（不可编辑）/)
 })

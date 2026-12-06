@@ -37,6 +37,9 @@ import {
 import { readTaskDetail, readTaskList } from '../tasks/view.js'
 import { resetTaskProfile, writeTaskProfile } from '../tasks/profiles.js'
 import { readTaskPreview } from '../tasks/preview.js'
+import {
+  readTaskComposition, resetTaskComposition, writeTaskComposition,
+} from '../tasks/composition.js'
 import { isTaHome } from './home.js'
 
 export const ROOT = '/api/dsh-ta'
@@ -216,6 +219,31 @@ const ROUTES = [
     run: (host, { body, params }) => {
       const key = promptId(params[0])
       return promptWrite(host, () => resetTaskProfile(host.config, key, { revision: body?.revision }))
+    },
+  },
+  {
+    pattern: /^\/tasks\/([^/]+)\/composition$/,
+    allow: ['GET', 'PUT'],
+    run: (host, { method, body, params }) => {
+      const id = promptId(params[0])
+      if (method === 'GET') {
+        const composition = readTaskComposition(host.config, id)
+        if (!composition) throw new SettingsError(404, 'TASK_NOT_FOUND', '没有这个任务')
+        return composition
+      }
+      return promptWrite(host, () => writeTaskComposition(host.config, id, body, {
+        revision: body?.revision,
+      }))
+    },
+  },
+  {
+    pattern: /^\/tasks\/([^/]+)\/composition\/reset$/,
+    allow: ['POST'],
+    run: (host, { body, params }) => {
+      const id = promptId(params[0])
+      return promptWrite(host, () => resetTaskComposition(host.config, id, {
+        revision: body?.revision,
+      }))
     },
   },
   {

@@ -6,15 +6,12 @@
  */
 
 import { disposeAgent, syncAgent } from './tools/index.js'
-import { moodLine } from './state/index.js'
-import { capabilityText, personaText } from './identity.js'
 import { normalizeConfig } from './config.js'
-import { isTaSession } from './gates.js'
 import { createLifecycleQueue } from './settings/lifecycle.js'
 import { mountSettingsRoutes } from './settings/http.js'
 import { RuntimeManager } from './runtime-manager.js'
 import { MaintenanceSessionWatcher } from './maintenance/session-watcher.js'
-import { memoryGuidanceText } from './prompts.js'
+import { composeSessionContext } from './tasks/context.js'
 import { UsageLedger } from './usage/ledger.js'
 import { mountStickerRoute } from './stickers/serve.js'
 import { mountUsageRoute } from './usage/serve.js'
@@ -44,31 +41,10 @@ export function apply(ctx, input = {}) {
   }
 
   ctx.systemPrompt.section({
-    name: 'ta-persona',
+    name: 'ta-context',
     order: 10,
     interpolate: false,
-    text: (context) => personaText(ctx, context?.session, config),
-  })
-
-  ctx.systemPrompt.section({
-    name: 'ta-capability',
-    order: 15,
-    interpolate: false,
-    text: (context) => capabilityText(ctx, context?.session, config),
-  })
-
-  ctx.systemPrompt.section({
-    name: 'ta-memory',
-    order: 20,
-    interpolate: false,
-    text: (context) => isTaSession(ctx, context?.session, config) ? memoryGuidanceText(config) : '',
-  })
-
-  ctx.systemPrompt.section({
-    name: 'ta-mood',
-    order: 30,
-    interpolate: false,
-    text: (context) => isTaSession(ctx, context?.session, config) ? moodLine(config) : '',
+    text: (context) => composeSessionContext(ctx, context?.session, config),
   })
 
   ctx.on('agent/created', ({ agent }) => {

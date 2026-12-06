@@ -133,8 +133,7 @@ test('表达类提示词不再单独注入 system prompt', () => {
     on: () => () => {},
   }
   apply(ctx, { taHome: dir, presets: ['ta'], captureEnabled: false })
-  assert.ok(sections.includes('ta-persona'))
-  assert.ok(sections.includes('ta-memory'))
+  assert.ok(sections.includes('ta-context'))
   assert.equal(sections.includes('ta-im'), false)
   assert.equal(sections.includes('ta-sticker-guidance'), false)
 })

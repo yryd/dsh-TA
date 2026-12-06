@@ -10,18 +10,20 @@ import { collectAllMaterials, formatMaterialsForPrompt } from '../maintenance/co
 import { readConsumption } from '../maintenance/consumption.js'
 import { readSessionCursors } from '../maintenance/cursors.js'
 import {
-  diaryPrompt, emotionPrompt, judgmentPrompt, soulValueSection, writingPrompt,
+  soulValueSection,
 } from '../maintenance/prompts.js'
 import { readReviewPromptPack } from '../maintenance/review-prompts.js'
 import { readCore } from '../maintenance/stages.js'
-import { capabilityText, personaText } from '../identity.js'
 import { composeOutingScene } from '../outing/prompts.js'
 import { recentOutings } from '../outing/history.js'
 import { readPlan } from '../outing/plan.js'
 import { imModeFor } from '../settings/im.js'
-import { memoryGuidanceText } from '../prompts.js'
-import { moodLine, readMood } from '../state/index.js'
-import { heartbeatScene, sayScene } from '../scenes.js'
+import { readMood } from '../state/index.js'
+import {
+  composeDiaryInput, composeEmotionInput, composeJudgmentInput, composeWritingInput,
+} from './review-compose.js'
+import { composeSessionSections } from './context.js'
+import { composeChatScene } from '../scenes.js'
 import { getTaskDefinition } from './registry.js'
 import { readTaskProfile, selectTaskMaterials, readTaskProfiles } from './profiles.js'
 
@@ -46,12 +48,9 @@ function commonSystemSections(config, task) {
     id: 'task-preview',
     header: { id: 'task-preview', cwd: config.taHome },
   }
-  const sections = [
-    section('persona', '人格', 'system', personaText(previewCtx, previewSession, config), 'files'),
-    section('capability', '能力边界', 'system', capabilityText(previewCtx, previewSession, config), 'policy'),
-    section('memory', '记忆规则', 'system', memoryGuidanceText(config), 'policy'),
-    section('mood', '心情', 'system', moodLine(config), 'data'),
-  ]
+  const sections = composeSessionSections(previewCtx, previewSession, config, {
+    taskId: task.id === 'chat' ? 'chat' : task.id,
+  }).map(block => section(block.id, block.title, block.role, block.text, 'runtime'))
   if (task.tools.length > 0) {
     const text = task.id === 'chat'
       ? '当前会话实际注册的 ta_* 工具；预览不绑定具体会话，完整工具面以实际会话为准。'
@@ -134,18 +133,16 @@ function targetPreview(config, pack, target, materials, {
   const current = readCore(config, spec.path)
   const materialsText = formatMaterialsForPrompt(materials)
   const stageSpec = { ...spec, soulValue }
-  const judgmentInput = judgmentPrompt({ spec: stageSpec, current, materialsText })
+  const judgmentInput = composeJudgmentInput(config, `review.${target}.judgment`, {
+    spec: stageSpec, current, materialsText, soulValue,
+  })
   const decision = sampleDecision()
-  const writingInput = writingPrompt({
+  const writingInput = composeWritingInput(config, `review.${target}.writing`, {
     spec,
     current,
     decision,
     context: spec.context,
-    materialsContext: dynamicContext(spec, {
-      recentText,
-      materialsText,
-      soulValue,
-    }),
+    materialsContext: dynamicContext(spec, { recentText, materialsText, soulValue }),
   })
   return {
     id: target,
@@ -179,7 +176,7 @@ function emotionPreview(config, pack, materials) {
     })),
     sections: [
       section('emotion.system', '情绪系统提示', 'system', pack.systems.emotion, 'review:emotion'),
-      section('emotion.input', '情绪输入', 'input', emotionPrompt({ currentMood, appraisals }), 'runtime'),
+      section('emotion.input', '情绪输入', 'input', composeEmotionInput(config, { currentMood, appraisals }), 'runtime'),
     ],
     revision: pack.revision,
   }
@@ -189,7 +186,7 @@ function diaryPreview(config, pack, materials, runDate) {
   const soulText = readCore(config, 'SOUL.md')
   const recentText = readCore(config, 'RECENT-MEMORY.md')
   const spec = pack.specs.diary
-  const input = diaryPrompt({
+  const input = composeDiaryInput(config, {
     soul: soulText,
     mood: readMood(config),
     materialsText: formatMaterialsForPrompt(materials),
@@ -307,14 +304,14 @@ export async function readTaskPreview(host, id, { mode = 'sample' } = {}) {
         id: 'heartbeat',
         title: '心跳',
         kind: 'session',
-        sections: [section('heartbeat.scene', '心跳情境', 'user', heartbeatScene(), 'code')],
+        sections: [section('heartbeat.scene', '心跳情境', 'user', composeChatScene(config, 'heartbeat'), 'code')],
         mode: 'sample',
       },
       {
         id: 'say',
         title: '主动消息',
         kind: 'session',
-        sections: [section('say.scene', '主动消息情境', 'user', sayScene('（样例：想对对方说的一句话）'), 'code')],
+        sections: [section('say.scene', '主动消息情境', 'user', composeChatScene(config, 'say', '（样例：想对对方说的一句话）'), 'code')],
         mode: 'sample',
       },
     ]

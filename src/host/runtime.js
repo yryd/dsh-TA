@@ -3,7 +3,8 @@ import { resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { cleanupOutings, clearActive, isActiveFresh, readOutingActive } from './state/index.js'
 import { localClockText, todayText, writeAtomic } from './storage/index.js'
-import { heartbeatScene, jurisdictionScene } from './scenes.js'
+import { jurisdictionScene } from './scenes.js'
+import { composeChatScene } from './scenes.js'
 import { readMaintenanceLock } from './maintenance/lock.js'
 import { preflightBudget } from './outing/index.js'
 export { startExplorationClock } from './outing/runner.js'
@@ -106,7 +107,7 @@ export function startHeartbeat(ctx, config) {
         role: 'user',
         content: [{
           type: 'text',
-          text: heartbeatScene(),
+          text: composeChatScene(config, 'heartbeat'),
         }],
         source: { kind: 'ta-life', form: 'notice', summary: 'Ta 心跳' },
       })
@@ -179,7 +180,7 @@ export function startJurisdictionOuting(ctx, config) {
       if (stopped) return
       const sessionId = created?.sessionId ?? created?.value?.sessionId
       if (!sessionId) return
-      recordInternalSession(config, sessionId, 'outing')
+      recordInternalSession(config, sessionId, 'jurisdiction')
       writeAtomic(marker, JSON.stringify({ date: today, sessionId: String(sessionId) }) + '\n')
       const resolved = await controller.resolveAgent(sessionId)
       if (!resolved?.agent) return

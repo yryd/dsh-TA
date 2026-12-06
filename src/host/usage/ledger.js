@@ -138,7 +138,8 @@ export class UsageLedger {
     if (id.startsWith('dsh-im-session-')) return 'chat'
     const internal = readInternalSessions(this.config)
     const purpose = internal?.[id]
-    if (purpose === 'heartbeat' || purpose === 'outing') return purpose
+    if (purpose === 'heartbeat') return purpose
+    if (purpose === 'outing' || purpose === 'jurisdiction') return 'outing'
     return 'chat'
   }
 

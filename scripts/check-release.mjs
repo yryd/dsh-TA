@@ -43,6 +43,7 @@ const required = [
   'src/host/maintenance/completions.js', 'src/host/maintenance/schedule.js',
   'src/host/maintenance/session-cleanup.js', 'src/host/maintenance/session-watcher.js',
   'src/host/tasks/registry.js', 'src/host/tasks/profiles.js', 'src/host/tasks/view.js', 'src/host/tasks/preview.js',
+  'src/host/tasks/composition.js', 'src/host/tasks/context.js', 'src/host/tasks/review-compose.js',
   'src/host/scenes.js',
 ]
 for (const file of required) {

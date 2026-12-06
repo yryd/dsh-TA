@@ -6,6 +6,7 @@
  */
 
 import { composeOutingScene } from './outing/prompts.js'
+import { readCompositionPath } from './tasks/composition.js'
 
 export const SCENE_CONTRACTS = {
   heartbeat: {
@@ -69,6 +70,21 @@ export function reviewScene() {
     '不要使用其他工具，不要读写文件，不要创建子任务或会话。',
     '工具返回后，用一句话说明结果并结束本轮。',
   ].join('\n')
+}
+
+/** 日常会话的固定场景也从配方读取，避免设置页出现“死配置”。 */
+export function composeChatScene(config, mode, text = '') {
+  const pathId = mode === 'heartbeat' ? 'chat.heartbeat' : (mode === 'say' ? 'chat.say' : '')
+  if (!pathId) return ''
+  const blocks = readCompositionPath(config, pathId) ?? []
+  return blocks
+    .filter(block => block.enabled)
+    .map(block => {
+      if (block.id !== 'scene') return ''
+      return mode === 'heartbeat' ? heartbeatScene() : sayScene(text)
+    })
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 export function buildScene(kind, data = {}) {

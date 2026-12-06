@@ -10,6 +10,7 @@ import { mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { readTextIfExists, sha256Revision, withinHome, writeAtomic } from '../storage/index.js'
 import { SettingsError, badRequest, conflict } from '../settings/errors.js'
+import { readCompositionPath } from '../tasks/composition.js'
 
 export const OUTING_PROMPT_ROOT = 'prompts/outing'
 export const OUTING_PROMPT_HISTORY_ROOT = 'prompts/outing/.history'
@@ -270,13 +271,20 @@ export function composeOutingScene(config, scene, data = {}) {
   const entry = SCENE_ENTRY_BY_SCENE.get(scene)
   if (!entry) return ''
   const pack = readOutingPromptPack(config)
-  return [
-    dataHeader(scene, data),
-    pack.texts[entry.id],
-    SCENE_CONTRACTS[scene],
-    pack.texts[OUTING_RECORD_PROMPT_ID],
-    RECORD_CONTRACT,
-  ].filter(Boolean).join('\n\n')
+  const pathId = scene === 'jurisdiction' ? 'workspace.jurisdiction' : `outing.${scene}`
+  const blocks = readCompositionPath(config, pathId) ?? []
+  return blocks
+    .filter(block => block.enabled)
+    .map(block => {
+      if (block.id === 'data') return dataHeader(scene, data)
+      if (block.id === 'scene') return pack.texts[entry.id]
+      if (block.id === 'tools') return SCENE_CONTRACTS[scene]
+      if (block.id === 'record') return pack.texts[OUTING_RECORD_PROMPT_ID]
+      if (block.id === 'recordContract') return RECORD_CONTRACT
+      return ''
+    })
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 function previewTemplate(entry) {

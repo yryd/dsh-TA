@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { findSayTarget } from './bindings.js'
-import { sayScene } from '../scenes.js'
+import { composeChatScene } from '../scenes.js'
 
 export async function sayToFeishu(ctx, config, currentSessionId, text) {
   const target = findSayTarget(config, currentSessionId)
@@ -16,7 +16,7 @@ export async function sayToFeishu(ctx, config, currentSessionId, text) {
     role: 'user',
         content: [{
           type: 'text',
-          text: sayScene(text),
+          text: composeChatScene(config, 'say', text),
     }],
     source: { kind: 'ta-say', form: 'notice', summary: '主动对Ta说一句' },
   })

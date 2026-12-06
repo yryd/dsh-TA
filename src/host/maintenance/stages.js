@@ -8,8 +8,8 @@ import {
   applyEmotionUpdate, appraisalCountForDay, readAppraisals, readMood,
 } from '../state/index.js'
 import {
-  diaryPrompt, emotionPrompt, judgmentPrompt, writingPrompt,
-} from './prompts.js'
+  composeDiaryInput, composeEmotionInput, composeJudgmentInput, composeWritingInput,
+} from '../tasks/review-compose.js'
 import { parseJsonOutput, validateDecision, validateEmotion, validateWriting } from './llm.js'
 import { readOutingActive } from '../state/index.js'
 import { sleep } from './sleep.js'
@@ -47,7 +47,7 @@ export async function runEmotion({
       .join('\n')
   const result = await llm.call({
     runId, stage: 'emotion', system: prompts.systems.emotion,
-    input: emotionPrompt({ currentMood, appraisals }), maxTokens: 600, timeoutMs: 30_000,
+    input: composeEmotionInput(config, { currentMood, appraisals }), maxTokens: 600, timeoutMs: 30_000,
     signal: controller.signal,
   })
   const sourceIds = Array.isArray(appraisalMaterials)
@@ -95,7 +95,7 @@ export async function runDiary({ config, llm, runId, runDate, controller, nowMs,
   const sourceText = materialsText + outingSuffix
   let lastError = null
   let usage = null
-  let input = diaryPrompt({
+  let input = composeDiaryInput(config, {
     soul: soulText,
     mood: readMood(config, nowMs),
     materialsText: sourceText,
@@ -169,7 +169,9 @@ config, llm, spec, materials, soulValue, recentText, materialsText, runId, runDa
   let usage = null
   let judgment = null
   let lastError = null
-  let input = judgmentPrompt({ spec: stageSpec, current, materialsText })
+  let input = composeJudgmentInput(config, `review.${spec.stage}.judgment`, {
+    spec: stageSpec, current, materialsText, soulValue,
+  })
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const result = await llm.call({
@@ -214,12 +216,8 @@ config, llm, spec, materials, soulValue, recentText, materialsText, runId, runDa
     : spec.stage === 'user'
       ? `对方明确表达与待纠正内容：\n${materialsText}`
       : `SOUL 价值段：\n${soulValue}\n\n最近素材：\n${materialsText}`
-  let writingInput = writingPrompt({
-    spec,
-    current,
-    decision: judgment,
-    context: spec.context,
-    materialsContext,
+  let writingInput = composeWritingInput(config, `review.${spec.stage}.writing`, {
+    spec, current, decision: judgment, context: spec.context, materialsContext,
   })
   let lastWritingError = null
   for (let attempt = 0; attempt < 2; attempt += 1) {
