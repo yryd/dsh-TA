@@ -12,6 +12,8 @@ const DEFAULT_TIMEOUT_MS = 8000
 const MAX_TITLE_CHARS = 80
 
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+// 最低限度的低质/NSFW 过滤；命中就换下一个候选，不做内容改写。
+const BLOCK_PATTERN = /(色情|成人视频|裸聊|性爱|约炮|赌博|博彩|毒品|自杀|血腥)/i
 
 export const TREND_SOURCE_IDS = ['bilibili', 'moegirl', 'zhihu']
 export const DEFAULT_TREND_SOURCES = ['bilibili', 'moegirl']
@@ -40,7 +42,8 @@ export function normalizeTrendSources(value) {
 function cleanTitle(value) {
   if (typeof value !== 'string') return ''
   const text = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()
-  return text.slice(0, MAX_TITLE_CHARS)
+  const clipped = text.slice(0, MAX_TITLE_CHARS)
+  return BLOCK_PATTERN.test(clipped) ? '' : clipped
 }
 
 // Node builds without full ICU cannot decode GBK; utf-8 at least keeps the

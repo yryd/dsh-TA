@@ -5,6 +5,7 @@ import { cleanupOutings, clearActive, isActiveFresh, readOutingActive } from './
 import { localClockText, todayText, writeAtomic } from './storage/index.js'
 import { heartbeatScene, jurisdictionScene } from './scenes.js'
 import { readMaintenanceLock } from './maintenance/lock.js'
+import { preflightBudget } from './outing/index.js'
 export { startExplorationClock } from './outing/runner.js'
 
 /**
@@ -168,6 +169,7 @@ export function startJurisdictionOuting(ctx, config) {
       clearActive(config, active.id)
     }
     if (readMaintenanceLock(config)) return
+    if (!preflightBudget(config).ok) return
     const controller = ctx.get('sessionController')
     if (!controller?.create || !controller?.resolveAgent) return
     busy = true

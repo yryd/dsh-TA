@@ -29,6 +29,7 @@ const required = [
   'src/host/tools/index.js', 'src/host/tools/read.js', 'src/host/tools/write.js', 'src/host/tools/outing.js', 'src/host/tools/shared.js', 'src/host/tools/wiki.js',
   'src/host/outing/index.js', 'src/host/outing/state.js', 'src/host/outing/plan.js', 'src/host/outing/history.js',
   'src/host/outing/record.js', 'src/host/outing/cleanup.js', 'src/host/outing/budget.js', 'src/host/outing/runner.js',
+  'src/host/outing/usage.js',
   'src/host/outing/seeds/index.js', 'src/host/outing/seeds/corpus.js', 'src/host/outing/seeds/trend.js',
   'src/host/outing/seeds/custom.js', 'src/host/outing/seeds/seeds.json',
   'src/host/outing/providers/index.js', 'src/host/outing/providers/web.js',

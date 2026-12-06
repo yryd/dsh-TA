@@ -15,14 +15,14 @@ import { readMaintenanceLock } from '../maintenance/lock.js'
 import { generateSeedCandidates } from './seeds/index.js'
 import { recentOutings } from './history.js'
 import {
-  ensurePlan, markPlanFinished, markPlanRunning, planWindowEnded, readPlan, resolveDirection, updatePlan,
+  ensurePlan, markPlanFinished, markPlanRunning, planAtReached, planWindowEnded, readPlan,
+  resolveDirection, updatePlan,
 } from './plan.js'
 import { OutingBudgetMonitor, preflightBudget } from './budget.js'
 import {
   abortOuting, clearActive, readOutingActive, readOutingState, resetActiveSpent,
 } from './index.js'
 import { staleMs } from './state.js'
-import { localClockText } from '../storage/index.js'
 
 export function outingError(code, message) {
   const error = new Error(message)
@@ -356,7 +356,7 @@ export function startExplorationClock(ctx, config) {
       }
       if (plan.status !== 'planned') return
       if (!plan.at) return
-      if (localClockText(config, nowMs) < plan.at) return
+      if (!planAtReached(config, plan, nowMs)) return
       if (planWindowEnded(config, plan, nowMs)) {
         markPlanFinished(config, 'skipped', { reason: 'window-ended' })
         return

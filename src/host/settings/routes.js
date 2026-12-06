@@ -136,7 +136,7 @@ const ROUTES = [
     run: host => readOutingView(host.config),
   },
   {
-    pattern: /^\/outing\/today$/,
+    pattern: /^\/outing\/(today|next)$/,
     allow: ['PUT'],
     run: (host, { body }) => {
       assertOutingHome(host)

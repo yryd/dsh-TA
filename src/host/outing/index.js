@@ -19,9 +19,9 @@ import {
 } from './history.js'
 import { cleanupOutings } from './cleanup.js'
 import {
-  clearHiddenSeeds, ensurePlan, markPlanFinished, markPlanRunning, outingPlanPath, planAtReached,
-  planSummary, planWindowEnded, readPlan, readWindow, resolveDirection, setHiddenSeeds, setTodayKeyword,
-  updatePlan,
+  clearHiddenSeeds, consumePlanKeyword, ensurePlan, markPlanFinished, markPlanRunning, outingPlanPath,
+  planAtReached, planSummary, planWindowEnded, readPlan, readRawPlan, readWindow, resolveDirection,
+  setHiddenSeeds, setTodayKeyword, updatePlan,
 } from './plan.js'
 import {
   OutingBudgetMonitor, abortActiveOuting, budgetCurrency, outingBudgetStatus, preflightBudget,
@@ -32,9 +32,9 @@ export {
   HISTORY_LIMIT, OUTING_LIMIT_PER_DAY, OUTING_MAX_CHARS, OUTING_MODES, OUTING_SOURCES, OUTING_TIMEOUT_MS,
   activeForSession, clearActive, markActiveCost, markActiveSpent, resetActiveSpent,
   OutingBudgetMonitor, abortActiveOuting, budgetCurrency, cleanupOutings, clearHiddenSeeds, ensurePlan,
-  isActiveFresh, markPlanFinished, markPlanRunning, normalizeActive, outingBudgetStatus,
+  consumePlanKeyword, isActiveFresh, markPlanFinished, markPlanRunning, normalizeActive, outingBudgetStatus,
   outingHistoryPath, outingPlanPath, outingStatePath, planAtReached, planSummary, planWindowEnded,
-  preflightBudget, readHistory, readOutingActive, readOutingState, readPlan, readWindow, recentOutings,
+  preflightBudget, readHistory, readOutingActive, readOutingState, readPlan, readRawPlan, readWindow, recentOutings,
   resolveDirection, scanHistory, setHiddenSeeds, setTodayKeyword, todayOutingUsage, updatePlan,
   writeHistory, writeOutingState,
 }
@@ -91,8 +91,9 @@ function finishPlanForTrip(config, trip) {
     markPlanFinished(config, 'done')
     return
   }
-  // 手动/聊天出门不结算自动计划，但当天隐藏候选按设计在出门后清空。
+  // 手动/聊天出门不结算自动计划，但一次性关键词/隐藏候选在出门后清空。
   if (plan.hiddenSeeds.length > 0) clearHiddenSeeds(config)
+  if (trip.source === 'given') consumePlanKeyword(config, { keyword: trip.keyword })
 }
 
 /**

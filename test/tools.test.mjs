@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalizeConfig } from '../src/host/config.js'
+import { readPlan, setTodayKeyword } from '../src/host/outing/index.js'
 import { syncAgent } from '../src/host/tools/index.js'
 
 let agentCounter = 0
@@ -126,6 +127,16 @@ test('ta_outing_finish 写 id 与 session_id frontmatter', async t => {
   assert.match(text, /^id: outing:/m)
   assert.match(text, /^session_id: session-1$/m)
   assert.match(text, /^untrusted: true$/m)
+})
+
+test('ta_outing_start 成功后消费下一次出门关键词', async t => {
+  const { config, tools } = fixture(t)
+  setTodayKeyword(config, '工具一次性关键词')
+  const message = await run(tools, 'ta_outing_start', {
+    keyword: '工具一次性关键词', mode: 'explore', source: 'given',
+  })
+  assert.match(message, /出门开始/)
+  assert.equal(readPlan(config).keyword, null)
 })
 
 function toolsFixture(t) {

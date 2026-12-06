@@ -9,7 +9,7 @@
 import { aggregateUsage } from '../usage/aggregate.js'
 import { calculateCost, loadPricing } from '../usage/pricing.js'
 import { todayText } from '../storage/index.js'
-import { clearHiddenSeeds, markPlanFinished, readPlan } from './plan.js'
+import { clearHiddenSeeds, consumePlanKeyword, markPlanFinished, readPlan } from './plan.js'
 import { appendHistory } from './history.js'
 import { writeAbortRecord } from './record.js'
 import {
@@ -216,8 +216,9 @@ export function abortActiveOuting(config, {
   const plan = readPlan(config)
   if (plan?.status === 'running' && active.source !== 'jurisdiction') {
     markPlanFinished(config, 'budget-exceeded', { reason: status })
-  } else if (plan?.hiddenSeeds?.length > 0) {
-    clearHiddenSeeds(config)
+  } else if (plan) {
+    if (plan.hiddenSeeds?.length > 0) clearHiddenSeeds(config)
+    if (active.source === 'given') consumePlanKeyword(config, { keyword: active.keyword })
   }
   return relative
 }

@@ -151,13 +151,16 @@ test('当下层复选框正确增删数组，模式权重显示探索 = 100 - �
   assert.match(card, /深入 \$\{Math\.round\(deepenValue\)\}% \/ 探索 \$\{Math\.round\(exploreValue\)\}%/)
 })
 
-test('今日关键词 / 随机 / 清除 / 现在出门调用约定路径', () => {
+test('下一次出门关键词 / 随机 / 清除 / 现在出门调用约定路径', () => {
   const card = outingCard()
+  assert.match(card, /下一次出门关键词/)
+  assert.match(card, /只对下一次出门生效/)
+  assert.match(card, /keywordDirtyRef/)
   assert.match(card, /useResource\('\/outing'/)
-  assert.match(card, /call\('\/outing\/today', \{ method: 'PUT', body: \{ keyword: value \} \}\)/)
+  assert.match(card, /call\('\/outing\/next', \{ method: 'PUT', body: \{ keyword: value \} \}\)/)
   assert.match(card, /call\('\/outing\/random', \{ method: 'POST', body: \{\}, timeoutMs: 30000 \}\)/)
   assert.match(card, /call\('\/outing\/random', \{ method: 'DELETE' \}\)/)
-  assert.match(card, /call\('\/outing\/today', \{ method: 'PUT', body: \{ keyword: '' \} \}\)/)
+  assert.match(card, /call\('\/outing\/next', \{ method: 'PUT', body: \{ keyword: '' \} \}\)/)
   assert.match(card, /call\('\/outing\/run', \{/)
   assert.match(card, /timeoutMs: 30000/)
   assert.match(card, /await reloadOuting\(\)/)
@@ -174,7 +177,13 @@ test('随机只显示隐藏候选数量，绝不渲染候选文本', () => {
   assert.equal(source.includes('hiddenSeeds'), false, 'client.js 不得引用 hiddenSeeds 文本/字段')
   assert.equal(source.includes('candidates'), false, 'client.js 不得引用 candidates 候选文本')
   assert.match(card, /const count = Number\(result && result\.count\)/)
-  assert.match(card, /个候选，可反复重抽/)
+  assert.match(card, /个候选，.*可反复重抽/)
+})
+
+test('接口不可用时显示接口不可用，不误报未初始化', () => {
+  assert.match(source, /const apiUnavailable = outingState\.phase === 'unavailable'/)
+  assert.match(source, /出门接口不可用；需要重载 dsh-ta Host 插件/)
+  assert.match(source, /apiUnavailable \? '接口不可用' : \(initialized \? '已初始化' : '未初始化'\)/)
 })
 
 test('现在出门按未初始化 / active / 次数 / 预算禁用并给出原因', () => {

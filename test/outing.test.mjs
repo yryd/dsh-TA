@@ -6,8 +6,9 @@ import { join } from 'node:path'
 import { normalizeConfig } from '../src/host/config.js'
 import {
   OutingBudgetMonitor, abortOuting, cleanupOutings, clearActive, clearHiddenSeeds,
-  ensurePlan, finishOuting, markActiveSpent, outingBudgetStatus, preflightBudget, planSummary, readHistory,
-  readOutingActive, readOutingState, readPlan, readWindow, resetActiveSpent, resolveDirection,
+  ensurePlan, finishOuting, markActiveSpent, markPlanFinished, outingBudgetStatus, outingPlanPath,
+  preflightBudget, planSummary, readHistory, readOutingActive, readOutingState, readPlan, readWindow,
+  resetActiveSpent, resolveDirection,
   setHiddenSeeds, setTodayKeyword, startOuting, writeOutingState,
 } from '../src/host/outing/index.js'
 import { collectOutingMaterials } from '../src/host/maintenance/collect.js'
@@ -159,6 +160,12 @@ test('计划：有效窗口、随机时间、权重与隐藏候选摘要', () =>
   assert.ok(plan.at >= window.start && plan.at <= window.end)
   assert.equal(readPlan(config).at, plan.at, '当天 at 不应重抽')
 
+  writeFileSync(outingPlanPath(config), JSON.stringify({
+    ...plan, at: '23:50', status: 'planned',
+  }) + '\n')
+  const replanned = ensurePlan(config, { random: () => 0.25 })
+  assert.ok(replanned.at >= window.start && replanned.at < window.end, `at=${replanned.at}`)
+
   assert.equal(resolveDirection(config, { keyword: '城市菜市场', hiddenSeeds: [] }, { random: () => 0.1 }).source, 'given')
   assert.equal(resolveDirection(config, { keyword: null, hiddenSeeds: ['候选'] }, { random: () => 0.1 }).source, 'random')
   const deepenConfig = normalizeConfig({ taHome: dir, timezone: 'Asia/Shanghai', outingDeepenWeight: 100 })
@@ -280,4 +287,29 @@ test('finish 记录与 history 使用累计实际花费', () => {
   const body = readFileSync(join(dir, relative), 'utf8')
   assert.match(body, /^cost_cny: 0\.050000$/m)
   assert.ok(Math.abs(readHistory(config)[0].costCny - 0.05) < 1e-9)
+})
+
+test('下一次出门关键词：跨天带过去，start/finish 后消费，跳过时保留', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-outing-keyword-'))
+  const config = configFor(dir)
+  mkdirSync(join(dir, 'state'), { recursive: true })
+  writeFileSync(outingPlanPath(config), JSON.stringify({
+    date: '2000-01-01', at: '10:00', status: 'skipped', keyword: '跨天关键词', hiddenSeeds: [],
+  }) + '\n')
+  const carried = ensurePlan(config)
+  assert.equal(carried.keyword, '跨天关键词')
+
+  setTodayKeyword(config, '一次性关键词')
+  startOuting(config, { keyword: '一次性关键词', mode: 'explore', source: 'given' })
+  finishOuting(config, { seen: '看到', judgment: '判断' })
+  assert.equal(readPlan(config).keyword, null)
+
+  setTodayKeyword(config, '跳过保留')
+  markPlanFinished(config, 'skipped', { reason: 'budget' })
+  assert.equal(readPlan(config).keyword, '跳过保留')
+
+  setTodayKeyword(config, '中止消费')
+  const { trip } = startOuting(config, { keyword: '中止消费', mode: 'explore', source: 'given' })
+  abortOuting(config, { trip, status: 'exceeded', costCny: 0.01 })
+  assert.equal(readPlan(config).keyword, null)
 })

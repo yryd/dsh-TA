@@ -10,6 +10,7 @@ import {
 } from './runtime.js'
 import { MaintenanceEngine } from './maintenance/engine.js'
 import { ensureMaintenanceSchedule, removeMaintenanceSchedule } from './maintenance/schedule.js'
+import { createOutingUsageTracker } from './outing/usage.js'
 
 function isExistingDirectory(path) {
   try {
@@ -35,10 +36,16 @@ class RuntimeHandle {
     this.homeAtStart = config.taHome
     this.capture = undefined
     this.engine = undefined
+    this.outingUsage = undefined
     this.cleanups = []
     this.disposed = false
 
     if (!homeExists(config)) return
+    try {
+      this.outingUsage = createOutingUsageTracker(config)
+    } catch {
+      this.outingUsage = undefined
+    }
     if (config.captureEnabled && config.remeEndpoint) try {
       const outbox = new Outbox(resolve(config.taHome, config.outboxDir))
       const capture = new Capture({
@@ -124,6 +131,11 @@ class RuntimeHandle {
   handle(session, event) {
     if (this.disposed) return
     try {
+      this.outingUsage?.handle(session, event)
+    } catch {
+      /* 用量统计不能影响会话 */
+    }
+    try {
       this.capture?.handle(session, event)
     } catch {
       /* adapter diagnostics must not stop sessions */
@@ -141,6 +153,12 @@ class RuntimeHandle {
       /* capture cleanup is best effort */
     }
     this.capture = undefined
+    try {
+      this.outingUsage?.dispose?.()
+    } catch {
+      /* best effort */
+    }
+    this.outingUsage = undefined
     try {
       this.engine?.stop()
     } catch {

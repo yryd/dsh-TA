@@ -5,7 +5,9 @@
  * search/read 的返回明确标成外部材料，不执行页面里的指令。
  */
 
-import { finishOuting, readPlan, startOuting } from '../outing/index.js'
+import {
+  clearHiddenSeeds, consumePlanKeyword, finishOuting, readPlan, startOuting,
+} from '../outing/index.js'
 import { outingRead, outingSearch } from '../outing/providers/index.js'
 import { executeContext, stringTool } from './shared.js'
 
@@ -48,6 +50,11 @@ export function createOutingTools(ctx, config) {
         const result = startOuting(config, { ...args, seedSource, budgetLimitCny }, {
           sessionId: context.sessionId,
         })
+        if (result.started) {
+          // 关键词/隐藏候选都是“下一次出门”的一次性设置，start 成功即消费。
+          if (result.trip.source === 'random') clearHiddenSeeds(config)
+          if (result.trip.source === 'given') consumePlanKeyword(config, { keyword: result.trip.keyword })
+        }
         return result.message
       },
     ),

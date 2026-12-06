@@ -8,6 +8,7 @@
 - 模式统一为 **深入（deepen）** 与 **探索（explore）**；`ta_outing_start` 参数从 `destination/purpose` 改为 `keyword/mode/source/intent`，旧记录的 `destination` 在读取时兼容为 `keyword`
 - 每日计划 `state/outing-plan.json`：在有效时间窗内随机选一次、当天固定；默认窗口 09:00–21:30，并与 22:45 辖区、23:00 回顾取较早结束点，避免撞车；active/维护锁顺延，窗口结束记为 `skipped`
 - 隐藏随机候选：用户点「随机」时生成并只存在宿主侧；自动探索在触发时生成。GET/API 只返回 `hasHiddenSeeds` / 数量 / 来源，不返回候选文本
+- “下一次出门关键词”是一次性设置：只对下一次出门生效，start/finish/abort 后消费；当天计划跳过/失败时保留并跨天携带，不会按天重复
 - 种子层：打包 15,000 词紧凑中文词库（jieba + THUOCL，298 KB，12 分类）；当下层支持 B 站热门、萌娘百科随机、知乎热榜（默认关）；自定义 URL/JSON 路径/Header；30 分钟缓存、超时隔离、失败回退语料；B 站带 UA/Referer 并检查 `code===0`，知乎按 UTF-8 优先 + GBK 回退
 - 新增 `ta_outing_search` / `ta_outing_read`：通过 `ctx.get('web')` 的 search/fetch，`ta_outing_read` 做 HTML→正文提取；工具结果标为外部材料
 - 出门记录 frontmatter 增加 `keyword/mode/source/seedSource/provider/cost_cny/budget_limit_cny/budget_status`；`id` 改为 `outing:<uuid>`；`collect.js` 判断前缀，不再产生 `outing:outing:*`
@@ -18,8 +19,11 @@
 
 ### 设置与 API
 
-- 新增 `GET /api/dsh-ta/outing`、`PUT /outing/today`、`POST/DELETE /outing/random`、`POST /outing/run`、`GET /outing/history`
-- 高级页新增「出门 · 探索」卡片：自动开关、时间窗、今日关键词 + 随机/清除、模式权重、随机来源、当下层、自定义 API、金额上限、今日/本次花费、今日计划与最近一次
+- 新增 `GET /api/dsh-ta/outing`、`PUT /outing/next`（兼容 `/outing/today`）、`POST/DELETE /outing/random`、`POST /outing/run`、`GET /outing/history`
+- 高级页新增「出门 · 探索」卡片：自动开关、时间窗、下一次出门关键词 + 随机/清除、模式权重、随机来源、当下层、自定义 API、金额上限、今日/本次花费、今日计划与最近一次
+- 关键词是一次性设置：只对下一次出门生效，start/finish/abort 后清空；当天跳过时保留到下一次，不按天重复
+- 卡片区分“接口不可用”和“未初始化”；接口 404 时不再误报“未初始化”。高级页增加未保存切换提示与未初始化家保存门禁
+- 时间窗修改后，未开始的当天计划按新窗口重排；普通聊天/辖区的出门新增 usage tracker 记录实际花费；22:45 辖区增加预算 pre-flight；趋势层增加最低限度低质/NSFW 过滤
 - 配置通过现有 `configForms` 保存，不新增插件自有配置写接口；`Config` 增加 `outing*` 字段
 
 ### 兼容与清理
@@ -36,7 +40,7 @@
 
 ### 测试
 
-- 新增出门域、计划、预算、runner、API、种子层与客户端静态测试；全量 339 项通过，`npm run check` 通过
+- 新增出门域、计划、预算、runner、API、种子层与客户端静态测试；全量 345 项通过，`npm run check` 通过
 
 ## 0.6.0 — 2026-12-05（未发布）
 

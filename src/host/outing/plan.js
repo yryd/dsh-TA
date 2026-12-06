@@ -88,6 +88,16 @@ export function readPlan(config, { now = Date.now() } = {}) {
   }
 }
 
+/** 不按日期过滤的原始计划，用于把“下一次出门”关键词带到新一天。 */
+export function readRawPlan(config) {
+  try {
+    const value = JSON.parse(readFileSync(outingPlanPath(config), 'utf8'))
+    return value && typeof value === 'object' ? value : null
+  } catch {
+    return null
+  }
+}
+
 export function writePlan(config, plan) {
   writeAtomic(outingPlanPath(config), JSON.stringify(plan, null, 2) + '\n')
   return plan
@@ -96,20 +106,33 @@ export function writePlan(config, plan) {
 /** 当天没有计划时随机选一个时间点；已有计划则原样返回（当天的 at 不重抽）。 */
 export function ensurePlan(config, { now = Date.now(), random = Math.random } = {}) {
   const existing = readPlan(config, { now })
+  const raw = readRawPlan(config)
   const window = readWindow(config)
   if (existing) {
+    const atMinutes = minutesOf(existing.at)
+    const atOutsideWindow = atMinutes !== null && window.valid
+      && (atMinutes < window.startMin || atMinutes >= window.endMin)
+    if (existing.status === 'planned' && atOutsideWindow) {
+      // 用户改了时间窗：未开始的当天计划按新窗口重抽一次，避免静默跳过。
+      existing.at = clockOf(window.startMin + Math.floor(random() * (window.endMin - window.startMin)))
+      return writePlan(config, existing)
+    }
     if (existing.at) return existing
     // 时间窗曾经无效时，用户当天改好配置后允许重新生成一次。
     if (existing.status !== 'skipped' || existing.reason !== 'invalid-window' || !window.valid) return existing
   }
   const today = todayText(config)
+  // 关键词是“下一次出门”的一次性设置：当天计划结束/跳过但没消费时，跨天继续带着。
+  const carriedKeyword = raw && typeof raw.keyword === 'string' && raw.keyword.trim()
+    ? raw.keyword.trim()
+    : null
   const plan = {
     date: today,
     at: window.valid ? clockOf(window.startMin + Math.floor(random() * (window.endMin - window.startMin))) : '',
     status: window.valid ? 'planned' : 'skipped',
     mode: null,
     source: null,
-    keyword: null,
+    keyword: carriedKeyword,
     hiddenSeeds: [],
     seedSource: null,
     budgetLimitCny: null,
@@ -151,6 +174,17 @@ export function clearHiddenSeeds(config, { now = Date.now() } = {}) {
   return setHiddenSeeds(config, { candidates: [] }, { now })
 }
 
+/**
+ * 消费“下一次出门”关键词。关键词匹配或 force 时清空；不匹配说明本次是
+ * 另一趟出门，保留给下一次。
+ */
+export function consumePlanKeyword(config, { keyword = '', force = false, now = Date.now() } = {}) {
+  const plan = readPlan(config, { now })
+  if (!plan || !plan.keyword) return plan
+  if (!force && keyword && plan.keyword !== String(keyword).trim()) return plan
+  return writePlan(config, { ...plan, keyword: null })
+}
+
 export function markPlanRunning(config, { mode, source, keyword = null, seedSource = null, budgetLimitCny = null } = {}, { now = Date.now() } = {}) {
   return updatePlan(config, {
     status: 'running',
@@ -168,10 +202,12 @@ export function markPlanRunning(config, { mode, source, keyword = null, seedSour
 export function markPlanFinished(config, status, { reason = '', now = Date.now() } = {}) {
   const plan = readPlan(config, { now })
   if (!plan) return null
+  const consumed = status === 'done' || status === 'budget-exceeded'
   return writePlan(config, {
     ...plan,
     status,
     hiddenSeeds: [],
+    keyword: consumed ? null : plan.keyword,
     finishedAt: new Date(now).toISOString(),
     reason,
   })

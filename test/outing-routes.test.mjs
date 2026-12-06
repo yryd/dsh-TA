@@ -77,6 +77,9 @@ test('今日关键词、隐藏候选、清空与历史接口', async t => {
   const keyword = await call(world.host, 'PUT', '/outing/today', { keyword: '城市菜市场' })
   assert.equal(keyword.status, 200, JSON.stringify(keyword))
   assert.equal(keyword.data.keyword, '城市菜市场')
+  const next = await call(world.host, 'PUT', '/outing/next', { keyword: '下一次' })
+  assert.equal(next.status, 200)
+  assert.equal(next.data.keyword, '下一次')
 
   const random = await call(world.host, 'POST', '/outing/random')
   assert.equal(random.status, 200)

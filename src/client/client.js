@@ -457,13 +457,13 @@ window.__ModuleLoader__.load({
       parts.push(outingPlanStatusLabel(plan.status))
       if (plan.mode) parts.push(outingModeLabel(plan.mode))
       if (plan.source) parts.push(outingSourceLabel(plan.source))
-      if (plan.keyword) parts.push(`关键词：${plan.keyword}`)
+      if (plan.keyword) parts.push(`下一次关键词：${plan.keyword}`)
       const reason = outingPlanReasonLabel(plan.reason)
       if (reason) parts.push(reason)
       return parts.join(' · ')
     }
 
-    /** 今日关键词 / 随机候选状态行；只显示数量，绝不显示候选词。 */
+    /** 下一次出门关键词 / 随机候选状态行；只显示数量，绝不显示候选词。 */
     function describeOutingToday(outing) {
       if (!outing) return '正在读取出门状态…'
       if (!outing.initialized) return 'TA 的家尚未初始化'
@@ -472,7 +472,7 @@ window.__ModuleLoader__.load({
         const count = Number(plan.hiddenSeedCount)
         return `已随机（隐藏）· ${Number.isFinite(count) ? count : 0} 个候选`
       }
-      if (plan && plan.keyword) return `关键词已设置：${plan.keyword}`
+      if (plan && plan.keyword) return `下一次出门关键词：${plan.keyword}`
       return '留空自动'
     }
 
@@ -3338,7 +3338,7 @@ window.__ModuleLoader__.load({
         const [actionMessage, setActionMessage] = React.useState('')
         const [actionError, setActionError] = React.useState('')
         const busyRef = React.useRef(false)
-        const keywordLoadedRef = React.useRef(false)
+        const keywordDirtyRef = React.useRef(false)
 
         const outing = outingState.data
         const today = (outing && outing.today) || {}
@@ -3348,6 +3348,8 @@ window.__ModuleLoader__.load({
         const latest = history.length > 0 ? history[0] : null
         const currency = budget.currency || 'CNY'
         const initialized = Boolean(outing && outing.initialized)
+        const apiUnavailable = outingState.phase === 'unavailable'
+          || (outingState.phase === 'error' && !outing)
         const busyNow = Boolean(busy)
         const blocker = outingRunBlockedReason(outing)
         const activeBudget = budget.active && typeof budget.active === 'object' ? budget.active : null
@@ -3361,10 +3363,19 @@ window.__ModuleLoader__.load({
           || (outingState.phase === 'unavailable' ? '出门接口不可用，请确认 dsh-ta 设置服务已挂载。' : '')
 
         React.useEffect(() => {
-          if (keywordLoadedRef.current || outingState.phase !== 'ready' || !outing) return
-          keywordLoadedRef.current = true
-          setKeyword(plan && plan.keyword ? String(plan.keyword) : '')
+          if (outingState.phase !== 'ready' || !outing || keywordDirtyRef.current) return
+          const next = plan && plan.keyword ? String(plan.keyword) : ''
+          setKeyword(previous => previous === next ? previous : next)
         }, [outingState.phase, outing, plan])
+
+        React.useEffect(() => {
+          const running = Boolean(today.active || (plan && plan.status === 'running'))
+          if (!running) return undefined
+          const timer = setInterval(() => {
+            if (alive.current) void reloadOuting()
+          }, 5000)
+          return () => clearInterval(timer)
+        }, [alive, reloadOuting, today.active, plan])
 
         async function runAction(kind, task) {
           if (busyRef.current) return
@@ -3390,27 +3401,30 @@ window.__ModuleLoader__.load({
         function saveKeyword() {
           const value = keyword.trim()
           void runAction('today', async () => {
-            await call('/outing/today', { method: 'PUT', body: { keyword: value } })
+            await call('/outing/next', { method: 'PUT', body: { keyword: value } })
+            keywordDirtyRef.current = false
             if (alive.current) setKeyword(value)
-            return value ? '今日关键词已保存；随机候选已清空。' : '已清空；留空自动。'
+            return value ? '已为下一次出门保存关键词；随机候选已清空。' : '已清空；下一次出门按权重/随机。'
           })
         }
 
         function randomize() {
           void runAction('random', async () => {
             const result = await call('/outing/random', { method: 'POST', body: {}, timeoutMs: 30000 })
+            keywordDirtyRef.current = false
             if (alive.current) setKeyword('')
             const count = Number(result && result.count)
-            return `已随机（隐藏）· ${Number.isFinite(count) ? count : 0} 个候选，可反复重抽。`
+            return `已随机（隐藏）· ${Number.isFinite(count) ? count : 0} 个候选，供下一次出门使用，可反复重抽。`
           })
         }
 
         function clearToday() {
           void runAction('clear', async () => {
             await call('/outing/random', { method: 'DELETE' })
-            await call('/outing/today', { method: 'PUT', body: { keyword: '' } })
+            await call('/outing/next', { method: 'PUT', body: { keyword: '' } })
+            keywordDirtyRef.current = false
             if (alive.current) setKeyword('')
-            return '已清除；留空自动。'
+            return '已清除下一次出门的关键词与随机候选；留空自动。'
           })
         }
 
@@ -3422,6 +3436,8 @@ window.__ModuleLoader__.load({
               body: value ? { keyword: value } : {},
               timeoutMs: 30000,
             })
+            keywordDirtyRef.current = false
+            if (alive.current) setKeyword('')
             const sessionId = result && result.sessionId ? String(result.sessionId) : ''
             return sessionId ? `已开始出门（会话 ${sessionId.slice(0, 8)}）` : '已开始出门'
           })
@@ -3454,7 +3470,9 @@ window.__ModuleLoader__.load({
         const body = () => h(React.Fragment, null,
           h('p', { className: 'ta-status-line' },
             h('span', { className: 'ta-status-label' }, '状态'),
-            h('span', { className: 'ta-muted' }, describeOutingToday(outing))),
+            h('span', { className: 'ta-muted' }, apiUnavailable
+              ? '出门接口不可用；需要重载 dsh-ta Host 插件后再刷新页面'
+              : describeOutingToday(outing))),
           h(Toggle, {
             label: '自动出门',
             hint: '按时间窗自动计划一次出门；关闭后只能手动“现在出门”。',
@@ -3468,8 +3486,8 @@ window.__ModuleLoader__.load({
               h('span', { className: 'ta-muted' }, '—'),
               textField('outingWindowEnd', '21:30'))),
           h(Field, {
-            label: '今日关键词',
-            hint: '留空则按模式权重自动抽取；输入后点“保存关键词”会清空随机候选。',
+            label: '下一次出门关键词',
+            hint: '只对下一次出门生效，出门开始后自动清空；留空则按模式权重自动抽取。保存关键词会清空随机候选。',
           },
           h('div', { className: 'ta-inline' },
             h('input', {
@@ -3477,7 +3495,10 @@ window.__ModuleLoader__.load({
               value: keyword,
               placeholder: '留空自动',
               disabled: runtimeDisabled,
-              onChange: event => setKeyword(event.target.value),
+              onChange: event => {
+                keywordDirtyRef.current = true
+                setKeyword(event.target.value)
+              },
               onKeyDown: event => {
                 if (event.key === 'Enter') {
                   event.preventDefault()
@@ -3614,8 +3635,9 @@ window.__ModuleLoader__.load({
         return h(Card, {
           title: '出门 · 探索',
           description: '修改后从下一次出门开始生效；第一版只接 web。',
-          badge: h(Badge, { tone: initialized ? 'business' : 'idle' },
-            initialized ? '已初始化' : '未初始化'),
+          badge: h(Badge, {
+            tone: apiUnavailable ? 'warn' : (initialized ? 'business' : 'idle'),
+          }, apiUnavailable ? '接口不可用' : (initialized ? '已初始化' : '未初始化')),
         },
         h('button', {
           type: 'button',
@@ -3624,14 +3646,14 @@ window.__ModuleLoader__.load({
           onClick: () => setExpanded(value => !value),
         },
         h('span', { className: 'ta-fold-path' }, expanded
-          ? '收起设置：自动出门、今日关键词、随机、金额与今天状态'
-          : describeOutingToday(outing)),
+          ? '收起设置：自动出门、下一次关键词、随机、金额与今天状态'
+          : (apiUnavailable ? '出门接口不可用；需要重载 dsh-ta Host 插件' : describeOutingToday(outing))),
         h('span', { className: 'ta-fold-action' }, expanded ? '收起' : '展开'),
         h('span', { className: 'ta-fold-chevron', 'aria-hidden': true }, expanded ? '▴' : '▾')),
         expanded ? h('div', { className: 'ta-fold-body' }, body()) : null)
       }
 
-      function AdvancedPage({ config, status, call, alive }) {
+      function AdvancedPage({ config, status, call, alive, onDirtyChange }) {
         const draft = config.draft
         const ready = config.phase === 'ready' && Boolean(draft)
         const saving = config.saving
@@ -3640,8 +3662,27 @@ window.__ModuleLoader__.load({
           ADVANCED_FIELDS.some(name => JSON.stringify(draft[name]) !== JSON.stringify(config.baseline[name]))
           || JSON.stringify(jurisdictionArray) !== JSON.stringify(config.baseline.jurisdictions))
 
+        React.useEffect(() => {
+          onDirtyChange?.(dirty)
+          return () => onDirtyChange?.(false)
+        }, [dirty, onDirtyChange])
+
+        React.useEffect(() => {
+          if (!dirty) return undefined
+          const handler = event => {
+            event.preventDefault()
+            event.returnValue = ''
+          }
+          window.addEventListener('beforeunload', handler)
+          return () => window.removeEventListener('beforeunload', handler)
+        }, [dirty])
+
         async function saveAdvanced() {
           if (!ready || saving) return
+          if (!status || status.initialized !== true) {
+            config.showError('先创建 TA 的家，才能保存高级设置。')
+            return
+          }
           const target = {
             ...draft,
             jurisdictions: jurisdictionArray,
@@ -4042,6 +4083,7 @@ window.__ModuleLoader__.load({
         const [personaState, reloadPersona] = useResource('/persona', call, alive)
         const [integrationsState, reloadIntegrations] = useResource('/integrations', call, alive)
         const [tab, setTab] = React.useState('config')
+        const [advancedDirty, setAdvancedDirty] = React.useState(false)
         const [operationBusy, setOperationBusy] = React.useState(false)
         const [dirtyMap, setDirtyMap] = React.useState({ soul: false })
         const configTabForm = useConfigForm(configForms)
@@ -4092,6 +4134,10 @@ window.__ModuleLoader__.load({
         const personaDirty = Boolean(dirtyMap.soul)
 
         function changeTab(next) {
+          if (tab === 'advanced' && next !== 'advanced' && advancedDirty
+            && !window.confirm('高级页有未保存修改，切换后不会保留。继续？')) {
+            return
+          }
           configTabForm.clearNotices()
           advancedConfig.clearNotices()
           setTab(next)
@@ -4159,6 +4205,7 @@ window.__ModuleLoader__.load({
               status,
               call,
               alive,
+              onDirtyChange: setAdvancedDirty,
             })))
       }
 
