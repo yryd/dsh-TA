@@ -503,7 +503,7 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 npm test
 ```
 
-2026-12-06 本机实测 375 项通过（以 `npm test` 输出为准）。测试覆盖：
+2026-12-06 本机实测 376 项通过（以 `npm test` 输出为准）。测试覆盖：
 
 - origin / cwd / preset 门控
 - 人格与记忆注入顺序、标签、截断与 symlink 越界

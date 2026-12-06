@@ -61,6 +61,7 @@ const DIARY_BLOCKS = [
 
 const EMOTION_BLOCKS = [
   { id: 'system', title: '情绪系统提示', role: 'system', locked: true, editor: 'review-prompts' },
+  { id: 'intro', title: '情绪判断前言', role: 'input', locked: true },
   { id: 'mood', title: '当前心情', role: 'input' },
   { id: 'materials', title: '情绪素材', role: 'input' },
   { id: 'contract', title: 'JSON 输出契约', role: 'contract', locked: true },

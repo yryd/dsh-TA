@@ -98,9 +98,14 @@ export function composeEmotionInput(config, {
 }) {
   const blocks = enabledBlocks(config, 'review.emotion')
   return joinBlocks(blocks, block => {
+    if (block.id === 'intro') {
+      return [
+        '下面是当前情绪状态和今天的情绪评价记录。',
+        '判断是否需要更新当前情绪；没有明显变化就返回 {"update":false}。',
+      ].join('\n')
+    }
     if (block.id === 'mood') {
       return [
-        '下面是当前情绪状态。',
         '当前状态：',
         JSON.stringify({
           label: currentMood?.label,
@@ -115,7 +120,6 @@ export function composeEmotionInput(config, {
     }
     if (block.id === 'contract') {
       return [
-        '判断是否需要更新当前情绪；没有明显变化就返回 {"update":false}。',
         '输出 JSON：',
         '{"update":true|false,"label":"...","valence":0,"energy":0.6,"attention":0.6,"reason":"..."}',
       ].join('\n')

@@ -4375,7 +4375,7 @@ window.__ModuleLoader__.load({
             if (alive.current) {
               setMessage(errorMessage(cause))
               if (cause?.code === 'TASK_PROFILE_CONFLICT') {
-                await load()
+                await load({ keepDrafts: true })
                 if (alive.current) setMessage('素材方案已被其他页面修改，已刷新；请确认后重新保存。')
               }
             }
@@ -4404,7 +4404,13 @@ window.__ModuleLoader__.load({
             })
             if (alive.current) setMessage('已恢复默认素材方案。')
           } catch (cause) {
-            if (alive.current) setMessage(errorMessage(cause))
+            if (alive.current) {
+              setMessage(errorMessage(cause))
+              if (cause?.code === 'TASK_PROFILE_CONFLICT') {
+                await load({ keepDrafts: true })
+                if (alive.current) setMessage('素材方案已被其他页面修改，已刷新版本；请确认后重试。')
+              }
+            }
           } finally {
             if (alive.current) setBusy('')
           }
@@ -4697,7 +4703,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'ta-task-actions' },
               h('button', {
                 type: 'button', className: 'ta-btn ta-btn--primary',
-                disabled: Boolean(busy) || !dirty,
+                disabled: Boolean(busy) || !compDirty,
                 onClick: () => { void saveComposition() },
               }, busy === 'composition' ? '保存中…' : '保存配方'),
               h('button', {

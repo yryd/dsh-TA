@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   SCENE_CONTRACTS,
   buildScene,
+  composeChatScene,
   heartbeatScene,
   jurisdictionScene,
   reviewScene,
@@ -53,4 +54,11 @@ test('主动消息与回顾触发场景保持直接输出契约', () => {
 
 test('未知场景直接报错，不静默返回空提示词', () => {
   assert.throws(() => buildScene('unknown'), /未知场景/)
+})
+
+
+test('心跳/主动消息场景从任务配方读取，默认仍等于静态文案', () => {
+  const config = { taHome: '' }
+  assert.equal(composeChatScene(config, 'heartbeat'), heartbeatScene())
+  assert.equal(composeChatScene(config, 'say', '想说的话'), sayScene('想说的话'))
 })
