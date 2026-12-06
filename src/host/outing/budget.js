@@ -190,6 +190,7 @@ export function abortActiveOuting(config, {
 } = {}) {
   const active = readOutingActive(config)
   if (!active || (trip?.id && active.id !== trip.id)) return null
+  if (sessionId && active.sessionId !== String(sessionId)) return null
   const finishedAt = new Date().toISOString()
   const actualCost = Math.max(Number(costCny) || 0, Number(active.totalCostCny) || 0)
   const relative = writeAbortRecord(config, active, {
@@ -214,11 +215,22 @@ export function abortActiveOuting(config, {
   })
   clearActive(config, active.id)
   const plan = readPlan(config)
+  if (active.source === 'jurisdiction') return relative
   if (plan?.status === 'running' && active.source !== 'jurisdiction') {
-    markPlanFinished(config, 'budget-exceeded', { reason: status })
+    markPlanFinished(config, 'budget-exceeded', {
+      reason: status,
+      ...(Number.isSafeInteger(active.inputVersion) ? { inputVersion: active.inputVersion } : {}),
+    })
   } else if (plan) {
-    if (plan.hiddenSeeds?.length > 0) clearHiddenSeeds(config)
-    if (active.source === 'given') consumePlanKeyword(config, { keyword: active.keyword })
+    const sameInput = !Number.isSafeInteger(active.inputVersion)
+      || Number(plan.inputVersion) === Number(active.inputVersion)
+    if (sameInput && plan.hiddenSeeds?.length > 0) clearHiddenSeeds(config, { touch: false })
+    if (sameInput && active.source === 'given') {
+      consumePlanKeyword(config, {
+        keyword: active.keyword,
+        ...(Number.isSafeInteger(active.inputVersion) ? { version: active.inputVersion } : {}),
+      })
+    }
   }
   return relative
 }

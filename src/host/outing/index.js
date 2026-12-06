@@ -51,6 +51,9 @@ export function finishOuting(config, args = {}, { sessionId, nowMs = Date.now() 
   const state = readOutingState(config)
   if (!state.active) throw new Error('当前没有进行中的出门')
   const trip = state.active
+  if (trip.sessionId && sessionId && String(sessionId) !== trip.sessionId) {
+    throw new Error('当前进行中的出门不属于这个会话')
+  }
   if (!isActiveFresh(trip, nowMs, config)) {
     // 超时后仍允许补写，但记录标题会标“超时”；不在这里丢弃内容。
   }
@@ -87,13 +90,24 @@ export function finishOuting(config, args = {}, { sessionId, nowMs = Date.now() 
 function finishPlanForTrip(config, trip) {
   const plan = readPlan(config)
   if (!plan) return
+  if (trip.source === 'jurisdiction') return
   if (plan.status === 'running' && trip.source !== 'jurisdiction') {
-    markPlanFinished(config, 'done')
+    markPlanFinished(config, 'done', Number.isSafeInteger(trip.inputVersion)
+      ? { inputVersion: trip.inputVersion }
+      : {})
     return
   }
   // 手动/聊天出门不结算自动计划，但一次性关键词/隐藏候选在出门后清空。
-  if (plan.hiddenSeeds.length > 0) clearHiddenSeeds(config)
-  if (trip.source === 'given') consumePlanKeyword(config, { keyword: trip.keyword })
+  const sameInput = !Number.isSafeInteger(trip.inputVersion)
+    || Number(plan.inputVersion) === Number(trip.inputVersion)
+  if (!sameInput) return
+  if (plan.hiddenSeeds.length > 0) clearHiddenSeeds(config, { touch: false })
+  if (trip.source === 'given') {
+    consumePlanKeyword(config, {
+      keyword: trip.keyword,
+      ...(Number.isSafeInteger(trip.inputVersion) ? { version: trip.inputVersion } : {}),
+    })
+  }
 }
 
 /**

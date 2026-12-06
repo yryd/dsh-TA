@@ -72,6 +72,10 @@ function normalizePlan(value, today) {
       : [],
     seedSource: typeof value.seedSource === 'string' && value.seedSource ? value.seedSource : null,
     budgetLimitCny: moneyOrNull(value.budgetLimitCny),
+    inputVersion: Number.isSafeInteger(value.inputVersion) && value.inputVersion >= 0 ? value.inputVersion : 0,
+    runningInputVersion: Number.isSafeInteger(value.runningInputVersion) && value.runningInputVersion >= 0
+      ? value.runningInputVersion
+      : null,
     createdAt: typeof value.createdAt === 'string' ? value.createdAt : '',
     startedAt: typeof value.startedAt === 'string' ? value.startedAt : '',
     finishedAt: typeof value.finishedAt === 'string' ? value.finishedAt : null,
@@ -136,6 +140,10 @@ export function ensurePlan(config, { now = Date.now(), random = Math.random } = 
     hiddenSeeds: [],
     seedSource: null,
     budgetLimitCny: null,
+    inputVersion: raw && Number.isSafeInteger(raw.inputVersion) && raw.inputVersion >= 0
+      ? raw.inputVersion
+      : 0,
+    runningInputVersion: null,
     createdAt: new Date(now).toISOString(),
     startedAt: '',
     finishedAt: null,
@@ -154,60 +162,76 @@ export function setTodayKeyword(config, keyword, { now = Date.now() } = {}) {
   const plan = ensurePlan(config, { now })
   const text = String(keyword ?? '').trim()
   const patch = text
-    ? { keyword: text, hiddenSeeds: [], seedSource: null }
-    : { keyword: null, hiddenSeeds: [], seedSource: null }
+    ? { keyword: text, hiddenSeeds: [], seedSource: null, inputVersion: plan.inputVersion + 1 }
+    : { keyword: null, hiddenSeeds: [], seedSource: null, inputVersion: plan.inputVersion + 1 }
   if (plan.status === 'failed' && text) patch.status = 'planned'
   return writePlan(config, { ...plan, ...patch })
 }
 
-export function setHiddenSeeds(config, { candidates = [], seedSource = 'mixed' } = {}, { now = Date.now() } = {}) {
+export function setHiddenSeeds(config, {
+  candidates = [], seedSource = 'mixed', ifVersion,
+} = {}, { now = Date.now(), touch = true } = {}) {
   const plan = ensurePlan(config, { now })
+  if (ifVersion !== undefined && Number(plan.inputVersion) !== Number(ifVersion)) return plan
   const hiddenSeeds = candidates.map(item => String(item ?? '').trim()).filter(Boolean).slice(0, 10)
   const patch = hiddenSeeds.length
     ? { hiddenSeeds, seedSource: seedSource || 'mixed', keyword: null }
     : { hiddenSeeds: [], seedSource: null }
+  patch.inputVersion = touch ? plan.inputVersion + 1 : plan.inputVersion
   if (plan.status === 'failed' && hiddenSeeds.length) patch.status = 'planned'
   return writePlan(config, { ...plan, ...patch })
 }
 
-export function clearHiddenSeeds(config, { now = Date.now() } = {}) {
-  return setHiddenSeeds(config, { candidates: [] }, { now })
+export function clearHiddenSeeds(config, { now = Date.now(), touch = true, ifVersion } = {}) {
+  return setHiddenSeeds(config, { candidates: [], ifVersion }, { now, touch })
 }
 
 /**
  * 消费“下一次出门”关键词。关键词匹配或 force 时清空；不匹配说明本次是
  * 另一趟出门，保留给下一次。
  */
-export function consumePlanKeyword(config, { keyword = '', force = false, now = Date.now() } = {}) {
+export function consumePlanKeyword(config, {
+  keyword = '', force = false, version, now = Date.now(),
+} = {}) {
   const plan = readPlan(config, { now })
   if (!plan || !plan.keyword) return plan
+  if (version !== undefined && Number(plan.inputVersion) !== Number(version)) return plan
   if (!force && keyword && plan.keyword !== String(keyword).trim()) return plan
   return writePlan(config, { ...plan, keyword: null })
 }
 
-export function markPlanRunning(config, { mode, source, keyword = null, seedSource = null, budgetLimitCny = null } = {}, { now = Date.now() } = {}) {
-  return updatePlan(config, {
+export function markPlanRunning(config, {
+  mode, source, seedSource = null, budgetLimitCny = null, inputVersion,
+} = {}, { now = Date.now() } = {}) {
+  const plan = ensurePlan(config, { now })
+  const sameInput = !Number.isSafeInteger(inputVersion) || plan.inputVersion === inputVersion
+  return writePlan(config, {
+    ...plan,
     status: 'running',
     mode,
     source,
-    keyword,
-    seedSource,
+    seedSource: sameInput ? seedSource : plan.seedSource,
     budgetLimitCny,
+    runningInputVersion: Number.isSafeInteger(inputVersion) ? inputVersion : plan.inputVersion,
     startedAt: new Date(now).toISOString(),
     finishedAt: null,
     reason: '',
   }, { now })
 }
 
-export function markPlanFinished(config, status, { reason = '', now = Date.now() } = {}) {
+export function markPlanFinished(config, status, {
+  reason = '', inputVersion, now = Date.now(),
+} = {}) {
   const plan = readPlan(config, { now })
   if (!plan) return null
   const consumed = status === 'done' || status === 'budget-exceeded'
+  const sameInput = inputVersion === undefined || Number(plan.inputVersion) === Number(inputVersion)
   return writePlan(config, {
     ...plan,
     status,
-    hiddenSeeds: [],
-    keyword: consumed ? null : plan.keyword,
+    hiddenSeeds: sameInput ? [] : plan.hiddenSeeds,
+    keyword: consumed && sameInput ? null : plan.keyword,
+    runningInputVersion: null,
     finishedAt: new Date(now).toISOString(),
     reason,
   })

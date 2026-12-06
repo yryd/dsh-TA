@@ -6,13 +6,14 @@ import { join } from 'node:path'
 import { normalizeConfig } from '../src/host/config.js'
 import {
   OutingBudgetMonitor, abortOuting, cleanupOutings, clearActive, clearHiddenSeeds,
-  ensurePlan, finishOuting, markActiveSpent, markPlanFinished, outingBudgetStatus, outingPlanPath,
+  ensurePlan, finishOuting, markActiveSpent, markPlanFinished, markPlanRunning, outingBudgetStatus, outingPlanPath,
   preflightBudget, planSummary, readHistory, readOutingActive, readOutingState, readPlan, readWindow,
   resetActiveSpent, resolveDirection,
   setHiddenSeeds, setTodayKeyword, startOuting, writeOutingState,
 } from '../src/host/outing/index.js'
 import { collectOutingMaterials } from '../src/host/maintenance/collect.js'
 import { appendUsageRecord } from '../src/host/usage/ledger.js'
+import { emptyConsumption, markConsumed, writeConsumption } from '../src/host/maintenance/consumption.js'
 import { todayText } from '../src/host/storage/index.js'
 
 function configFor(dir) {
@@ -93,15 +94,26 @@ test('20 分钟陈旧 active 在下一次 start 时被清掉', () => {
   assert.equal(readOutingState(config).count, 2)
 })
 
-test('02:00 清理只删已回顾的更早日期记录', () => {
+test('02:00 清理只删已消费的更早日期记录，未回顾原文保留', () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-outing-cleanup-'))
   mkdirSync(join(dir, 'outings'), { recursive: true })
   mkdirSync(join(dir, 'diary'), { recursive: true })
-  writeFileSync(join(dir, 'outings', '2026-12-01-old.md'), 'old')
-  writeFileSync(join(dir, 'outings', '2026-12-02-current.md'), 'current')
-  writeFileSync(join(dir, 'diary', '2026-12-01.md'), 'reviewed')
-  const removed = cleanupOutings({ taHome: dir, timezone: 'Asia/Shanghai' })
-  assert.equal(removed, 1)
+  const config = { taHome: dir, timezone: 'Asia/Shanghai' }
+  writeFileSync(join(dir, 'outings', '2026-12-01-old.md'), [
+    '---', 'id: outing:11111111-1111-4111-8111-111111111111', 'date: 2026-12-01', 'keyword: 旧', '---', '旧原文',
+  ].join('\n'))
+  writeFileSync(join(dir, 'outings', '2026-12-02-current.md'), [
+    '---', 'id: outing:22222222-2222-4222-8222-222222222222', 'date: 2026-12-02', 'keyword: 新', '---', '新原文',
+  ].join('\n'))
+  writeFileSync(join(dir, 'diary', '2026-12-01.md'), '回顾过，但没有消费证据')
+
+  assert.equal(cleanupOutings(config), 0)
+  assert.equal(existsSync(join(dir, 'outings', '2026-12-01-old.md')), true)
+
+  const ledger = emptyConsumption()
+  markConsumed(ledger, 'outing:11111111-1111-4111-8111-111111111111', 'diary/2026-12-01.md')
+  writeConsumption(config, ledger)
+  assert.equal(cleanupOutings(config), 1)
   assert.equal(existsSync(join(dir, 'outings', '2026-12-01-old.md')), false)
   assert.equal(existsSync(join(dir, 'outings', '2026-12-02-current.md')), true)
 })
@@ -191,7 +203,9 @@ test('预算：pre-flight、实时 monitor 与中止记录', async () => {
     taHome: dir, timezone: 'Asia/Shanghai',
     outingBudgetPerDayCny: 0.3, outingBudgetPerTripCny: 0.3,
   })
-  const { trip } = startOuting(config, { keyword: '预算', mode: 'explore', source: 'given', budgetLimitCny: 0.3 })
+  const { trip } = startOuting(config, {
+    keyword: '预算', mode: 'explore', source: 'given', budgetLimitCny: 0.3,
+  }, { sessionId: 'session-budget' })
   const marked = config
   const { markActiveSpent } = await import('../src/host/outing/index.js')
   markActiveSpent(marked, trip.id, 0.1)
@@ -312,4 +326,74 @@ test('下一次出门关键词：跨天带过去，start/finish 后消费，跳�
   const { trip } = startOuting(config, { keyword: '中止消费', mode: 'explore', source: 'given' })
   abortOuting(config, { trip, status: 'exceeded', costCny: 0.01 })
   assert.equal(readPlan(config).keyword, null)
+})
+
+test('finish/abort 只能结算自己会话的 trip', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-outing-bind-'))
+  const config = configFor(dir)
+  const { trip } = startOuting(config, {
+    keyword: '绑定测试', mode: 'explore', source: 'given',
+  }, { sessionId: 'session-a' })
+  assert.throws(() => finishOuting(config, {
+    seen: '别的会话', judgment: '不应写入',
+  }, { sessionId: 'session-b' }), /不属于这个会话/)
+  assert.equal(readOutingActive(config).id, trip.id)
+  assert.equal(abortOuting(config, {
+    trip, sessionId: 'session-b', status: 'exceeded', costCny: 0.01,
+  }), null)
+  assert.equal(readOutingActive(config).id, trip.id)
+  const relative = finishOuting(config, {
+    seen: '自己的会话', judgment: '可以写入',
+  }, { sessionId: 'session-a' })
+  assert.match(relative, /^outings\//)
+  assert.equal(readOutingActive(config), null)
+})
+
+test('旧运行不会清掉运行期间新设置的关键词/随机候选', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-outing-race-'))
+  const config = configFor(dir)
+  const first = setTodayKeyword(config, '旧关键词')
+  const inputVersion = first.inputVersion
+  markPlanRunning(config, {
+    mode: 'explore', source: 'given', inputVersion,
+  })
+  const { trip } = startOuting(config, {
+    keyword: '旧关键词', mode: 'explore', source: 'given',
+  }, { sessionId: 'session-race', inputVersion })
+  setTodayKeyword(config, '新关键词')
+  finishOuting(config, { seen: '旧内容', judgment: '旧判断' }, { sessionId: 'session-race' })
+  assert.equal(readPlan(config).keyword, '新关键词')
+  assert.equal(readOutingActive(config), null)
+
+  const beforeRandom = readPlan(config)
+  setHiddenSeeds(config, {
+    candidates: ['过期候选'],
+    seedSource: 'mixed',
+    ifVersion: beforeRandom.inputVersion - 1,
+  })
+  assert.equal(readPlan(config).hiddenSeeds.length, 0)
+  assert.equal(readPlan(config).keyword, '新关键词')
+
+  const finalPlan = setTodayKeyword(config, '完成关键词')
+  markPlanRunning(config, {
+    mode: 'explore', source: 'given', inputVersion: finalPlan.inputVersion,
+  })
+  startOuting(config, {
+    keyword: '完成关键词', mode: 'explore', source: 'given',
+  }, { sessionId: 'session-race-2', inputVersion: finalPlan.inputVersion })
+  finishOuting(config, { seen: '完成', judgment: '完成' }, { sessionId: 'session-race-2' })
+  assert.equal(readPlan(config).keyword, null)
+})
+
+test('同一天同一关键词的 inbox 不互相覆盖', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-outing-inbox-'))
+  const config = configFor(dir)
+  startOuting(config, { keyword: '同名', mode: 'explore', source: 'given' })
+  const first = finishOuting(config, { seen: '第一次', judgment: '第一次', followups: '跟进一' })
+  startOuting(config, { keyword: '同名', mode: 'explore', source: 'given' })
+  const second = finishOuting(config, { seen: '第二次', judgment: '第二次', followups: '跟进二' })
+  assert.notEqual(first, second)
+  assert.equal(readFileSync(join(dir, 'inbox', first.split('/').at(-1)), 'utf8').trim(), '跟进一')
+  assert.equal(readFileSync(join(dir, 'inbox', second.split('/').at(-1)), 'utf8').trim(), '跟进二')
+  assert.equal(readHistory(config)[0].followup, '跟进二')
 })

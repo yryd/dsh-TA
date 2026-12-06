@@ -204,12 +204,18 @@ config, llm, spec, materials, soulValue, recentText, materialsText, runId, runDa
     }
   }
 
-  const context = spec.stage === 'self'
+  const materialsContext = spec.stage === 'self'
     ? `当前 RECENT：\n${recentText || '（空）'}\n\n最近素材：\n${materialsText}`
     : spec.stage === 'user'
       ? `对方明确表达与待纠正内容：\n${materialsText}`
       : `SOUL 价值段：\n${soulValue}\n\n最近素材：\n${materialsText}`
-  let writingInput = writingPrompt({ spec, current, decision: judgment, context })
+  let writingInput = writingPrompt({
+    spec,
+    current,
+    decision: judgment,
+    context: spec.context,
+    materialsContext,
+  })
   let lastWritingError = null
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const result = await llm.call({

@@ -199,7 +199,7 @@ export function judgmentPrompt({ spec, current, materialsText }) {
   ].join('\n')
 }
 
-export function writingPrompt({ spec, current, decision, context }) {
+export function writingPrompt({ spec, current, decision, context, materialsContext }) {
   return [
     `目标文件：${spec.path}`,
     '当前版本：',
@@ -210,6 +210,9 @@ export function writingPrompt({ spec, current, decision, context }) {
     '',
     '写作上下文：',
     context?.trim() ? context : spec.context,
+    ...(materialsContext?.trim()
+      ? ['', '本次材料与当前状态：', materialsContext]
+      : []),
     '',
     '结构要求：',
     spec.template ?? '（自由结构；有素材才写，只写今天）',

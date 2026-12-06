@@ -47,13 +47,21 @@ export function createOutingTools(ctx, config) {
         const seedSource = args.source === 'random' && typeof plan?.seedSource === 'string'
           ? plan.seedSource
           : (args.source === 'memory' ? 'memory' : null)
+        const inputVersion = Number.isSafeInteger(plan?.runningInputVersion)
+          ? plan.runningInputVersion
+          : (Number.isSafeInteger(plan?.inputVersion) ? plan.inputVersion : 0)
         const result = startOuting(config, { ...args, seedSource, budgetLimitCny }, {
           sessionId: context.sessionId,
+          inputVersion,
         })
         if (result.started) {
           // 关键词/隐藏候选都是“下一次出门”的一次性设置，start 成功即消费。
-          if (result.trip.source === 'random') clearHiddenSeeds(config)
-          if (result.trip.source === 'given') consumePlanKeyword(config, { keyword: result.trip.keyword })
+          if (result.trip.source === 'random') {
+            clearHiddenSeeds(config, { touch: false, ifVersion: inputVersion })
+          }
+          if (result.trip.source === 'given') {
+            consumePlanKeyword(config, { keyword: result.trip.keyword, version: inputVersion })
+          }
         }
         return result.message
       },

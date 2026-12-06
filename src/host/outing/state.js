@@ -57,6 +57,7 @@ export function normalizeActive(value) {
     startedAt: typeof value.startedAt === 'string' && value.startedAt ? value.startedAt : new Date().toISOString(),
     date: typeof value.date === 'string' && value.date ? value.date : '',
     ...(typeof value.sessionId === 'string' && value.sessionId ? { sessionId: value.sessionId } : {}),
+    inputVersion: Number.isSafeInteger(value.inputVersion) && value.inputVersion >= 0 ? value.inputVersion : null,
     budgetLimitCny: value.budgetLimitCny === null || value.budgetLimitCny === undefined
       ? null
       : finiteMoney(value.budgetLimitCny),
@@ -110,7 +111,7 @@ export function isActiveFresh(active, nowMs = Date.now(), config = {}) {
  * 返回 { started, trip, message }；已有一个新鲜 active 时 started=false，
  * 不覆盖原 active，也不增加当天次数。
  */
-export function startOuting(config, args = {}, { nowMs = Date.now(), sessionId } = {}) {
+export function startOuting(config, args = {}, { nowMs = Date.now(), sessionId, inputVersion } = {}) {
   const state = readOutingState(config)
   if (state.active) {
     if (isActiveFresh(state.active, nowMs, config)) {
@@ -144,6 +145,7 @@ export function startOuting(config, args = {}, { nowMs = Date.now(), sessionId }
     startedAt: new Date(nowMs).toISOString(),
     date: state.day,
     ...(sessionId ? { sessionId: String(sessionId) } : {}),
+    inputVersion: Number.isSafeInteger(inputVersion) && inputVersion >= 0 ? inputVersion : null,
     budgetLimitCny,
     spentCny: 0,
     totalCostCny: 0,

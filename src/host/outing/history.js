@@ -8,7 +8,6 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { writeAtomic } from '../storage/index.js'
-import { outingSlug } from './record.js'
 
 export const HISTORY_LIMIT = 20
 
@@ -43,9 +42,9 @@ function numberOrNull(value) {
   return Number.isFinite(number) ? number : null
 }
 
-function followupOf(config, date, keyword) {
+function followupOf(config, recordName) {
   try {
-    const text = readFileSync(resolve(config.taHome, `inbox/${date}-${outingSlug(keyword)}.md`), 'utf8').trim()
+    const text = readFileSync(resolve(config.taHome, `inbox/${recordName.replace(/\.md$/, '')}.md`), 'utf8').trim()
     return text.slice(0, 800)
   } catch {
     return ''
@@ -130,7 +129,7 @@ export function scanHistory(config) {
       source: fieldOf(frontmatter, 'source') || (keyword === '辖区' ? 'jurisdiction' : 'given'),
       seedSource: fieldOf(frontmatter, 'seedSource') || '',
       path: `outings/${name}`,
-      followup: followupOf(config, date, keyword),
+      followup: followupOf(config, name),
       costCny: numberOrNull(fieldOf(frontmatter, 'cost_cny')),
       budgetStatus: fieldOf(frontmatter, 'budget_status') || '',
       id: fieldOf(frontmatter, 'id') || '',

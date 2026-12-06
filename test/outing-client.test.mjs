@@ -250,3 +250,13 @@ test('出门提示词卡片：列表、编辑、契约、预览、历史与恢�
   assert.match(source, /h\(OutingPromptsCard, \{/)
   assert.match(source, /下一次出门生效/)
 })
+
+test('提示词卡片的未保存状态上报高级页，切换标签会确认', () => {
+  assert.match(source, /ReviewPromptsCard\(\{ call, alive, homeReady, onDirtyChange \}\)/)
+  assert.match(source, /OutingPromptsCard\(\{ call, alive, homeReady, onDirtyChange \}\)/)
+  assert.match(source, /onDirtyChange\?\.\(dirty\)/)
+  assert.match(source, /advancedConfigDirty \|\| reviewPromptsDirty \|\| outingPromptsDirty/)
+  assert.match(source, /onReviewPromptsDirty: setReviewPromptsDirty/)
+  assert.match(source, /onOutingPromptsDirty: setOutingPromptsDirty/)
+  assert.match(source, /高级页有未保存修改，切换后不会保留/)
+})

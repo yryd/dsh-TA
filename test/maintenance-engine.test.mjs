@@ -309,6 +309,10 @@ test('自定义回顾提示词进入模型调用，runs 记录 revision 与覆�
     text: '- 只有真正新的事才更新。',
     revision: items.find(item => item.id === 'target.recent.criteria').revision,
   })
+  writeReviewPrompt(config, 'target.recent.context', {
+    text: '写作时先看自定义上下文。',
+    revision: items.find(item => item.id === 'target.recent.context').revision,
+  })
 
   engine.runNow({ nowMs: NOW })
   const result = await engine.whenIdle()
@@ -319,9 +323,14 @@ test('自定义回顾提示词进入模型调用，runs 记录 revision 与覆�
   assert.match(judgmentCall.system, /只输出 JSON/, '只读契约必须仍然追加')
   assert.match(judgmentCall.inputFull, /只有真正新的事才更新。/)
 
+  const writingCall = calls.find(call => call.stage === 'recent:writing')
+  assert.match(writingCall.inputFull, /写作时先看自定义上下文。/)
+  assert.match(writingCall.inputFull, /本次材料与当前状态/)
+  assert.match(writingCall.inputFull, /整理旧书/)
+
   const run = readRuns(config)[0]
   assert.match(run.promptRevision, /^sha256:[0-9a-f]{64}$/)
-  assert.deepEqual(run.promptOverrides.sort(), ['system.judgment', 'target.recent.criteria'])
+  assert.deepEqual(run.promptOverrides.sort(), ['system.judgment', 'target.recent.context', 'target.recent.criteria'])
 })
 
 test('tick 依据状态机触发，成功后当天不再触发', async () => {

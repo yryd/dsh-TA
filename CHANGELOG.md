@@ -47,7 +47,16 @@
 
 ### 测试
 
-- 新增出门域、计划、预算、runner、API、种子层、提示词包与客户端静态测试；全量 351 项通过，`npm run check` 通过
+- 新增出门域、计划、预算、runner、API、种子层、提示词包与客户端静态测试；全量 355 项通过，`npm run check` 通过
+
+### 审核修复（第一批）
+
+- 回顾 `target.recent/self/user` 的可编辑写作上下文真正进入写作请求；动态材料与规则上下文分开拼装
+- 02:00 清理改为按 `state/material-consumption.json` 的消费证据删除；未被回顾消费（含被素材预算裁掉）的原文保留
+- `ta_outing_finish` 与预算中止增加 session 归属检查，迟到会话不能结算别的 trip
+- 计划增加 `inputVersion/runningInputVersion`：旧运行不会清掉运行期间新设置的关键词或隐藏候选；随机候选生成只覆盖发起时的版本
+- 回顾/出门提示词卡片的未保存状态上报高级页切换与离开确认；同一天同关键词的 inbox 使用记录文件名，避免互相覆盖
+- 时区测试改为跟随 config；`TZ=America/Los_Angeles` 与 `TZ=Asia/Shanghai` 均 355 项通过
 
 ## 0.6.0 — 2026-12-05（未发布）
 

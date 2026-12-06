@@ -2976,7 +2976,7 @@ window.__ModuleLoader__.load({
         return template.split('{{editable}}').join(String(text ?? ''))
       }
 
-      function ReviewPromptsCard({ call, alive, homeReady }) {
+      function ReviewPromptsCard({ call, alive, homeReady, onDirtyChange }) {
         const [state, setState] = React.useState({
           phase: 'loading',
           items: [],
@@ -3002,6 +3002,10 @@ window.__ModuleLoader__.load({
         const pending = state.items.find(item => item.id === pendingId) || null
         const draftItem = state.items.find(item => item.id === draftId) || null
         const dirty = Boolean(draftItem) && draft !== draftItem.text
+        React.useEffect(() => {
+          onDirtyChange?.(dirty)
+          return () => onDirtyChange?.(false)
+        }, [dirty, onDirtyChange])
         const canEdit = Boolean(homeReady) && state.homeReady === true && Boolean(current)
         const customized = state.items.some(item => item.isCustom)
         const badgeText = customized ? '已自定义' : '默认'
@@ -3327,7 +3331,7 @@ window.__ModuleLoader__.load({
 
       // --- 高级页 · 出门探索 ---
 
-      function OutingPromptsCard({ call, alive, homeReady }) {
+      function OutingPromptsCard({ call, alive, homeReady, onDirtyChange }) {
         const [state, setState] = React.useState({
           phase: 'loading', items: [], groups: [], maxChars: 20000, historyLimit: 20, homeReady: true, error: '',
         })
@@ -3347,6 +3351,10 @@ window.__ModuleLoader__.load({
         const pending = state.items.find(item => item.id === pendingId) || null
         const draftItem = state.items.find(item => item.id === draftId) || null
         const dirty = Boolean(draftItem) && draft !== draftItem.text
+        React.useEffect(() => {
+          onDirtyChange?.(dirty)
+          return () => onDirtyChange?.(false)
+        }, [dirty, onDirtyChange])
         const canEdit = Boolean(homeReady) && state.homeReady === true && Boolean(current)
         const customized = state.items.some(item => item.isCustom)
 
@@ -3730,6 +3738,9 @@ window.__ModuleLoader__.load({
         function randomize() {
           void runAction('random', async () => {
             const result = await call('/outing/random', { method: 'POST', body: {}, timeoutMs: 30000 })
+            if (result && result.stale) {
+              return '关键词或随机设置已变化，这次候选没有覆盖最新设置；请重试。'
+            }
             keywordDirtyRef.current = false
             if (alive.current) setKeyword('')
             const count = Number(result && result.count)
@@ -3972,7 +3983,10 @@ window.__ModuleLoader__.load({
         expanded ? h('div', { className: 'ta-fold-body' }, body()) : null)
       }
 
-      function AdvancedPage({ config, status, call, alive, onDirtyChange }) {
+      function AdvancedPage({
+        config, status, call, alive, onDirtyChange, promptDirty,
+        onReviewPromptsDirty, onOutingPromptsDirty,
+      }) {
         const draft = config.draft
         const ready = config.phase === 'ready' && Boolean(draft)
         const saving = config.saving
@@ -3987,14 +4001,14 @@ window.__ModuleLoader__.load({
         }, [dirty, onDirtyChange])
 
         React.useEffect(() => {
-          if (!dirty) return undefined
+          if (!dirty && !promptDirty) return undefined
           const handler = event => {
             event.preventDefault()
             event.returnValue = ''
           }
           window.addEventListener('beforeunload', handler)
           return () => window.removeEventListener('beforeunload', handler)
-        }, [dirty])
+        }, [dirty, promptDirty])
 
         async function saveAdvanced() {
           if (!ready || saving) return
@@ -4128,11 +4142,13 @@ window.__ModuleLoader__.load({
             call,
             alive,
             homeReady: Boolean(status && status.initialized),
+            onDirtyChange: onReviewPromptsDirty,
           }),
           h(OutingPromptsCard, {
             call,
             alive,
             homeReady: Boolean(status && status.initialized),
+            onDirtyChange: onOutingPromptsDirty,
           }),
           config.phase === 'unavailable'
             ? h(Notice, {
@@ -4407,7 +4423,9 @@ window.__ModuleLoader__.load({
         const [personaState, reloadPersona] = useResource('/persona', call, alive)
         const [integrationsState, reloadIntegrations] = useResource('/integrations', call, alive)
         const [tab, setTab] = React.useState('config')
-        const [advancedDirty, setAdvancedDirty] = React.useState(false)
+        const [advancedConfigDirty, setAdvancedConfigDirty] = React.useState(false)
+        const [reviewPromptsDirty, setReviewPromptsDirty] = React.useState(false)
+        const [outingPromptsDirty, setOutingPromptsDirty] = React.useState(false)
         const [operationBusy, setOperationBusy] = React.useState(false)
         const [dirtyMap, setDirtyMap] = React.useState({ soul: false })
         const configTabForm = useConfigForm(configForms)
@@ -4456,6 +4474,7 @@ window.__ModuleLoader__.load({
         const lifecycleBusy = Boolean(status && status.lifecycle === 'reincarnating')
         const blocked = operationBusy || lifecycleBusy
         const personaDirty = Boolean(dirtyMap.soul)
+        const advancedDirty = advancedConfigDirty || reviewPromptsDirty || outingPromptsDirty
 
         function changeTab(next) {
           if (tab === 'advanced' && next !== 'advanced' && advancedDirty
@@ -4529,7 +4548,10 @@ window.__ModuleLoader__.load({
               status,
               call,
               alive,
-              onDirtyChange: setAdvancedDirty,
+              onDirtyChange: setAdvancedConfigDirty,
+              promptDirty: reviewPromptsDirty || outingPromptsDirty,
+              onReviewPromptsDirty: setReviewPromptsDirty,
+              onOutingPromptsDirty: setOutingPromptsDirty,
             })))
       }
 

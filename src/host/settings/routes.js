@@ -108,7 +108,8 @@ function mapOutingError(error) {
 async function randomSeeds(host) {
   assertOutingHome(host)
   const config = host.config
-  ensurePlan(config)
+  const base = ensurePlan(config)
+  const ifVersion = Number.isSafeInteger(base.inputVersion) ? base.inputVersion : 0
   const generated = await generateSeedCandidates(config, {
     count: 3,
     exclude: readHistory(config).map(item => item.keyword).filter(Boolean),
@@ -120,13 +121,16 @@ async function randomSeeds(host) {
   const saved = setHiddenSeeds(config, {
     candidates,
     seedSource: generated.seedSource ?? 'mixed',
+    ifVersion,
   })
+  const applied = Number(saved.inputVersion) === ifVersion + 1
   return {
     hasHiddenSeeds: saved.hiddenSeeds.length > 0,
     count: saved.hiddenSeeds.length,
     seedSource: saved.seedSource,
     fallback: generated.fallback ?? null,
     at: saved.at,
+    stale: !applied,
   }
 }
 

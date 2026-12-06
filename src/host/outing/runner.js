@@ -206,6 +206,7 @@ export async function runScheduledOuting(ctx, config, {
 } = {}) {
   assertHome(config)
   const current = plan ?? ensurePlan(config, { now: now(), random })
+  const inputVersion = Number.isSafeInteger(current.inputVersion) ? current.inputVersion : 0
   let state = readOutingState(config)
   if (state.count >= config.outingMaxPerDay) {
     markPlanFinished(config, 'skipped', { reason: 'limit' })
@@ -233,6 +234,7 @@ export async function runScheduledOuting(ctx, config, {
     keyword: direction.keyword ?? null,
     seedSource: direction.seedSource ?? (direction.source === 'memory' ? 'memory' : null),
     budgetLimitCny: limitCny,
+    inputVersion,
   })
   try {
     const session = await startSceneSession(ctx, config, {
@@ -275,16 +277,17 @@ export async function runOutingNow(ctx, config, {
   const preflight = preflightBudget(config, { active: state.active })
   if (!preflight.ok) throw outingError('OUTING_BUDGET_EXHAUSTED', '今天的出门金额额度已用完')
 
+  const planSnapshot = ensurePlan(config, { now: now(), random })
+  const inputVersion = Number.isSafeInteger(planSnapshot.inputVersion) ? planSnapshot.inputVersion : 0
   const given = String(keyword ?? '').trim()
   let direction
   if (given) {
     direction = { mode: mode ?? 'explore', source: source ?? 'given', keyword: given, candidates: [] }
   } else {
-    const plan = ensurePlan(config, { now: now(), random })
-    direction = resolveDirection(config, plan, { random })
+    direction = resolveDirection(config, planSnapshot, { random })
     const remaining = Math.max(0, now())
     direction = await expandRandom(config, {
-      plan,
+      plan: planSnapshot,
       direction,
       now: () => remaining,
       random,
@@ -303,17 +306,28 @@ export async function runOutingNow(ctx, config, {
   try {
     updatePlan(config, {
       budgetLimitCny: preflight.limitCny,
+      runningInputVersion: inputVersion,
       ...(direction.seedSource ? { seedSource: direction.seedSource } : {}),
     })
   } catch {
     /* 快照失败不影响会话 */
   }
-  const session = await startSceneSession(ctx, config, {
-    scene,
-    summary: '出门探索',
-    limitCny: preflight.limitCny,
-    logger,
-  })
+  let session
+  try {
+    session = await startSceneSession(ctx, config, {
+      scene,
+      summary: '出门探索',
+      limitCny: preflight.limitCny,
+      logger,
+    })
+  } catch (error) {
+    try {
+      updatePlan(config, { runningInputVersion: null })
+    } catch {
+      /* 清理快照失败不改变原始错误 */
+    }
+    throw error
+  }
   return { started: true, ...session, direction }
 }
 

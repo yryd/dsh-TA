@@ -102,7 +102,8 @@ export function writeOutingRecord(config, trip, args = {}, {
   ].join('\n')
   writeAtomic(withinHome(relative, config), text)
   if (followups) {
-    writeAtomic(withinHome(`inbox/${trip.date || finishedAt.slice(0, 10)}-${outingSlug(trip.keyword)}.md`, config), followups + '\n')
+    const stem = relative.replace(/^outings\//, '').replace(/\.md$/, '')
+    writeAtomic(withinHome(`inbox/${stem}.md`, config), followups + '\n')
   }
   return relative
 }
