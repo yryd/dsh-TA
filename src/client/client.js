@@ -797,6 +797,9 @@ window.__ModuleLoader__.load({
 .ta-task-recipe-group .ta-task-recipe-group{border:0;background:transparent;padding:0}
 .ta-task-recipe-path{border-top:1px solid var(--dsw-alias-border-l1,transparent);padding:7px 0}
 .ta-task-recipe-path:first-of-type{border-top:0}
+.ta-task-recipe-path-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 0 3px}
+.ta-task-recipe-path-title{font-size:12px;font-weight:600}
+.ta-task-preview-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;font-size:11.5px}
 .ta-task-recipe-path>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;font-size:12px;font-weight:600;list-style:none}
 .ta-task-recipe-path>summary::-webkit-details-marker{display:none}
 .ta-task-block-list{display:flex;flex-direction:column;gap:5px;padding:7px 0 2px}
@@ -2245,7 +2248,6 @@ window.__ModuleLoader__.load({
         const [hydrated, setHydrated] = React.useState(false)
         const [expanded, setExpanded] = React.useState(false)
         const [previewOpen, setPreviewOpen] = React.useState(false)
-        const [expressionPreviewOpen, setExpressionPreviewOpen] = React.useState(false)
         const [saving, setSaving] = React.useState(false)
         const [saveError, setSaveError] = React.useState('')
         const [conflict, setConflict] = React.useState(false)
@@ -2270,13 +2272,6 @@ window.__ModuleLoader__.load({
         const disabled = !hasHome || !data || saving || !hydrated || blocked
         const overBudget = draft.length > budget
         const overMax = draft.length > maxChars
-        const expressionSections = data && data.expression && Array.isArray(data.expression.sections)
-          ? data.expression.sections
-          : []
-        const missingExpression = hydrated
-          ? expressionSections.filter(section => !draft.includes(section.heading))
-          : []
-
         React.useEffect(() => {
           if (typeof onDirtyChange === 'function') onDirtyChange('soul', dirty)
         }, [dirty, onDirtyChange])
@@ -2344,18 +2339,6 @@ window.__ModuleLoader__.load({
           setConflict(false)
           setNotice('')
           setWarnings([])
-        }
-
-        function appendExpressionSections() {
-          if (disabled || missingExpression.length === 0) return
-          const block = missingExpression
-            .map(section => `${section.heading}\n${section.text}`)
-            .join('\n\n')
-          const base = String(draft || '').replace(/\s+$/, '')
-          update(base ? `${base}\n\n${block}` : block)
-          setExpressionPreviewOpen(false)
-          setExpanded(true)
-          setNotice('已追加到草稿；点「保存 SOUL.md」后才会生效。')
         }
 
         async function save() {
@@ -2448,24 +2431,6 @@ window.__ModuleLoader__.load({
           : null,
         loading
           ? h('p', { className: 'ta-muted', role: 'status', 'aria-busy': 'true' }, '正在读取…')
-          : null,
-        missingExpression.length > 0
-          ? h(Notice, {
-              tone: 'info',
-              action: h('div', { className: 'ta-actions' },
-                h(ActionButton, {
-                  onClick: () => setExpressionPreviewOpen(value => !value),
-                }, expressionPreviewOpen ? '收起预览' : '预览'),
-                h(ActionButton, {
-                  variant: 'primary',
-                  disabled: disabled || !hydrated,
-                  onClick: appendExpressionSections,
-                }, '补充到草稿')),
-            }, 'SOUL 里还没有「即时消息 / 表情」表达章节。可把默认章节追加到草稿；不会自动改写，保存后才生效。')
-          : null,
-        missingExpression.length > 0 && expressionPreviewOpen
-          ? h('pre', { className: 'ta-preview' },
-              missingExpression.map(section => `${section.heading}\n${section.text}`).join('\n\n'))
           : null,
         h('button', {
           type: 'button',
@@ -3732,439 +3697,6 @@ window.__ModuleLoader__.load({
         expanded ? h('div', { className: 'ta-fold-body' }, body()) : null)
       }
 
-      function TaskCenterCard({ call, alive, homeReady, onDirtyChange }) {
-        const MATERIAL_OPTIONS = [
-          { id: 'chat', title: '聊天' },
-          { id: 'outing', title: '出门' },
-          { id: 'note', title: '笔记' },
-          { id: 'diary', title: '日记' },
-          { id: 'appraisal', title: '情绪' },
-          { id: 'correction', title: '纠正' },
-        ]
-        const sectionRoleLabel = role => ({
-          system: '系统',
-          input: '输入',
-          user: '情境',
-          tools: '工具',
-          contract: '契约',
-        }[role] ?? '内容')
-        const [list, setList] = React.useState({ phase: 'loading', data: null, error: '' })
-        const [openId, setOpenId] = React.useState('')
-        const [detail, setDetail] = React.useState({ phase: 'idle', data: null, error: '' })
-        const [drafts, setDrafts] = React.useState({})
-        const [preview, setPreview] = React.useState({ phase: 'idle', data: null, error: '', mode: '' })
-        const [busy, setBusy] = React.useState('')
-        const [message, setMessage] = React.useState('')
-        const generation = React.useRef(0)
-        const detailRef = React.useRef(0)
-        const previewRef = React.useRef(0)
-
-        const dirty = detail.phase === 'ready' && detail.data
-          ? Object.entries(drafts).some(([key, draft]) => {
-              const stage = detail.data.stages.find(item => item.materials?.key === key)
-              return Boolean(stage) && JSON.stringify(draft) !== JSON.stringify(stage.materials.profile)
-            })
-          : false
-
-        React.useEffect(() => {
-          onDirtyChange?.(dirty)
-          return () => onDirtyChange?.(false)
-        }, [dirty, onDirtyChange])
-
-        const loadList = React.useCallback(async () => {
-          const token = ++generation.current
-          try {
-            const data = await call('/tasks', { timeoutMs: 15000 })
-            if (alive.current && token === generation.current) {
-              setList({ phase: 'ready', data, error: '' })
-            }
-          } catch (cause) {
-            if (alive.current && token === generation.current) {
-              setList({ phase: 'failed', data: null, error: errorMessage(cause) })
-            }
-          }
-        }, [call, alive])
-
-        React.useEffect(() => {
-          void loadList()
-        }, [loadList])
-
-        async function loadDetail(id, { keepDrafts = false } = {}) {
-          if (!id) return
-          const token = ++detailRef.current
-          previewRef.current += 1
-          setDetail({ phase: 'loading', data: null, error: '' })
-          setPreview({ phase: 'idle', data: null, error: '', mode: '' })
-          try {
-            const data = await call(`/tasks/${encodeURIComponent(id)}`, { timeoutMs: 15000 })
-            const next = {}
-            for (const stage of data.stages) {
-              if (stage.materials) next[stage.materials.key] = { ...stage.materials.profile }
-            }
-            if (!alive.current || token !== detailRef.current) return
-            if (!keepDrafts) setDrafts(next)
-            setDetail({ phase: 'ready', data, error: '' })
-          } catch (cause) {
-            if (alive.current && token === detailRef.current) {
-              setDetail({ phase: 'failed', data: null, error: errorMessage(cause) })
-            }
-          }
-        }
-
-        function toggleTask(task) {
-          if (dirty && !window.confirm('当前任务有未保存的素材修改，切换后不会保留。继续？')) {
-            return
-          }
-          if (openId === task.id) {
-            detailRef.current += 1
-            previewRef.current += 1
-            setOpenId('')
-            setDetail({ phase: 'idle', data: null, error: '' })
-            setPreview({ phase: 'idle', data: null, error: '', mode: '' })
-            return
-          }
-          setOpenId(task.id)
-          setMessage('')
-          void loadDetail(task.id)
-        }
-
-        function updateDraft(key, patch) {
-          setDrafts(current => ({
-            ...current,
-            [key]: { ...(current[key] ?? {}), ...patch },
-          }))
-        }
-
-        async function saveProfile(key) {
-          if (!detail.data || busy) return
-          setBusy(key)
-          setMessage('')
-          try {
-            const saved = await call(`/tasks/profiles/${encodeURIComponent(key)}`, {
-              method: 'PUT',
-              body: { revision: detail.data.profileRevision, profile: drafts[key] },
-              timeoutMs: 15000,
-            })
-            setDrafts(current => ({ ...current, [key]: { ...saved.profile } }))
-            setDetail(current => {
-              if (current.phase !== 'ready' || !current.data) return current
-              const stages = current.data.stages.map(stage => stage.materials?.key === key
-                ? {
-                    ...stage,
-                    materials: {
-                      ...stage.materials,
-                      isCustom: saved.isCustom,
-                      profile: saved.profile,
-                      default: saved.default,
-                      revision: saved.revision,
-                    },
-                  }
-                : stage)
-              return {
-                phase: 'ready',
-                error: '',
-                data: { ...current.data, profileRevision: saved.revision, stages },
-              }
-            })
-            if (alive.current) setMessage('素材方案已保存，从下一次运行开始生效。')
-          } catch (cause) {
-            if (alive.current) {
-              setMessage(errorMessage(cause))
-              if (cause?.code === 'TASK_PROFILE_CONFLICT') {
-                await loadDetail(openId, { keepDrafts: true })
-                if (alive.current) setMessage('素材方案已被其他页面修改，已刷新版本；请确认后重新保存。')
-              }
-            }
-          } finally {
-            if (alive.current) setBusy('')
-          }
-        }
-
-        async function resetProfile(key) {
-          if (!detail.data || busy) return
-          setBusy(key)
-          setMessage('')
-          try {
-            const reset = await call(`/tasks/profiles/${encodeURIComponent(key)}/reset`, {
-              method: 'POST',
-              body: { revision: detail.data.profileRevision },
-              timeoutMs: 15000,
-            })
-            setDrafts(current => ({ ...current, [key]: { ...reset.profile } }))
-            setDetail(current => {
-              if (current.phase !== 'ready' || !current.data) return current
-              const stages = current.data.stages.map(stage => stage.materials?.key === key
-                ? {
-                    ...stage,
-                    materials: {
-                      ...stage.materials,
-                      isCustom: reset.isCustom,
-                      profile: reset.profile,
-                      default: reset.default,
-                      revision: reset.revision,
-                    },
-                  }
-                : stage)
-              return {
-                phase: 'ready',
-                error: '',
-                data: { ...current.data, profileRevision: reset.revision, stages },
-              }
-            })
-            if (alive.current) setMessage('已恢复默认素材方案。')
-          } catch (cause) {
-            if (alive.current) {
-              setMessage(errorMessage(cause))
-              if (cause?.code === 'TASK_PROFILE_CONFLICT') {
-                await loadDetail(openId, { keepDrafts: true })
-                if (alive.current) setMessage('素材方案已被其他页面修改，已刷新版本；请确认后重新保存。')
-              }
-            }
-          } finally {
-            if (alive.current) setBusy('')
-          }
-        }
-
-        async function runPreview(mode) {
-          if (!detail.data || busy) return
-          const token = ++previewRef.current
-          setBusy(`preview:${mode}`)
-          setPreview({ phase: 'loading', data: null, error: '', mode })
-          try {
-            const data = await call(`/tasks/${encodeURIComponent(openId)}/preview`, {
-              method: 'POST',
-              body: { mode },
-              timeoutMs: 30000,
-            })
-            if (alive.current && token === previewRef.current) {
-              setPreview({ phase: 'ready', data, error: '', mode })
-            }
-          } catch (cause) {
-            if (alive.current && token === previewRef.current) {
-              setPreview({ phase: 'failed', data: null, error: errorMessage(cause), mode })
-            }
-          } finally {
-            if (alive.current) setBusy('')
-          }
-        }
-
-        function goEdit(editor) {
-          const target = editor === 'review-prompts'
-            ? 'task-review-prompts'
-            : (editor === 'outing-prompts' ? 'task-outing-prompts' : '')
-          if (!target) {
-            setMessage(editor === 'persona' ? '人格与称呼在“人格”里编辑。' : '这个来源由程序维护，只读。')
-            return
-          }
-          const card = document.getElementById(target)
-          const toggle = card?.querySelector('[data-prompt-editor]')
-          if (toggle && toggle.getAttribute('aria-expanded') === 'false') toggle.click()
-          card?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        }
-
-        function materialEditor(entry) {
-          if (!entry) return null
-          const key = entry.key
-          const draft = drafts[key] ?? entry.profile
-          const profile = draft
-          const isOuting = key === 'outing'
-          const title = entry.title && !isOuting ? `素材选择 · ${entry.title}` : '素材选择'
-          const heading = h('div', { className: 'ta-task-section-head' },
-            h('span', { className: 'ta-task-section-title' }, title),
-            h('span', { className: `ta-prompt-state${entry.isCustom ? ' is-custom' : ''}` },
-              entry.isCustom ? '已修改' : '默认'))
-          const outgoingFields = h('div', { className: 'ta-task-fields' },
-            h(Field, { label: '带入最近几次出门' },
-              h('input', {
-                type: 'number', min: 1, max: 10, value: profile.historyCount ?? 3,
-                onChange: event => updateDraft(key, { historyCount: Number(event.target.value) }),
-              })))
-          const regularFields = h('div', { className: 'ta-task-fields' },
-            h(Field, { label: '时间范围' },
-              h('select', {
-                value: profile.timeRange ?? 'day',
-                onChange: event => updateDraft(key, { timeRange: event.target.value }),
-              },
-              h('option', { value: 'day' }, '当天'),
-              h('option', { value: 'days7' }, '最近 7 天'),
-              h('option', { value: 'all' }, '全部已收集（近 7 天）'))),
-            h(Field, { label: '素材类型' },
-              h('div', { className: 'ta-task-types' },
-                MATERIAL_OPTIONS.map(option => h('label', { key: option.id, className: 'ta-task-check' },
-                  h('input', {
-                    type: 'checkbox',
-                    checked: Array.isArray(profile.types) && profile.types.includes(option.id),
-                    onChange: event => {
-                      const next = new Set(Array.isArray(profile.types) ? profile.types : [])
-                      if (event.target.checked) next.add(option.id)
-                      else next.delete(option.id)
-                      updateDraft(key, { types: [...next] })
-                    },
-                  }),
-                  option.title)))),
-            h(Field, { label: '已消费素材' },
-              h('label', { className: 'ta-task-check' },
-                h('input', {
-                  type: 'checkbox',
-                  checked: profile.includeConsumed !== false,
-                  onChange: event => updateDraft(key, { includeConsumed: event.target.checked }),
-                }),
-                '作为背景带入')),
-            h(Field, { label: '字数上限' },
-              h('input', {
-                type: 'number', min: 1000, max: 12000, step: 500, value: profile.maxChars ?? 12000,
-                onChange: event => updateDraft(key, { maxChars: Number(event.target.value) }),
-              })))
-          const actions = h('div', { className: 'ta-task-actions' },
-            h('button', {
-              type: 'button', className: 'ta-btn ta-btn--primary', disabled: Boolean(busy),
-              onClick: () => { void saveProfile(key) },
-            }, busy === key ? '保存中…' : '保存素材方案'),
-            h('button', {
-              type: 'button', className: 'ta-btn', disabled: Boolean(busy),
-              onClick: () => { void resetProfile(key) },
-            }, '恢复默认'))
-          const defaultDetails = entry.default
-            ? h('details', { className: 'ta-task-empty' },
-                h('summary', null, '默认方案'),
-                h('pre', { className: 'ta-task-pre' }, JSON.stringify(entry.default, null, 2)))
-            : null
-          return h('details', { className: 'ta-task-material', key: `material-${key}` },
-            h('summary', { className: 'ta-task-material-summary' }, heading),
-            entry.hint ? h('p', { className: 'ta-hint' }, entry.hint) : null,
-            isOuting ? outgoingFields : regularFields,
-            actions,
-            h('p', { className: 'ta-hint' },
-              '时间范围作用于本次运行已收集的素材（最多近 7 天）；笔记文件总是带入当前内容，工作区与网页由工具读取。'),
-            defaultDetails)
-        }
-
-        function previewSection(item) {
-          return h('details', { className: 'ta-task-preview-section', key: item.id },
-            h('summary', null,
-              h('span', null, item.title),
-              h('span', { className: 'ta-task-role' }, sectionRoleLabel(item.role))),
-            h('pre', { className: 'ta-task-pre' }, item.text))
-        }
-
-        function renderPreview(data) {
-          return h('div', { className: 'ta-task-preview' },
-            h('div', { className: 'ta-task-preview-meta' },
-              h(Badge, { tone: data.mode === 'actual' ? 'business' : 'idle' },
-                data.mode === 'actual' ? '当前数据' : '样例'),
-              h('span', { className: 'ta-hint' }, `${data.stats?.chars ?? 0} 字`)),
-            (data.warnings ?? []).map(warning => h('p', { className: 'ta-task-warning', key: warning }, warning)),
-            h('div', { className: 'ta-task-sections' }, (data.sections ?? []).map(previewSection)),
-            (data.stages ?? []).map(stage => h('div', { className: 'ta-task-stage', key: stage.id },
-              h('div', { className: 'ta-task-stage-head' },
-                h('span', { className: 'ta-task-stage-title' }, stage.title),
-                h('span', { className: 'ta-hint' }, stage.kind === 'judgment-writing'
-                  ? '判断 → 写作'
-                  : (stage.optional === 'weekly' ? '每周整理' : (stage.optional ? '可选阶段' : '单阶段')))),
-              (stage.sections ?? []).map(previewSection))))
-        }
-
-        function renderDetail() {
-          if (detail.phase === 'loading') return h('div', { className: 'ta-task-loading' }, '正在读取任务…')
-          if (detail.phase === 'failed') return h('div', { className: 'ta-task-loading' }, detail.error)
-          if (detail.phase !== 'ready' || !detail.data) return null
-          const data = detail.data
-          const materialStages = []
-          const seen = new Set()
-          for (const stage of data.stages) {
-            if (!stage.materials || seen.has(stage.materials.key)) continue
-            seen.add(stage.materials.key)
-            materialStages.push({ ...stage.materials, title: stage.title })
-          }
-          const promptRows = data.prompts.map(prompt => {
-            const items = prompt.items.length > 0
-              ? h('div', { className: 'ta-task-prompt-items' },
-                  prompt.items.map(item => h('div', { className: 'ta-task-prompt-item', key: item.id },
-                    h('span', { className: 'ta-task-prompt-name' }, item.title),
-                    h('span', { className: 'ta-hint' },
-                      ` ${item.chars ?? 0}/${item.maxChars ?? '?'} 字${item.exists === false ? ' · 空' : ''}`))))
-              : null
-            const edit = prompt.editable
-              ? h('button', {
-                  type: 'button', className: 'ta-btn ta-task-edit',
-                  onClick: () => goEdit(prompt.editor),
-                }, prompt.editor === 'persona' ? '去人格设置' : '去编辑')
-              : null
-            return h('details', { className: 'ta-task-prompt', key: prompt.id },
-              h('summary', null,
-                h('span', null, prompt.title),
-                h('span', { className: `ta-prompt-state${prompt.editable ? ' is-custom' : ''}` },
-                  prompt.editable ? '可编辑' : '只读')),
-              items,
-              edit)
-          })
-          const promptGroup = h('div', { className: 'ta-task-group' },
-            h('div', { className: 'ta-task-section-head' },
-              h('span', { className: 'ta-task-section-title' }, '提示词来源'),
-              h('span', { className: 'ta-hint' }, '契约/工具/结构只读')),
-            promptRows)
-          const materials = materialStages.length > 0
-            ? materialStages.map(entry => materialEditor(entry))
-            : h('p', { className: 'ta-hint' }, data.materials.hint || '本任务不预注入素材。')
-          const previewBar = h('div', { className: 'ta-task-preview-bar' },
-            h('button', {
-              type: 'button', className: 'ta-btn ta-btn--primary', disabled: Boolean(busy),
-              onClick: () => { void runPreview('sample') },
-            }, busy === 'preview:sample' ? '拼装中…' : '样例拼装'),
-            h('button', {
-              type: 'button', className: 'ta-btn', disabled: Boolean(busy),
-              onClick: () => { void runPreview('actual') },
-            }, busy === 'preview:actual' ? '读取中…' : '当前数据拼装'))
-          return h('div', { className: 'ta-task-detail' },
-            data.task.description ? h('p', { className: 'ta-hint' }, data.task.description) : null,
-            h('div', { className: 'ta-task-meta' },
-              h('span', null, `触发：${data.task.trigger}`),
-              h('span', null, `执行：${data.task.executor === 'ta-session' ? 'Ta 会话' : '直调模型'}`)),
-            h('div', { className: 'ta-task-meta' },
-              h('span', null, `输出：${(data.outputs ?? []).join(' / ') || '无文件'}`),
-              h('span', null, `工具：${(data.tools ?? []).join(' / ') || '无（直调模型）'}`)),
-            (data.task.modes ?? []).length > 0
-              ? h('div', { className: 'ta-task-stages' },
-                  data.task.modes.map(mode => h('span', { className: 'ta-task-chip', key: mode.id }, mode.title)))
-              : null,
-            h('div', { className: 'ta-task-stages' },
-              data.task.stages.map(stage => h('span', { className: 'ta-task-chip', key: stage.id },
-                stage.title,
-                stage.kind === 'judgment-writing' ? ' · 判断→写作' : '',
-                stage.optional === 'weekly' ? ' · 每周整理' : (stage.optional ? ' · 可选' : '')))),
-            promptGroup,
-            materials,
-            previewBar,
-            message ? h('p', { className: 'ta-task-message' }, message) : null,
-            preview.phase === 'loading' ? h('div', { className: 'ta-task-loading' }, '正在拼装实际提示词…') : null,
-            preview.phase === 'failed' ? h('div', { className: 'ta-task-loading' }, preview.error) : null,
-            preview.phase === 'ready' && preview.data ? renderPreview(preview.data) : null)
-        }
-
-        return h(Card, {
-          title: '任务与素材',
-          description: '5 个任务统一看定义、提示词来源、素材选择和实际拼装；素材方案只影响预注入素材。',
-          badge: h(Badge, { tone: homeReady ? 'business' : 'idle' }, homeReady ? '5 个任务' : '待初始化'),
-        },
-        list.phase === 'loading' ? h('div', { className: 'ta-task-loading' }, '正在读取任务…') : null,
-        list.phase === 'failed' ? h(Notice, { tone: 'warn' }, list.error) : null,
-        list.phase === 'ready' && list.data
-          ? h('div', { className: 'ta-task-list' },
-              list.data.tasks.map(task => h('div', { className: `ta-task-row${openId === task.id ? ' is-open' : ''}`, key: task.id },
-                h('button', {
-                  type: 'button', className: 'ta-task-row-head',
-                  'aria-expanded': openId === task.id,
-                  onClick: () => toggleTask(task),
-                },
-                h('span', { className: 'ta-task-row-main' },
-                  h('span', { className: 'ta-task-row-title' }, task.title),
-                  h('span', { className: 'ta-hint' }, task.trigger)),
-                h('span', { className: 'ta-task-row-mode' }, task.executor === 'ta-session' ? 'Ta 会话' : '直调'),
-                h('span', { className: 'ta-prompt-chevron', 'aria-hidden': true }, openId === task.id ? '▴' : '▾')),
-                openId === task.id ? renderDetail() : null)))
-          : null)
-      }
-
       function TaskRecipeCard({
         taskId, title, call, alive, homeReady, onDirtyChange, extra,
       }) {
@@ -4176,7 +3708,7 @@ window.__ModuleLoader__.load({
         const [drafts, setDrafts] = React.useState({})
         const [detail, setDetail] = React.useState(null)
         const [materialDrafts, setMaterialDrafts] = React.useState({})
-        const [openBlocks, setOpenBlocks] = React.useState({})
+        const [editor, setEditor] = React.useState({ phase: 'idle', key: '', title: '', kind: '', id: '', text: '', revision: '', error: '' })
         const [preview, setPreview] = React.useState({ phase: 'idle', data: null, error: '', mode: '' })
         const [busy, setBusy] = React.useState('')
         const [message, setMessage] = React.useState('')
@@ -4256,6 +3788,12 @@ window.__ModuleLoader__.load({
           void load()
         }, [expanded])
 
+        React.useEffect(() => {
+          if (expanded && phase === 'ready' && preview.phase === 'idle') {
+            void runPreview('actual')
+          }
+        }, [expanded, phase, preview.phase])
+
         function pathBlocks(pathId) {
           return [...(drafts[pathId] ?? [])].sort((left, right) => left.order - right.order)
         }
@@ -4305,7 +3843,7 @@ window.__ModuleLoader__.load({
           setMessage('')
           try {
             await persistComposition()
-            if (alive.current) setMessage('配方已保存。')
+            if (alive.current) { setMessage('配方已保存。'); setPreview({ phase: 'idle', data: null, error: '', mode: '' }) }
           } catch (cause) {
             if (alive.current) {
               setMessage(errorMessage(cause))
@@ -4334,7 +3872,7 @@ window.__ModuleLoader__.load({
             for (const path of reset.paths) next[path.id] = path.blocks.map(block => ({ ...block }))
             setComposition(reset)
             setDrafts(next)
-            if (alive.current) setMessage('已恢复默认配方。')
+            if (alive.current) { setMessage('已恢复默认配方。'); setPreview({ phase: 'idle', data: null, error: '', mode: '' }) }
           } catch (cause) {
             if (alive.current) {
               setMessage(errorMessage(cause))
@@ -4370,7 +3908,7 @@ window.__ModuleLoader__.load({
                 : stage)
               return { ...current, profileRevision: saved.revision, stages }
             })
-            if (alive.current) setMessage('素材方案已保存。')
+            if (alive.current) { setMessage('素材方案已保存。'); setPreview({ phase: 'idle', data: null, error: '', mode: '' }) }
           } catch (cause) {
             if (alive.current) {
               setMessage(errorMessage(cause))
@@ -4460,27 +3998,177 @@ window.__ModuleLoader__.load({
           }
         }
 
-        function goEdit(editor) {
-          const target = editor === 'review-prompts'
-            ? 'task-review-prompts'
-            : (editor === 'outing-prompts' ? 'task-outing-prompts' : '')
-          if (!target) {
-            setMessage(editor === 'persona' ? '人格与称呼在“人设”里编辑。' : '这个块由程序维护，只读。')
-            return
+
+        function promptTarget(pathId, blockId) {
+          if (blockId === 'soul') return { kind: 'soul', id: 'soul' }
+          if (blockId === 'address') return { kind: 'address', id: 'address' }
+          if (pathId === 'review.emotion' && blockId === 'system') {
+            return { kind: 'review', id: 'system.emotion' }
           }
-          const root = document.getElementById(target)
-          root?.closest('details')?.setAttribute('open', '')
-          const toggle = root?.querySelector('[data-prompt-editor]')
-          if (toggle && toggle.getAttribute('aria-expanded') === 'false') toggle.click()
-          root?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          if (pathId === 'diary' && blockId === 'system') {
+            return { kind: 'review', id: 'system.diary' }
+          }
+          const review = /^review\.(recent|self|user)\.(judgment|writing)$/.exec(pathId)
+          if (review) {
+            const [, target, phase] = review
+            if (blockId === 'system') return { kind: 'review', id: `system.${phase}` }
+            if (blockId === 'criteria' && phase === 'judgment') {
+              return { kind: 'review', id: `target.${target}.criteria` }
+            }
+            if (blockId === 'context' && phase === 'writing') {
+              return { kind: 'review', id: `target.${target}.context` }
+            }
+          }
+          if (pathId === 'diary' && (blockId === 'criteria' || blockId === 'context')) {
+            return { kind: 'review', id: `target.diary.${blockId}` }
+          }
+          if (blockId === 'scene') {
+            const sceneId = {
+              'workspace.jurisdiction': 'scene.jurisdiction',
+              'outing.deepen': 'scene.deepen',
+              'outing.given': 'scene.explore.given',
+              'outing.random': 'scene.explore.random',
+            }[pathId]
+            if (sceneId) return { kind: 'outing', id: sceneId }
+          }
+          if (blockId === 'record' && pathId.startsWith('outing.')) {
+            return { kind: 'outing', id: 'record.guidance' }
+          }
+          if (blockId === 'record' && pathId === 'workspace.jurisdiction') {
+            return { kind: 'outing', id: 'record.guidance' }
+          }
+          return null
+        }
+
+        function editorKey(pathId, blockId) {
+          return `${pathId}:${blockId}`
+        }
+
+        async function openEditor(pathId, block) {
+          const target = promptTarget(pathId, block.id)
+          if (!target) return
+          const key = editorKey(pathId, block.id)
+          setEditor({ phase: 'loading', key, title: block.title, kind: target.kind, id: target.id, text: '', revision: '', error: '' })
+          try {
+            let data
+            if (target.kind === 'soul') {
+              data = await call('/persona', { timeoutMs: 15000 })
+            } else if (target.kind === 'address') {
+              data = await call('/settings/address', { timeoutMs: 15000 })
+            } else if (target.kind === 'review') {
+              data = await call(`/prompts/review/${encodeURIComponent(target.id)}`, { timeoutMs: 15000 })
+            } else {
+              data = await call(`/prompts/outing/${encodeURIComponent(target.id)}`, { timeoutMs: 15000 })
+            }
+            if (!alive.current) return
+            const text = target.kind === 'soul'
+              ? String(data?.soul ?? '')
+              : (target.kind === 'address' ? String(data?.addressAs ?? '') : String(data?.text ?? ''))
+            setEditor({
+              phase: 'ready',
+              key,
+              title: block.title,
+              kind: target.kind,
+              id: target.id,
+              text,
+              revision: String(data?.revision ?? ''),
+              error: '',
+            })
+          } catch (cause) {
+            if (alive.current) setEditor(current => ({ ...current, phase: 'failed', error: errorMessage(cause) }))
+          }
+        }
+
+        async function saveEditor() {
+          if (editor.phase !== 'ready' || busy) return
+          setBusy('editor')
+          setEditor(current => ({ ...current, error: '' }))
+          try {
+            if (editor.kind === 'soul') {
+              await call('/persona', {
+                method: 'PUT',
+                body: { field: 'soul', content: editor.text, revision: editor.revision },
+                timeoutMs: 15000,
+              })
+            } else if (editor.kind === 'address') {
+              await call('/settings/address', {
+                method: 'PUT',
+                body: { addressAs: editor.text },
+                timeoutMs: 15000,
+              })
+            } else if (editor.kind === 'review') {
+              await call(`/prompts/review/${encodeURIComponent(editor.id)}`, {
+                method: 'PUT',
+                body: { text: editor.text, revision: editor.revision },
+                timeoutMs: 15000,
+              })
+            } else {
+              await call(`/prompts/outing/${encodeURIComponent(editor.id)}`, {
+                method: 'PUT',
+                body: { text: editor.text, revision: editor.revision },
+                timeoutMs: 15000,
+              })
+            }
+            if (!alive.current) return
+            setEditor({ phase: 'idle', key: '', title: '', kind: '', id: '', text: '', revision: '', error: '' })
+            setMessage('已保存。')
+            setPreview({ phase: 'idle', data: null, error: '', mode: '' })
+          } catch (cause) {
+            if (alive.current) setEditor(current => ({ ...current, error: errorMessage(cause) }))
+          } finally {
+            if (alive.current) setBusy('')
+          }
         }
 
         function roleLabel(role) {
           return ({ system: '系统', input: '输入', user: '情境', tools: '工具', contract: '契约' })[role] ?? '内容'
         }
 
+        function renderInlineEditor(key) {
+          if (editor.key !== key) return null
+          if (editor.phase === 'loading') {
+            return h('div', { className: 'ta-task-block-detail' }, h('p', { className: 'ta-hint' }, '正在读取…'))
+          }
+          if (editor.phase === 'failed') {
+            return h('div', { className: 'ta-task-block-detail' },
+              h('p', { className: 'ta-task-warning' }, editor.error || '读取失败'),
+              h('button', {
+                type: 'button', className: 'ta-btn',
+                onClick: () => setEditor({ phase: 'idle', key: '', title: '', kind: '', id: '', text: '', revision: '', error: '' }),
+              }, '关闭'))
+          }
+          if (editor.phase !== 'ready') return null
+          return h('div', { className: 'ta-task-block-detail' },
+            editor.kind === 'address'
+              ? h('input', {
+                  className: 'ta-input',
+                  value: editor.text,
+                  maxLength: 40,
+                  onChange: event => setEditor(current => ({ ...current, text: event.target.value })),
+                })
+              : h('textarea', {
+                  className: 'ta-textarea',
+                  rows: editor.kind === 'soul' ? 12 : 6,
+                  value: editor.text,
+                  onChange: event => setEditor(current => ({ ...current, text: event.target.value })),
+                }),
+            editor.error ? h('p', { className: 'ta-task-warning' }, editor.error) : null,
+            h('div', { className: 'ta-task-actions' },
+              h('button', {
+                type: 'button', className: 'ta-btn ta-btn--primary',
+                disabled: Boolean(busy),
+                onClick: () => { void saveEditor() },
+              }, busy === 'editor' ? '保存中…' : '保存'),
+              h('button', {
+                type: 'button', className: 'ta-btn',
+                disabled: Boolean(busy),
+                onClick: () => setEditor({ phase: 'idle', key: '', title: '', kind: '', id: '', text: '', revision: '', error: '' }),
+              }, '取消')))
+        }
+
         function renderBlock(path, block, index) {
-          const open = Boolean(openBlocks[`${path.id}:${block.id}`])
+          const key = editorKey(path.id, block.id)
+          const editable = Boolean(promptTarget(path.id, block.id))
           return h('div', { className: `ta-task-block${block.locked ? ' is-locked' : ''}`, key: `${path.id}:${block.id}` },
             h('div', { className: 'ta-task-block-main' },
               h('label', { className: 'ta-task-block-check' },
@@ -4502,31 +4190,19 @@ window.__ModuleLoader__.load({
                   type: 'button', className: 'ta-task-icon-btn', 'aria-label': '下移',
                   disabled: block.locked, onClick: () => moveBlock(path.id, index, 1),
                 }, '↓'),
-                h('button', {
-                  type: 'button', className: 'ta-task-icon-btn',
-                  'aria-expanded': open,
-                  onClick: () => setOpenBlocks(current => ({
-                    ...current,
-                    [`${path.id}:${block.id}`]: !current[`${path.id}:${block.id}`],
-                  })),
-                }, open ? '收起' : '配置'))),
-            open ? h('div', { className: 'ta-task-block-detail' },
-              h('p', { className: 'ta-hint' },
-                block.locked
-                  ? '这是任务必需块，不能取消或移动。'
-                  : '块顺序只影响这一段上下文；内容仍由对应编辑器或运行时提供。'),
-              block.editor ? h('button', {
-                type: 'button', className: 'ta-btn ta-task-edit',
-                onClick: () => goEdit(block.editor),
-              }, block.editor === 'persona' ? '去人设编辑' : '去编辑内容') : null) : null)
+                editable ? h('button', {
+                  type: 'button', className: 'ta-btn ta-task-edit',
+                  onClick: () => { void openEditor(path.id, block) },
+                }, '编辑') : null)),
+            renderInlineEditor(key))
         }
 
-        function renderPath(path, { defaultOpen = false } = {}) {
+        function renderPath(path) {
           const blocks = pathBlocks(path.id)
           const enabled = blocks.filter(block => block.enabled).length
-          return h('details', { className: 'ta-task-recipe-path', key: path.id, open: defaultOpen },
-            h('summary', null,
-              h('span', null, path.title),
+          return h('div', { className: 'ta-task-recipe-path', key: path.id },
+            h('div', { className: 'ta-task-recipe-path-head' },
+              h('span', { className: 'ta-task-recipe-path-title' }, path.title),
               h('span', { className: 'ta-hint' }, `${enabled}/${blocks.length} 块`)),
             h('div', { className: 'ta-task-block-list' }, blocks.map((block, index) => renderBlock(path, block, index))))
         }
@@ -4534,84 +4210,46 @@ window.__ModuleLoader__.load({
         function materialFields(entry) {
           const key = entry.key
           const profile = materialDrafts[key] ?? entry.profile
-          const isOuting = key === 'outing'
-          if (isOuting) {
-            return h('div', { className: 'ta-task-fields' },
-              h(Field, { label: '带入最近几次出门' },
-                h('input', {
-                  type: 'number', min: 1, max: 10, value: profile.historyCount ?? 3,
-                  onChange: event => updateMaterial(key, { historyCount: Number(event.target.value) }),
-                })))
-          }
-          return h('div', { className: 'ta-task-fields' },
-            h(Field, { label: '时间范围' },
-              h('select', {
-                value: profile.timeRange ?? 'day',
-                onChange: event => updateMaterial(key, { timeRange: event.target.value }),
-              },
-              h('option', { value: 'day' }, '当天'),
-              h('option', { value: 'days7' }, '最近 7 天'),
-              h('option', { value: 'all' }, '全部已收集（近 7 天）'))),
-            h(Field, { label: '素材类型' },
-              h('div', { className: 'ta-task-types' },
-                [
-                  ['chat', '聊天'], ['outing', '出门'], ['note', '笔记'],
-                  ['diary', '日记'], ['appraisal', '情绪'], ['correction', '纠正'],
-                ].map(([id, label]) => h('label', { key: id, className: 'ta-task-check' },
-                  h('input', {
-                    type: 'checkbox',
-                    checked: Array.isArray(profile.types) && profile.types.includes(id),
-                    onChange: event => {
-                      const next = new Set(Array.isArray(profile.types) ? profile.types : [])
-                      if (event.target.checked) next.add(id)
-                      else next.delete(id)
-                      updateMaterial(key, { types: [...next] })
-                    },
-                  }),
-                  label)))),
-            h(Field, { label: '已消费素材' },
-              h('label', { className: 'ta-task-check' },
-                h('input', {
-                  type: 'checkbox',
-                  checked: profile.includeConsumed !== false,
-                  onChange: event => updateMaterial(key, { includeConsumed: event.target.checked }),
-                }),
-                '作为背景带入')),
-            h(Field, { label: '字数上限' },
+          if (key === 'outing') return null
+          return h('div', { className: 'ta-task-types' },
+            [
+              ['chat', '聊天'], ['outing', '出门'], ['note', '笔记'],
+              ['diary', '日记'], ['appraisal', '情绪'], ['correction', '纠正'],
+            ].map(([id, label]) => h('label', { key: id, className: 'ta-task-check' },
               h('input', {
-                type: 'number', min: 1000, max: 12000, step: 500, value: profile.maxChars ?? 12000,
-                onChange: event => updateMaterial(key, { maxChars: Number(event.target.value) }),
-              })))
+                type: 'checkbox',
+                checked: Array.isArray(profile.types) && profile.types.includes(id),
+                onChange: event => {
+                  const next = new Set(Array.isArray(profile.types) ? profile.types : [])
+                  if (event.target.checked) next.add(id)
+                  else next.delete(id)
+                  updateMaterial(key, { types: [...next] })
+                },
+              }),
+              label)))
         }
 
         function renderMaterial(entry) {
           if (!entry) return null
           const key = entry.key
-          return h('details', { className: 'ta-task-material', key: `material:${key}` },
-            h('summary', { className: 'ta-task-material-summary' },
-              h('div', { className: 'ta-task-section-head' },
-                h('span', { className: 'ta-task-section-title' }, `素材 · ${entry.title}`),
-                h('span', { className: `ta-prompt-state${entry.isCustom ? ' is-custom' : ''}` },
-                  entry.isCustom ? '已修改' : '默认'))),
-            entry.hint ? h('p', { className: 'ta-hint' }, entry.hint) : null,
+          if (key === 'outing') return null
+          return h('div', { className: 'ta-task-material', key: `material:${key}` },
+            h('div', { className: 'ta-task-section-head' },
+              h('span', { className: 'ta-task-section-title' }, `素材 · ${entry.title}`),
+              h('span', { className: `ta-prompt-state${entry.isCustom ? ' is-custom' : ''}` },
+                entry.isCustom ? '已修改' : '默认')),
             materialFields(entry),
             h('div', { className: 'ta-task-actions' },
               h('button', {
                 type: 'button', className: 'ta-btn ta-btn--primary',
                 disabled: Boolean(busy),
                 onClick: () => { void saveMaterial(key) },
-              }, busy === `material:${key}` ? '保存中…' : '保存素材'),
-              h('button', {
-                type: 'button', className: 'ta-btn',
-                disabled: Boolean(busy),
-                onClick: () => { void resetMaterial(key) },
-              }, '恢复默认')),
-            h('p', { className: 'ta-hint' }, '时间范围作用于本次运行已收集的素材（最多近 7 天）；笔记总是带入当前内容。'))
+              }, busy === `material:${key}` ? '保存中…' : '保存素材')))
         }
 
         function previewSection(item) {
-          return h('details', { className: 'ta-task-preview-section', key: item.id },
-            h('summary', null,
+          return h('div', { className: 'ta-task-preview-section', key: item.id },
+            h('div', { className: 'ta-task-preview-head' },
               h('span', null, item.title),
               h('span', { className: 'ta-task-role' }, roleLabel(item.role))),
             h('pre', { className: 'ta-task-pre' }, item.text))
@@ -4620,8 +4258,7 @@ window.__ModuleLoader__.load({
         function renderPreview(data) {
           return h('div', { className: 'ta-task-preview' },
             h('div', { className: 'ta-task-preview-meta' },
-              h(Badge, { tone: data.mode === 'actual' ? 'business' : 'idle' },
-                data.mode === 'actual' ? '当前数据' : '样例'),
+              h('span', { className: 'ta-task-section-title' }, '完整提示词'),
               h('span', { className: 'ta-hint' }, `${data.stats?.chars ?? 0} 字`)),
             (data.warnings ?? []).map(warning => h('p', { className: 'ta-task-warning', key: warning }, warning)),
             h('div', { className: 'ta-task-sections' }, (data.sections ?? []).map(previewSection)),
@@ -4674,10 +4311,10 @@ window.__ModuleLoader__.load({
               h('div', { className: 'ta-task-section-head' },
                 h('span', { className: 'ta-task-section-title' }, group.title),
                 h('span', { className: 'ta-hint' }, group.paths.map(id => pathById[id]?.title).filter(Boolean).join(' / '))),
-              group.paths.map(id => pathById[id] ? renderPath(pathById[id], { defaultOpen: false }) : null),
+              group.paths.map(id => pathById[id] ? renderPath(pathById[id]) : null),
               materialFor(group.material)))
           } else {
-            body = paths.map((path, index) => renderPath(path, { defaultOpen: index === 0 }))
+            body = paths.map(path => renderPath(path))
             body.push(materialFor(taskId === 'diary' ? 'diary' : (taskId === 'outing' ? 'outing' : null)))
           }
           return h('div', { className: 'ta-task-recipe' },
@@ -4697,7 +4334,7 @@ window.__ModuleLoader__.load({
               ? h('div', { className: 'ta-task-stages' }, task.modes.map(mode => h('span', { className: 'ta-task-chip', key: mode.id }, mode.title)))
               : null,
             extra ? h('details', { className: 'ta-task-extra' },
-              h('summary', null, '调度与高级设置'),
+              h('summary', null, '设置'),
               extra) : null,
             h('div', { className: 'ta-task-recipe-paths' }, body),
             h('div', { className: 'ta-task-actions' },
@@ -4712,26 +4349,22 @@ window.__ModuleLoader__.load({
                 onClick: () => { void resetComposition() },
               }, '恢复默认配方')),
             message ? h('p', { className: 'ta-task-message' }, message) : null,
-            h('div', { className: 'ta-task-preview-bar' },
-              h('button', {
-                type: 'button', className: 'ta-btn ta-btn--primary',
-                disabled: Boolean(busy),
-                onClick: () => { void runPreview('sample') },
-              }, busy === 'preview:sample' ? '拼装中…' : '样例预览'),
-              h('button', {
-                type: 'button', className: 'ta-btn',
-                disabled: Boolean(busy),
-                onClick: () => { void runPreview('actual') },
-              }, busy === 'preview:actual' ? '读取中…' : '当前数据预览'),
-              h('span', { className: 'ta-hint' }, '预览前会保存当前配方。')),
-            preview.phase === 'loading' ? h('p', { className: 'ta-muted' }, '正在拼装…') : null,
-            preview.phase === 'failed' ? h(Notice, { tone: 'warn' }, preview.error) : null,
+            preview.phase === 'loading' ? h('p', { className: 'ta-muted' }, '正在拼装完整提示词…') : null,
+            preview.phase === 'failed'
+              ? h(Notice, {
+                  tone: 'warn',
+                  action: h('button', {
+                    type: 'button', className: 'ta-btn',
+                    onClick: () => { void runPreview('actual') },
+                  }, '重新拼装'),
+                }, preview.error)
+              : null,
             preview.phase === 'ready' && preview.data ? renderPreview(preview.data) : null)
         }
 
         return h(Card, {
           title,
-          description: '按任务组织上下文块；锁定块不能取消，非锁定块可调整顺序。',
+          description: '勾选要放进上下文的块，调整顺序；完整提示词在下方。',
           badge: h(Badge, { tone: dirty ? 'business' : 'idle' }, dirty ? '已修改' : (phase === 'ready' ? '已保存' : (homeReady ? '任务' : '待初始化'))),
         }, renderContent())
       }
@@ -5074,8 +4707,7 @@ window.__ModuleLoader__.load({
       ]
 
       function AdvancedPage({
-        config, status, call, alive, onDirtyChange, promptDirty,
-        onReviewPromptsDirty, onOutingPromptsDirty, onTaskCenterDirty,
+        config, status, call, alive, onDirtyChange, promptDirty, onTaskCenterDirty,
       }) {
         const draft = config.draft
         const ready = config.phase === 'ready' && Boolean(draft)
@@ -5248,22 +4880,6 @@ window.__ModuleLoader__.load({
                   : (task.id === 'outing' ? h(OutingCard, { config, call, alive }) : null))
               : null,
           })),
-          h('details', { className: 'ta-raw-prompts' },
-            h('summary', null, '提示词原文（高级）'),
-            h('div', { id: 'task-review-prompts' },
-              h(ReviewPromptsCard, {
-                call,
-                alive,
-                homeReady: Boolean(status && status.initialized),
-                onDirtyChange: onReviewPromptsDirty,
-              })),
-            h('div', { id: 'task-outing-prompts' },
-              h(OutingPromptsCard, {
-                call,
-                alive,
-                homeReady: Boolean(status && status.initialized),
-                onDirtyChange: onOutingPromptsDirty,
-              }))),
           config.phase === 'unavailable'
             ? h(Notice, {
                 tone: 'warn',
@@ -5533,8 +5149,6 @@ window.__ModuleLoader__.load({
         const [integrationsState, reloadIntegrations] = useResource('/integrations', call, alive)
         const [tab, setTab] = React.useState('config')
         const [advancedConfigDirty, setAdvancedConfigDirty] = React.useState(false)
-        const [reviewPromptsDirty, setReviewPromptsDirty] = React.useState(false)
-        const [outingPromptsDirty, setOutingPromptsDirty] = React.useState(false)
         const [taskCenterDirty, setTaskCenterDirty] = React.useState(false)
         const [operationBusy, setOperationBusy] = React.useState(false)
         const [dirtyMap, setDirtyMap] = React.useState({ soul: false })
@@ -5584,7 +5198,7 @@ window.__ModuleLoader__.load({
         const lifecycleBusy = Boolean(status && status.lifecycle === 'reincarnating')
         const blocked = operationBusy || lifecycleBusy
         const personaDirty = Boolean(dirtyMap.soul)
-        const advancedDirty = advancedConfigDirty || reviewPromptsDirty || outingPromptsDirty || taskCenterDirty
+        const advancedDirty = advancedConfigDirty || taskCenterDirty
 
         function changeTab(next) {
           if (tab === 'advanced' && next !== 'advanced' && advancedDirty
@@ -5659,9 +5273,7 @@ window.__ModuleLoader__.load({
               call,
               alive,
               onDirtyChange: setAdvancedConfigDirty,
-              promptDirty: reviewPromptsDirty || outingPromptsDirty || taskCenterDirty,
-              onReviewPromptsDirty: setReviewPromptsDirty,
-              onOutingPromptsDirty: setOutingPromptsDirty,
+              promptDirty: taskCenterDirty,
               onTaskCenterDirty: setTaskCenterDirty,
             })))
       }

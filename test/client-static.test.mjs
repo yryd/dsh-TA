@@ -292,26 +292,6 @@ test('高级页回顾设置：字段、默认值与入口', () => {
   assert.equal(source.includes('reviewScheduleEnabled'), false, 'reviewScheduleEnabled 已退役')
 })
 
-test('高级页回顾提示词：默认折叠、只读契约、保存/恢复/历史与冲突提示', () => {
-  assert.match(source, /function ReviewPromptsCard\(/)
-  assert.match(source, /h\(ReviewPromptsCard, \{/)
-  assert.match(source, /title: '回顾提示词'/)
-  assert.match(source, /call\('\/prompts\/review'\)/)
-  assert.match(source, /\/prompts\/review\/\$\{encodeURIComponent\(current\.id\)\}/)
-  assert.match(source, /const \[expanded, setExpanded\] = React\.useState\(false\)/)
-  assert.match(source, /'aria-expanded': expanded/)
-  assert.match(source, /只读契约（不可编辑）/)
-  assert.match(source, /历史版本/)
-  assert.match(source, /载入草稿/)
-  assert.match(source, /下一次回顾生效/)
-  assert.match(source, /previewTemplate/)
-  assert.match(source, /放弃修改并切换/)
-  assert.match(source, /已被其他会话修改/)
-  assert.match(source, /先创建 TA 的家，才能保存回顾提示词/)
-  assert.match(source, /重启 DSH 后再打开这里/)
-  assert.match(source, /未保存修改/)
-})
-
 test('IM 卡显示绑定/模式并可切换 imOwnerOnly；仍不写 IM Connect 配置', () => {
   assert.match(source, /function ImCard\(/)
   assert.match(source, /imOwnerOnly/)
@@ -465,13 +445,4 @@ test('SOUL 编辑器默认折叠，空内容展开，便于长文本页面滑动
   assert.match(source, /autoExpandedRef/)
   assert.match(source, /!String\(data\.soul \?\? ''\)\.trim\(\)/)
   assert.match(source, /className: 'ta-textarea ta-textarea--tall'/)
-})
-
-test('人设页表达章节迁移：只预览并追加到草稿，不自动改写 SOUL', () => {
-  assert.match(source, /data\.expression/)
-  assert.match(source, /missingExpression/)
-  assert.match(source, /补充到草稿/)
-  assert.match(source, /不会自动改写/)
-  assert.match(source, /已追加到草稿/)
-  assert.match(source, /missingExpression\.map/)
 })
