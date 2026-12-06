@@ -13,6 +13,8 @@ import { acquireMaintenanceLock } from '../src/host/maintenance/lock.js'
 import { readSessionCursors } from '../src/host/maintenance/cursors.js'
 import { todayText } from '../src/host/storage/index.js'
 import { listReviewPrompts, writeReviewPrompt } from '../src/host/maintenance/review-prompts.js'
+import { readTaskProfile, writeTaskProfile } from '../src/host/tasks/profiles.js'
+import { ensureHome } from '../src/host/settings/home.js'
 
 const RUN_DATE = '2026-12-04'
 const NOW = Date.UTC(2026, 11, 4, 15, 5, 0) // 23:05 +08:00
@@ -385,6 +387,70 @@ test('按目标运行只写选中项，不推进每日/周更状态，也不推�
   assert.equal(stages.recent.status, 'skipped')
   assert.equal(stages.self.status, 'ok')
   assert.equal(stages.user.status, 'skipped')
+})
+
+test('回顾素材选择器实际决定判断/写作收到的素材', async () => {
+  const { home, config, engine, calls } = fixture()
+  ensureHome(home)
+  writeFileSync(join(home, 'notes/note.md'), '笔记里的新素材\n')
+  const before = readTaskProfile(config, 'review.recent')
+  writeTaskProfile(config, 'review.recent', {
+    types: ['note'],
+    maxChars: 2000,
+  }, { revision: before.revision })
+
+  engine.runNow({ nowMs: NOW })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  const judgment = calls.find(call => call.stage === 'recent:judgment')
+  assert.match(judgment.inputFull, /笔记里的新素材/)
+  assert.doesNotMatch(judgment.inputFull, /今天想整理旧书/)
+  const writing = calls.find(call => call.stage === 'recent:writing')
+  assert.match(writing.inputFull, /笔记里的新素材/)
+})
+
+test('日记素材选择器决定日记阶段收到的素材', async () => {
+  const { home, config, engine, calls } = fixture()
+  ensureHome(home)
+  writeFileSync(join(home, 'notes/note.md'), '日记只应看到这条笔记\n')
+  const before = readTaskProfile(config, 'diary')
+  writeTaskProfile(config, 'diary', {
+    types: ['note'],
+    maxChars: 2000,
+  }, { revision: before.revision })
+
+  engine.runNow({ nowMs: NOW })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  const diary = calls.find(call => call.stage === 'diary')
+  assert.match(diary.inputFull, /日记只应看到这条笔记/)
+  assert.doesNotMatch(diary.inputFull, /今天想整理旧书/)
+})
+
+test('情绪素材方案 days7 会使用窗口内旧 appraisal 并运行情绪阶段', async () => {
+  const { home, config, engine, calls } = fixture()
+  ensureHome(home)
+  writeFileSync(join(home, 'state/appraisals.jsonl'), [
+    JSON.stringify({
+      id: 'appraisal:old',
+      at: '2026-12-03T10:00:00+08:00',
+      event: '昨天留下的情绪',
+      why: '还在影响今天',
+      label: '余波',
+      valence: -0.2,
+      energy: 0.5,
+      attention: 0.7,
+    }),
+  ].join('\n') + '\n')
+  const before = readTaskProfile(config, 'review.emotion')
+  writeTaskProfile(config, 'review.emotion', { timeRange: 'days7' }, { revision: before.revision })
+
+  engine.runNow({ nowMs: NOW })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  const stage = readRuns(config)[0].stages.find(item => item.stage === 'emotion')
+  assert.equal(stage.status, 'ok')
+  assert.ok(calls.some(call => call.stage === 'emotion'))
 })
 
 test('按目标运行日记只写 diary', async () => {

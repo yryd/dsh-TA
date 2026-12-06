@@ -34,20 +34,25 @@ export async function waitForOuting({ config, now, maxWaitMs, pollMs, signal }) 
   return 'outing-active'
 }
 
-export async function runEmotion({ config, llm, runId, runDate, controller, nowMs, prompts }) {
+export async function runEmotion({
+  config, llm, runId, runDate, controller, nowMs, prompts, appraisalMaterials = null,
+}) {
   const currentMood = readMood(config, nowMs)
-  const appraisals = readAppraisals(config)
+  const rawAppraisals = readAppraisals(config)
     .filter(item => localDateText(config, Date.parse(item.at ?? '')) === runDate)
-    .map(item => `- ${item.label}（${item.valence}，能量 ${item.energy}，注意力 ${item.attention}）：${item.event}；${item.why}`)
-    .join('\n')
+  const appraisals = Array.isArray(appraisalMaterials)
+    ? appraisalMaterials.map(material => `- ${material.text}`).join('\n')
+    : rawAppraisals
+      .map(item => `- ${item.label}（${item.valence}，能量 ${item.energy}，注意力 ${item.attention}）：${item.event}；${item.why}`)
+      .join('\n')
   const result = await llm.call({
     runId, stage: 'emotion', system: prompts.systems.emotion,
     input: emotionPrompt({ currentMood, appraisals }), maxTokens: 600, timeoutMs: 30_000,
     signal: controller.signal,
   })
-  const sourceIds = readAppraisals(config)
-    .filter(item => localDateText(config, Date.parse(item.at ?? '')) === runDate)
-    .map(item => item.id)
+  const sourceIds = Array.isArray(appraisalMaterials)
+    ? appraisalMaterials.map(material => material.id)
+    : rawAppraisals.map(item => item.id)
   if (!result.ok) {
     return {
       stage: 'emotion', target: 'state/mood.json', status: 'failed', decision: null,

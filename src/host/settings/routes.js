@@ -34,6 +34,9 @@ import {
   resetOutingPrompt,
   writeOutingPrompt,
 } from '../outing/prompts.js'
+import { readTaskDetail, readTaskList } from '../tasks/view.js'
+import { resetTaskProfile, writeTaskProfile } from '../tasks/profiles.js'
+import { readTaskPreview } from '../tasks/preview.js'
 import { isTaHome } from './home.js'
 
 export const ROOT = '/api/dsh-ta'
@@ -191,6 +194,49 @@ const ROUTES = [
         ? readHistory(host.config)
         : [],
     }),
+  },
+  {
+    pattern: /^\/tasks$/,
+    allow: ['GET'],
+    run: host => readTaskList(host.config),
+  },
+  {
+    pattern: /^\/tasks\/profiles\/([^/]+)$/,
+    allow: ['PUT'],
+    run: (host, { body, params }) => {
+      const key = promptId(params[0])
+      return promptWrite(host, () => writeTaskProfile(host.config, key, body?.profile, {
+        revision: body?.revision,
+      }))
+    },
+  },
+  {
+    pattern: /^\/tasks\/profiles\/([^/]+)\/reset$/,
+    allow: ['POST'],
+    run: (host, { body, params }) => {
+      const key = promptId(params[0])
+      return promptWrite(host, () => resetTaskProfile(host.config, key, { revision: body?.revision }))
+    },
+  },
+  {
+    pattern: /^\/tasks\/([^/]+)\/preview$/,
+    allow: ['GET', 'POST'],
+    run: async (host, { method, body, params }) => {
+      const preview = await readTaskPreview(host, promptId(params[0]), {
+        mode: method === 'POST' && body?.mode === 'actual' ? 'actual' : 'sample',
+      })
+      if (!preview) throw new SettingsError(404, 'TASK_NOT_FOUND', '没有这个任务')
+      return preview
+    },
+  },
+  {
+    pattern: /^\/tasks\/([^/]+)$/,
+    allow: ['GET'],
+    run: (host, { params }) => {
+      const detail = readTaskDetail(host.config, promptId(params[0]))
+      if (!detail) throw new SettingsError(404, 'TASK_NOT_FOUND', '没有这个任务')
+      return detail
+    },
   },
   {
     pattern: /^\/persona$/,

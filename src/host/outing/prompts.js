@@ -29,7 +29,7 @@ export const OUTING_PROMPT_GROUPS = [
   },
 ]
 
-const HISTORY_HEADER = '最近三次出门：'
+const HISTORY_HEADER = '最近几次出门：'
 const RECORD_CONTRACT = [
   '记录契约（不可编辑）：',
   '- ta_outing_finish 必须包含 seen（看到）与 judgment（我的判断）；followups 可选，会写入 inbox。',
@@ -130,7 +130,7 @@ function contractOf(entry) {
 function historyLines(history) {
   const rows = (Array.isArray(history) ? history : [])
     .filter(item => item && item.keyword)
-    .slice(0, 3)
+    .slice(0, 10)
     .map(item => `- ${item.date || '日期未知'} · ${item.keyword}${item.followup ? ` · 跟进：${item.followup}` : ''}`)
   return rows.length > 0 ? rows.join('\n') : '-（还没有出门记录，可以选一个你真正想看的主题）'
 }

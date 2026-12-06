@@ -14,6 +14,7 @@ import { outingScene } from '../scenes.js'
 import { readMaintenanceLock } from '../maintenance/lock.js'
 import { generateSeedCandidates } from './seeds/index.js'
 import { recentOutings } from './history.js'
+import { readTaskProfile } from '../tasks/profiles.js'
 import {
   ensurePlan, markPlanFinished, markPlanRunning, planAtReached, planWindowEnded, readPlan,
   resolveDirection, updatePlan,
@@ -219,7 +220,8 @@ export async function runScheduledOuting(ctx, config, {
   }
   let direction = resolveDirection(config, current, { random })
   direction = await expandRandom(config, { plan: current, direction, now, random, signal })
-  const history = direction.source === 'memory' ? recentOutings(config, 3) : []
+  const historyCount = readTaskProfile(config, 'outing')?.profile?.historyCount ?? 3
+  const history = direction.source === 'memory' ? recentOutings(config, historyCount) : []
   const scene = outingScene({
     mode: direction.mode,
     source: direction.source,
@@ -294,7 +296,8 @@ export async function runOutingNow(ctx, config, {
       signal,
     })
   }
-  const history = direction.source === 'memory' ? recentOutings(config, 3) : []
+  const historyCount = readTaskProfile(config, 'outing')?.profile?.historyCount ?? 3
+  const history = direction.source === 'memory' ? recentOutings(config, historyCount) : []
   const scene = outingScene({
     mode: direction.mode,
     source: direction.source,

@@ -15,6 +15,7 @@ import { collectOutingMaterials } from '../src/host/maintenance/collect.js'
 import { appendUsageRecord } from '../src/host/usage/ledger.js'
 import { emptyConsumption, markConsumed, writeConsumption } from '../src/host/maintenance/consumption.js'
 import { todayText } from '../src/host/storage/index.js'
+import { composeOutingScene } from '../src/host/outing/prompts.js'
 
 function configFor(dir) {
   return normalizeConfig({ taHome: dir, timezone: 'Asia/Shanghai' })
@@ -396,4 +397,17 @@ test('同一天同一关键词的 inbox 不互相覆盖', () => {
   assert.equal(readFileSync(join(dir, 'inbox', first.split('/').at(-1)), 'utf8').trim(), '跟进一')
   assert.equal(readFileSync(join(dir, 'inbox', second.split('/').at(-1)), 'utf8').trim(), '跟进二')
   assert.equal(readHistory(config)[0].followup, '跟进二')
+})
+
+test('深入场景按实际传入的历史条数渲染，不截断为 3', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-outing-history-'))
+  const config = configFor(dir)
+  const history = Array.from({ length: 5 }, (_, index) => ({
+    date: `2026-12-0${index + 1}`,
+    keyword: `历史-${index + 1}`,
+  }))
+  const scene = composeOutingScene(config, 'deepen', { history })
+  assert.match(scene, /最近几次出门/)
+  assert.equal((scene.match(/^- 2026-12/gm) ?? []).length, 5)
+  assert.match(scene, /历史-5/)
 })

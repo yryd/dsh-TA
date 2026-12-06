@@ -90,6 +90,30 @@ test('聊天素材按会话×本地日切片，并推进游标', async () => {
   assert.equal(result.cursors.sessions.s1.lastSeq, 2)
 })
 
+test('readEvent 失败时不推进游标到失败位置之后', async () => {
+  const { config } = fixture()
+  const t0 = Date.UTC(2026, 11, 4, 1, 0, 0)
+  const events = [
+    messageEvent(1, t0, 'user', '第一条'),
+    messageEvent(2, t0 + 60_000, 'assistant', '第二条'),
+    messageEvent(3, t0 + 120_000, 'user', '第三条'),
+  ]
+  const query = fakeQuery({
+    sessions: [{ id: 's1', cwd: config.taHome, agentPreset: 'ta' }],
+    eventsBySession: { s1: events },
+  })
+  const readEvent = query.readEvent.bind(query)
+  query.readEvent = async ({ sessionId, seq }) => {
+    if (seq === 2) throw new Error('temporary read failure')
+    return readEvent({ sessionId, seq })
+  }
+  const result = await collectChatMaterials({
+    config, query, cursors: { version: 1, sessions: {} }, consumption: emptyConsumption(), runDate: RUN_DATE,
+  })
+  assert.equal(result.cursors.sessions.s1.lastSeq, 1)
+  assert.ok(result.warnings.some(line => line.includes('#2')))
+})
+
 test('已消费素材仍进候选，但带 consumedFor', async () => {
   const { config } = fixture()
   const events = [messageEvent(1, Date.UTC(2026, 11, 4, 1, 0, 0), 'user', '记住我喜欢青绿色')]
@@ -207,15 +231,21 @@ test('文件素材：出门、笔记、纠正、情绪', () => {
     JSON.stringify({ id: 'appraisal:2', at: '2026-12-01T10:00:00+08:00', event: '更早的事', why: '旧的' }),
   ].join('\n'))
 
-  const outings = collectOutingMaterials(config, { runDate: RUN_DATE })
+  const consumption = emptyConsumption()
+  markConsumed(consumption, 'outing:outing-1', 'diary/2026-12-04.md')
+  const outings = collectOutingMaterials(config, { runDate: RUN_DATE, consumption })
   assert.equal(outings.length, 1)
   assert.equal(outings[0].id, 'outing:outing-1')
   assert.equal(outings[0].untrusted, true)
+  assert.deepEqual(outings[0].consumedFor, ['diary/2026-12-04.md'])
 
-  const notes = collectNoteMaterials(config)
+  const initialNotes = collectNoteMaterials(config)
+  markConsumed(consumption, initialNotes[0].id, 'RECENT-MEMORY.md')
+  const notes = collectNoteMaterials(config, { consumption })
   assert.equal(notes.length, 1)
   assert.match(notes[0].text, /note-99/)
   assert.doesNotMatch(notes[0].text, /note-0\n/)
+  assert.deepEqual(notes[0].consumedFor, ['RECENT-MEMORY.md'])
 
   const corrections = collectCorrectionMaterials(config)
   assert.deepEqual(corrections.map(item => item.id), ['correction:1'])

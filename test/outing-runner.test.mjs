@@ -6,9 +6,10 @@ import { join } from 'node:path'
 import { normalizeConfig } from '../src/host/config.js'
 import { ensureHome } from '../src/host/settings/home.js'
 import {
-  ensurePlan, readOutingActive, readPlan, readOutingState, setTodayKeyword, startOuting, writeOutingState,
+  ensurePlan, finishOuting, readOutingActive, readPlan, readOutingState, setTodayKeyword, startOuting, writeOutingState,
 } from '../src/host/outing/index.js'
 import { runOutingNow, runScheduledOuting } from '../src/host/outing/runner.js'
+import { readTaskProfile, writeTaskProfile } from '../src/host/tasks/profiles.js'
 
 function makeWorld(extra = {}) {
   const root = mkdtempSync(join(tmpdir(), 'dsh-ta-outing-runner-'))
@@ -84,6 +85,30 @@ test('自动出门：今日额度为 0 时跳过并记计划 skipped', async t =
   assert.equal(result.reason, 'budget')
   assert.equal(readPlan(world.config).status, 'skipped')
   assert.equal(world.sessions.length, 0)
+})
+
+test('外出任务素材方案控制自动深入带入的历史条数', async t => {
+  const world = makeWorld({ outingDeepenWeight: 100 })
+  t.after(() => world.cleanup())
+  startOuting(world.config, { keyword: '较早的记录', mode: 'explore', source: 'given' })
+  finishOuting(world.config, { seen: '旧内容', judgment: '旧判断' })
+  startOuting(world.config, { keyword: '最近的记录', mode: 'explore', source: 'given' })
+  finishOuting(world.config, { seen: '新内容', judgment: '新判断' })
+
+  const before = readTaskProfile(world.config, 'outing')
+  writeTaskProfile(world.config, 'outing', { historyCount: 1 }, { revision: before.revision })
+  const plan = ensurePlan(world.config, { random: () => 0 })
+  const result = await runScheduledOuting(world.ctx, world.config, {
+    plan,
+    now: () => Date.now(),
+    random: () => 0,
+    logger: world.ctx.logger,
+  })
+  assert.equal(result.started, true)
+  const scene = world.sessions[0].followup.content[0].text
+  assert.match(scene, /模式：深入/)
+  assert.match(scene, /最近的记录/)
+  assert.doesNotMatch(scene, /较早的记录/)
 })
 
 test('现在出门不改变当天计划，关键词直接进 scene', async t => {

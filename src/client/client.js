@@ -744,6 +744,52 @@ window.__ModuleLoader__.load({
 .ta-fold{display:grid;gap:0;min-width:0}
 .ta-fold-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2,transparent);border-radius:12px;background:var(--dsw-alias-bg-layer-2,transparent);color:inherit;font:inherit;text-align:left;cursor:pointer;transition:border-color .2s,background .2s}
 .ta-fold-head:hover{border-color:var(--dsw-alias-border-l1,var(--dsw-alias-border-l2,transparent));background:var(--dsw-alias-bg-layer-1,transparent)}
+.ta-task-list{display:flex;flex-direction:column;gap:8px}
+.ta-task-row{border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:12px;background:var(--dsw-alias-bg-layer-2,transparent);overflow:hidden}
+.ta-task-row.is-open{border-color:var(--dsw-alias-brand-primary,var(--dsw-alias-border-l2,transparent))}
+.ta-task-row-head{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.ta-task-row-head:hover{background:var(--dsw-alias-bg-layer-1,transparent)}
+.ta-task-row-main{display:flex;flex-direction:column;gap:3px;flex:1 1 auto;min-width:0}
+.ta-task-row-title{font-size:13px;font-weight:650}
+.ta-task-row-mode{flex:0 0 auto;font-size:11px;color:var(--dsw-alias-label-secondary,inherit);opacity:.75}
+.ta-task-detail{padding:2px 14px 16px;border-top:1px solid var(--dsw-alias-border-l1,transparent)}
+.ta-task-meta{display:flex;gap:14px;flex-wrap:wrap;padding:10px 0;font-size:11.5px;color:var(--dsw-alias-label-secondary,inherit)}
+.ta-task-stages{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.ta-task-chip{display:inline-flex;gap:4px;padding:4px 8px;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:999px;font-size:11px;color:var(--dsw-alias-label-secondary,inherit)}
+.ta-task-group,.ta-task-material{padding:12px;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:12px;background:var(--dsw-alias-bg-layer-1,transparent);margin-bottom:10px}
+.ta-task-material>summary{list-style:none;cursor:pointer}
+.ta-task-material>summary::-webkit-details-marker{display:none}
+.ta-task-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:default}
+.ta-task-section-title{font-size:12.5px;font-weight:650}
+.ta-task-prompt{border-top:1px solid var(--dsw-alias-border-l1,transparent);padding:7px 0}
+.ta-task-prompt:first-of-type{border-top:0}
+.ta-task-prompt>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;font-size:12px;list-style:none}
+.ta-task-prompt>summary::-webkit-details-marker{display:none}
+.ta-task-prompt-items{display:flex;flex-direction:column;gap:4px;padding:7px 0 2px}
+.ta-task-prompt-item{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--dsw-alias-label-secondary,inherit)}
+.ta-task-prompt-name{min-width:0;overflow-wrap:anywhere}
+.ta-task-edit{margin-top:7px;height:28px;padding:0 10px;font-size:11.5px}
+.ta-task-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:9px 12px;margin:9px 0}
+.ta-task-types{display:flex;gap:8px;flex-wrap:wrap;padding:4px 0}
+.ta-task-check{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;white-space:nowrap}
+.ta-task-check input{width:auto;margin:0}
+.ta-task-actions,.ta-task-preview-bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.ta-task-message{margin:8px 0 0;font-size:12px;color:var(--dsw-alias-label-secondary,inherit)}
+.ta-task-warning{margin:6px 0;font-size:11.5px;color:var(--dsw-alias-state-warning-primary,inherit)}
+.ta-task-loading{padding:14px;font-size:12px;color:var(--dsw-alias-label-secondary,inherit)}
+.ta-task-preview{margin-top:12px;border-top:1px solid var(--dsw-alias-border-l1,transparent);padding-top:10px}
+.ta-task-preview-meta{display:flex;align-items:center;gap:8px;justify-content:space-between;margin-bottom:8px}
+.ta-task-sections{display:flex;flex-direction:column;gap:6px}
+.ta-task-stage{margin-top:9px;padding:9px;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:10px}
+.ta-task-stage-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.ta-task-stage-title{font-size:12px;font-weight:650}
+.ta-task-preview-section{border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:9px;background:var(--dsw-alias-bg-layer-2,transparent);overflow:hidden}
+.ta-task-preview-section>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;cursor:pointer;font-size:11.5px;list-style:none}
+.ta-task-preview-section>summary::-webkit-details-marker{display:none}
+.ta-task-role{font-size:10.5px;color:var(--dsw-alias-label-secondary,inherit);opacity:.8}
+.ta-task-pre{max-height:320px;overflow:auto;margin:0;padding:9px;border-top:1px solid var(--dsw-alias-border-l1,transparent);font:11px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.ta-task-empty{margin-top:8px;font-size:11px;color:var(--dsw-alias-label-secondary,inherit)}
+.ta-task-empty summary{cursor:pointer}
 .ta-fold-icon{display:grid;place-items:center;width:16px;height:16px;flex:none;color:var(--dsw-alias-label-tertiary,inherit)}
 .ta-fold-path{flex:1 1 180px;min-width:0;font-size:12.5px;overflow-wrap:anywhere}
 .ta-status-path{display:inline-flex;align-items:flex-start;gap:5px;min-width:0;max-width:100%;color:inherit}
@@ -3318,6 +3364,7 @@ window.__ModuleLoader__.load({
         h('button', {
           type: 'button',
           className: 'ta-fold-head',
+          'data-prompt-editor': 'review',
           'aria-expanded': expanded,
           onClick: () => setExpanded(value => !value),
         },
@@ -3643,6 +3690,7 @@ window.__ModuleLoader__.load({
         h('button', {
           type: 'button',
           className: 'ta-fold-head',
+          'data-prompt-editor': 'outing',
           'aria-expanded': expanded,
           onClick: () => setExpanded(value => !value),
         },
@@ -3652,6 +3700,439 @@ window.__ModuleLoader__.load({
         h('span', { className: 'ta-fold-action' }, expanded ? '收起' : '展开'),
         h('span', { className: 'ta-fold-chevron', 'aria-hidden': true }, expanded ? '▴' : '▾')),
         expanded ? h('div', { className: 'ta-fold-body' }, body()) : null)
+      }
+
+      function TaskCenterCard({ call, alive, homeReady, onDirtyChange }) {
+        const MATERIAL_OPTIONS = [
+          { id: 'chat', title: '聊天' },
+          { id: 'outing', title: '出门' },
+          { id: 'note', title: '笔记' },
+          { id: 'diary', title: '日记' },
+          { id: 'appraisal', title: '情绪' },
+          { id: 'correction', title: '纠正' },
+        ]
+        const sectionRoleLabel = role => ({
+          system: '系统',
+          input: '输入',
+          user: '情境',
+          tools: '工具',
+          contract: '契约',
+        }[role] ?? '内容')
+        const [list, setList] = React.useState({ phase: 'loading', data: null, error: '' })
+        const [openId, setOpenId] = React.useState('')
+        const [detail, setDetail] = React.useState({ phase: 'idle', data: null, error: '' })
+        const [drafts, setDrafts] = React.useState({})
+        const [preview, setPreview] = React.useState({ phase: 'idle', data: null, error: '', mode: '' })
+        const [busy, setBusy] = React.useState('')
+        const [message, setMessage] = React.useState('')
+        const generation = React.useRef(0)
+        const detailRef = React.useRef(0)
+        const previewRef = React.useRef(0)
+
+        const dirty = detail.phase === 'ready' && detail.data
+          ? Object.entries(drafts).some(([key, draft]) => {
+              const stage = detail.data.stages.find(item => item.materials?.key === key)
+              return Boolean(stage) && JSON.stringify(draft) !== JSON.stringify(stage.materials.profile)
+            })
+          : false
+
+        React.useEffect(() => {
+          onDirtyChange?.(dirty)
+          return () => onDirtyChange?.(false)
+        }, [dirty, onDirtyChange])
+
+        const loadList = React.useCallback(async () => {
+          const token = ++generation.current
+          try {
+            const data = await call('/tasks', { timeoutMs: 15000 })
+            if (alive.current && token === generation.current) {
+              setList({ phase: 'ready', data, error: '' })
+            }
+          } catch (cause) {
+            if (alive.current && token === generation.current) {
+              setList({ phase: 'failed', data: null, error: errorMessage(cause) })
+            }
+          }
+        }, [call, alive])
+
+        React.useEffect(() => {
+          void loadList()
+        }, [loadList])
+
+        async function loadDetail(id, { keepDrafts = false } = {}) {
+          if (!id) return
+          const token = ++detailRef.current
+          previewRef.current += 1
+          setDetail({ phase: 'loading', data: null, error: '' })
+          setPreview({ phase: 'idle', data: null, error: '', mode: '' })
+          try {
+            const data = await call(`/tasks/${encodeURIComponent(id)}`, { timeoutMs: 15000 })
+            const next = {}
+            for (const stage of data.stages) {
+              if (stage.materials) next[stage.materials.key] = { ...stage.materials.profile }
+            }
+            if (!alive.current || token !== detailRef.current) return
+            if (!keepDrafts) setDrafts(next)
+            setDetail({ phase: 'ready', data, error: '' })
+          } catch (cause) {
+            if (alive.current && token === detailRef.current) {
+              setDetail({ phase: 'failed', data: null, error: errorMessage(cause) })
+            }
+          }
+        }
+
+        function toggleTask(task) {
+          if (dirty && !window.confirm('当前任务有未保存的素材修改，切换后不会保留。继续？')) {
+            return
+          }
+          if (openId === task.id) {
+            detailRef.current += 1
+            previewRef.current += 1
+            setOpenId('')
+            setDetail({ phase: 'idle', data: null, error: '' })
+            setPreview({ phase: 'idle', data: null, error: '', mode: '' })
+            return
+          }
+          setOpenId(task.id)
+          setMessage('')
+          void loadDetail(task.id)
+        }
+
+        function updateDraft(key, patch) {
+          setDrafts(current => ({
+            ...current,
+            [key]: { ...(current[key] ?? {}), ...patch },
+          }))
+        }
+
+        async function saveProfile(key) {
+          if (!detail.data || busy) return
+          setBusy(key)
+          setMessage('')
+          try {
+            const saved = await call(`/tasks/profiles/${encodeURIComponent(key)}`, {
+              method: 'PUT',
+              body: { revision: detail.data.profileRevision, profile: drafts[key] },
+              timeoutMs: 15000,
+            })
+            setDrafts(current => ({ ...current, [key]: { ...saved.profile } }))
+            setDetail(current => {
+              if (current.phase !== 'ready' || !current.data) return current
+              const stages = current.data.stages.map(stage => stage.materials?.key === key
+                ? {
+                    ...stage,
+                    materials: {
+                      ...stage.materials,
+                      isCustom: saved.isCustom,
+                      profile: saved.profile,
+                      default: saved.default,
+                      revision: saved.revision,
+                    },
+                  }
+                : stage)
+              return {
+                phase: 'ready',
+                error: '',
+                data: { ...current.data, profileRevision: saved.revision, stages },
+              }
+            })
+            if (alive.current) setMessage('素材方案已保存，从下一次运行开始生效。')
+          } catch (cause) {
+            if (alive.current) {
+              setMessage(errorMessage(cause))
+              if (cause?.code === 'TASK_PROFILE_CONFLICT') {
+                await loadDetail(openId, { keepDrafts: true })
+                if (alive.current) setMessage('素材方案已被其他页面修改，已刷新版本；请确认后重新保存。')
+              }
+            }
+          } finally {
+            if (alive.current) setBusy('')
+          }
+        }
+
+        async function resetProfile(key) {
+          if (!detail.data || busy) return
+          setBusy(key)
+          setMessage('')
+          try {
+            const reset = await call(`/tasks/profiles/${encodeURIComponent(key)}/reset`, {
+              method: 'POST',
+              body: { revision: detail.data.profileRevision },
+              timeoutMs: 15000,
+            })
+            setDrafts(current => ({ ...current, [key]: { ...reset.profile } }))
+            setDetail(current => {
+              if (current.phase !== 'ready' || !current.data) return current
+              const stages = current.data.stages.map(stage => stage.materials?.key === key
+                ? {
+                    ...stage,
+                    materials: {
+                      ...stage.materials,
+                      isCustom: reset.isCustom,
+                      profile: reset.profile,
+                      default: reset.default,
+                      revision: reset.revision,
+                    },
+                  }
+                : stage)
+              return {
+                phase: 'ready',
+                error: '',
+                data: { ...current.data, profileRevision: reset.revision, stages },
+              }
+            })
+            if (alive.current) setMessage('已恢复默认素材方案。')
+          } catch (cause) {
+            if (alive.current) {
+              setMessage(errorMessage(cause))
+              if (cause?.code === 'TASK_PROFILE_CONFLICT') {
+                await loadDetail(openId, { keepDrafts: true })
+                if (alive.current) setMessage('素材方案已被其他页面修改，已刷新版本；请确认后重新保存。')
+              }
+            }
+          } finally {
+            if (alive.current) setBusy('')
+          }
+        }
+
+        async function runPreview(mode) {
+          if (!detail.data || busy) return
+          const token = ++previewRef.current
+          setBusy(`preview:${mode}`)
+          setPreview({ phase: 'loading', data: null, error: '', mode })
+          try {
+            const data = await call(`/tasks/${encodeURIComponent(openId)}/preview`, {
+              method: 'POST',
+              body: { mode },
+              timeoutMs: 30000,
+            })
+            if (alive.current && token === previewRef.current) {
+              setPreview({ phase: 'ready', data, error: '', mode })
+            }
+          } catch (cause) {
+            if (alive.current && token === previewRef.current) {
+              setPreview({ phase: 'failed', data: null, error: errorMessage(cause), mode })
+            }
+          } finally {
+            if (alive.current) setBusy('')
+          }
+        }
+
+        function goEdit(editor) {
+          const target = editor === 'review-prompts'
+            ? 'task-review-prompts'
+            : (editor === 'outing-prompts' ? 'task-outing-prompts' : '')
+          if (!target) {
+            setMessage(editor === 'persona' ? '人格与称呼在“人格”里编辑。' : '这个来源由程序维护，只读。')
+            return
+          }
+          const card = document.getElementById(target)
+          const toggle = card?.querySelector('[data-prompt-editor]')
+          if (toggle && toggle.getAttribute('aria-expanded') === 'false') toggle.click()
+          card?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        }
+
+        function materialEditor(entry) {
+          if (!entry) return null
+          const key = entry.key
+          const draft = drafts[key] ?? entry.profile
+          const profile = draft
+          const isOuting = key === 'outing'
+          const title = entry.title && !isOuting ? `素材选择 · ${entry.title}` : '素材选择'
+          const heading = h('div', { className: 'ta-task-section-head' },
+            h('span', { className: 'ta-task-section-title' }, title),
+            h('span', { className: `ta-prompt-state${entry.isCustom ? ' is-custom' : ''}` },
+              entry.isCustom ? '已修改' : '默认'))
+          const outgoingFields = h('div', { className: 'ta-task-fields' },
+            h(Field, { label: '带入最近几次出门' },
+              h('input', {
+                type: 'number', min: 1, max: 10, value: profile.historyCount ?? 3,
+                onChange: event => updateDraft(key, { historyCount: Number(event.target.value) }),
+              })))
+          const regularFields = h('div', { className: 'ta-task-fields' },
+            h(Field, { label: '时间范围' },
+              h('select', {
+                value: profile.timeRange ?? 'day',
+                onChange: event => updateDraft(key, { timeRange: event.target.value }),
+              },
+              h('option', { value: 'day' }, '当天'),
+              h('option', { value: 'days7' }, '最近 7 天'),
+              h('option', { value: 'all' }, '全部已收集（近 7 天）'))),
+            h(Field, { label: '素材类型' },
+              h('div', { className: 'ta-task-types' },
+                MATERIAL_OPTIONS.map(option => h('label', { key: option.id, className: 'ta-task-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: Array.isArray(profile.types) && profile.types.includes(option.id),
+                    onChange: event => {
+                      const next = new Set(Array.isArray(profile.types) ? profile.types : [])
+                      if (event.target.checked) next.add(option.id)
+                      else next.delete(option.id)
+                      updateDraft(key, { types: [...next] })
+                    },
+                  }),
+                  option.title)))),
+            h(Field, { label: '已消费素材' },
+              h('label', { className: 'ta-task-check' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: profile.includeConsumed !== false,
+                  onChange: event => updateDraft(key, { includeConsumed: event.target.checked }),
+                }),
+                '作为背景带入')),
+            h(Field, { label: '字数上限' },
+              h('input', {
+                type: 'number', min: 1000, max: 12000, step: 500, value: profile.maxChars ?? 12000,
+                onChange: event => updateDraft(key, { maxChars: Number(event.target.value) }),
+              })))
+          const actions = h('div', { className: 'ta-task-actions' },
+            h('button', {
+              type: 'button', className: 'ta-btn ta-btn--primary', disabled: Boolean(busy),
+              onClick: () => { void saveProfile(key) },
+            }, busy === key ? '保存中…' : '保存素材方案'),
+            h('button', {
+              type: 'button', className: 'ta-btn', disabled: Boolean(busy),
+              onClick: () => { void resetProfile(key) },
+            }, '恢复默认'))
+          const defaultDetails = entry.default
+            ? h('details', { className: 'ta-task-empty' },
+                h('summary', null, '默认方案'),
+                h('pre', { className: 'ta-task-pre' }, JSON.stringify(entry.default, null, 2)))
+            : null
+          return h('details', { className: 'ta-task-material', key: `material-${key}` },
+            h('summary', { className: 'ta-task-material-summary' }, heading),
+            entry.hint ? h('p', { className: 'ta-hint' }, entry.hint) : null,
+            isOuting ? outgoingFields : regularFields,
+            actions,
+            h('p', { className: 'ta-hint' },
+              '时间范围作用于本次运行已收集的素材（最多近 7 天）；笔记文件总是带入当前内容，工作区与网页由工具读取。'),
+            defaultDetails)
+        }
+
+        function previewSection(item) {
+          return h('details', { className: 'ta-task-preview-section', key: item.id },
+            h('summary', null,
+              h('span', null, item.title),
+              h('span', { className: 'ta-task-role' }, sectionRoleLabel(item.role))),
+            h('pre', { className: 'ta-task-pre' }, item.text))
+        }
+
+        function renderPreview(data) {
+          return h('div', { className: 'ta-task-preview' },
+            h('div', { className: 'ta-task-preview-meta' },
+              h(Badge, { tone: data.mode === 'actual' ? 'business' : 'idle' },
+                data.mode === 'actual' ? '当前数据' : '样例'),
+              h('span', { className: 'ta-hint' }, `${data.stats?.chars ?? 0} 字`)),
+            (data.warnings ?? []).map(warning => h('p', { className: 'ta-task-warning', key: warning }, warning)),
+            h('div', { className: 'ta-task-sections' }, (data.sections ?? []).map(previewSection)),
+            (data.stages ?? []).map(stage => h('div', { className: 'ta-task-stage', key: stage.id },
+              h('div', { className: 'ta-task-stage-head' },
+                h('span', { className: 'ta-task-stage-title' }, stage.title),
+                h('span', { className: 'ta-hint' }, stage.kind === 'judgment-writing'
+                  ? '判断 → 写作'
+                  : (stage.optional === 'weekly' ? '每周整理' : (stage.optional ? '可选阶段' : '单阶段')))),
+              (stage.sections ?? []).map(previewSection))))
+        }
+
+        function renderDetail() {
+          if (detail.phase === 'loading') return h('div', { className: 'ta-task-loading' }, '正在读取任务…')
+          if (detail.phase === 'failed') return h('div', { className: 'ta-task-loading' }, detail.error)
+          if (detail.phase !== 'ready' || !detail.data) return null
+          const data = detail.data
+          const materialStages = []
+          const seen = new Set()
+          for (const stage of data.stages) {
+            if (!stage.materials || seen.has(stage.materials.key)) continue
+            seen.add(stage.materials.key)
+            materialStages.push({ ...stage.materials, title: stage.title })
+          }
+          const promptRows = data.prompts.map(prompt => {
+            const items = prompt.items.length > 0
+              ? h('div', { className: 'ta-task-prompt-items' },
+                  prompt.items.map(item => h('div', { className: 'ta-task-prompt-item', key: item.id },
+                    h('span', { className: 'ta-task-prompt-name' }, item.title),
+                    h('span', { className: 'ta-hint' },
+                      ` ${item.chars ?? 0}/${item.maxChars ?? '?'} 字${item.exists === false ? ' · 空' : ''}`))))
+              : null
+            const edit = prompt.editable
+              ? h('button', {
+                  type: 'button', className: 'ta-btn ta-task-edit',
+                  onClick: () => goEdit(prompt.editor),
+                }, prompt.editor === 'persona' ? '去人格设置' : '去编辑')
+              : null
+            return h('details', { className: 'ta-task-prompt', key: prompt.id },
+              h('summary', null,
+                h('span', null, prompt.title),
+                h('span', { className: `ta-prompt-state${prompt.editable ? ' is-custom' : ''}` },
+                  prompt.editable ? '可编辑' : '只读')),
+              items,
+              edit)
+          })
+          const promptGroup = h('div', { className: 'ta-task-group' },
+            h('div', { className: 'ta-task-section-head' },
+              h('span', { className: 'ta-task-section-title' }, '提示词来源'),
+              h('span', { className: 'ta-hint' }, '契约/工具/结构只读')),
+            promptRows)
+          const materials = materialStages.length > 0
+            ? materialStages.map(entry => materialEditor(entry))
+            : h('p', { className: 'ta-hint' }, data.materials.hint || '本任务不预注入素材。')
+          const previewBar = h('div', { className: 'ta-task-preview-bar' },
+            h('button', {
+              type: 'button', className: 'ta-btn ta-btn--primary', disabled: Boolean(busy),
+              onClick: () => { void runPreview('sample') },
+            }, busy === 'preview:sample' ? '拼装中…' : '样例拼装'),
+            h('button', {
+              type: 'button', className: 'ta-btn', disabled: Boolean(busy),
+              onClick: () => { void runPreview('actual') },
+            }, busy === 'preview:actual' ? '读取中…' : '当前数据拼装'))
+          return h('div', { className: 'ta-task-detail' },
+            data.task.description ? h('p', { className: 'ta-hint' }, data.task.description) : null,
+            h('div', { className: 'ta-task-meta' },
+              h('span', null, `触发：${data.task.trigger}`),
+              h('span', null, `执行：${data.task.executor === 'ta-session' ? 'Ta 会话' : '直调模型'}`)),
+            h('div', { className: 'ta-task-meta' },
+              h('span', null, `输出：${(data.outputs ?? []).join(' / ') || '无文件'}`),
+              h('span', null, `工具：${(data.tools ?? []).join(' / ') || '无（直调模型）'}`)),
+            (data.task.modes ?? []).length > 0
+              ? h('div', { className: 'ta-task-stages' },
+                  data.task.modes.map(mode => h('span', { className: 'ta-task-chip', key: mode.id }, mode.title)))
+              : null,
+            h('div', { className: 'ta-task-stages' },
+              data.task.stages.map(stage => h('span', { className: 'ta-task-chip', key: stage.id },
+                stage.title,
+                stage.kind === 'judgment-writing' ? ' · 判断→写作' : '',
+                stage.optional === 'weekly' ? ' · 每周整理' : (stage.optional ? ' · 可选' : '')))),
+            promptGroup,
+            materials,
+            previewBar,
+            message ? h('p', { className: 'ta-task-message' }, message) : null,
+            preview.phase === 'loading' ? h('div', { className: 'ta-task-loading' }, '正在拼装实际提示词…') : null,
+            preview.phase === 'failed' ? h('div', { className: 'ta-task-loading' }, preview.error) : null,
+            preview.phase === 'ready' && preview.data ? renderPreview(preview.data) : null)
+        }
+
+        return h(Card, {
+          title: '任务与素材',
+          description: '5 个任务统一看定义、提示词来源、素材选择和实际拼装；素材方案只影响预注入素材。',
+          badge: h(Badge, { tone: homeReady ? 'business' : 'idle' }, homeReady ? '5 个任务' : '待初始化'),
+        },
+        list.phase === 'loading' ? h('div', { className: 'ta-task-loading' }, '正在读取任务…') : null,
+        list.phase === 'failed' ? h(Notice, { tone: 'warn' }, list.error) : null,
+        list.phase === 'ready' && list.data
+          ? h('div', { className: 'ta-task-list' },
+              list.data.tasks.map(task => h('div', { className: `ta-task-row${openId === task.id ? ' is-open' : ''}`, key: task.id },
+                h('button', {
+                  type: 'button', className: 'ta-task-row-head',
+                  'aria-expanded': openId === task.id,
+                  onClick: () => toggleTask(task),
+                },
+                h('span', { className: 'ta-task-row-main' },
+                  h('span', { className: 'ta-task-row-title' }, task.title),
+                  h('span', { className: 'ta-hint' }, task.trigger)),
+                h('span', { className: 'ta-task-row-mode' }, task.executor === 'ta-session' ? 'Ta 会话' : '直调'),
+                h('span', { className: 'ta-prompt-chevron', 'aria-hidden': true }, openId === task.id ? '▴' : '▾')),
+                openId === task.id ? renderDetail() : null)))
+          : null)
       }
 
       function OutingCard({ config, call, alive }) {
@@ -3985,7 +4466,7 @@ window.__ModuleLoader__.load({
 
       function AdvancedPage({
         config, status, call, alive, onDirtyChange, promptDirty,
-        onReviewPromptsDirty, onOutingPromptsDirty,
+        onReviewPromptsDirty, onOutingPromptsDirty, onTaskCenterDirty,
       }) {
         const draft = config.draft
         const ready = config.phase === 'ready' && Boolean(draft)
@@ -4138,18 +4619,26 @@ window.__ModuleLoader__.load({
             status,
             config,
           }),
-          h(ReviewPromptsCard, {
+          h(TaskCenterCard, {
             call,
             alive,
             homeReady: Boolean(status && status.initialized),
-            onDirtyChange: onReviewPromptsDirty,
+            onDirtyChange: onTaskCenterDirty,
           }),
-          h(OutingPromptsCard, {
-            call,
-            alive,
-            homeReady: Boolean(status && status.initialized),
-            onDirtyChange: onOutingPromptsDirty,
-          }),
+          h('div', { id: 'task-review-prompts' },
+            h(ReviewPromptsCard, {
+              call,
+              alive,
+              homeReady: Boolean(status && status.initialized),
+              onDirtyChange: onReviewPromptsDirty,
+            })),
+          h('div', { id: 'task-outing-prompts' },
+            h(OutingPromptsCard, {
+              call,
+              alive,
+              homeReady: Boolean(status && status.initialized),
+              onDirtyChange: onOutingPromptsDirty,
+            })),
           config.phase === 'unavailable'
             ? h(Notice, {
                 tone: 'warn',
@@ -4426,6 +4915,7 @@ window.__ModuleLoader__.load({
         const [advancedConfigDirty, setAdvancedConfigDirty] = React.useState(false)
         const [reviewPromptsDirty, setReviewPromptsDirty] = React.useState(false)
         const [outingPromptsDirty, setOutingPromptsDirty] = React.useState(false)
+        const [taskCenterDirty, setTaskCenterDirty] = React.useState(false)
         const [operationBusy, setOperationBusy] = React.useState(false)
         const [dirtyMap, setDirtyMap] = React.useState({ soul: false })
         const configTabForm = useConfigForm(configForms)
@@ -4474,7 +4964,7 @@ window.__ModuleLoader__.load({
         const lifecycleBusy = Boolean(status && status.lifecycle === 'reincarnating')
         const blocked = operationBusy || lifecycleBusy
         const personaDirty = Boolean(dirtyMap.soul)
-        const advancedDirty = advancedConfigDirty || reviewPromptsDirty || outingPromptsDirty
+        const advancedDirty = advancedConfigDirty || reviewPromptsDirty || outingPromptsDirty || taskCenterDirty
 
         function changeTab(next) {
           if (tab === 'advanced' && next !== 'advanced' && advancedDirty
@@ -4549,9 +5039,10 @@ window.__ModuleLoader__.load({
               call,
               alive,
               onDirtyChange: setAdvancedConfigDirty,
-              promptDirty: reviewPromptsDirty || outingPromptsDirty,
+              promptDirty: reviewPromptsDirty || outingPromptsDirty || taskCenterDirty,
               onReviewPromptsDirty: setReviewPromptsDirty,
               onOutingPromptsDirty: setOutingPromptsDirty,
+              onTaskCenterDirty: setTaskCenterDirty,
             })))
       }
 

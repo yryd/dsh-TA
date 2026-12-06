@@ -7,7 +7,7 @@
  */
 
 import { localDateText, startOfLocalDay, zonedIso } from '../storage/index.js'
-import { addNote, appraisalCountForDay } from '../state/index.js'
+import { addNote } from '../state/index.js'
 import { calculateCost, loadPricing } from '../usage/pricing.js'
 import { imModeFor } from '../settings/im.js'
 import { readCore, runDiary, runEmotion, updateTarget, waitForOuting } from './stages.js'
@@ -24,6 +24,7 @@ import {
   weeklyDue, writeMaintenanceState,
 } from './state.js'
 import { appendRun } from './runs.js'
+import { readTaskProfile, selectTaskMaterials } from '../tasks/profiles.js'
 
 export const REVIEW_TARGETS = ['emotion', 'diary', 'recent', 'self', 'user']
 const HOUR_MS = 3_600_000
@@ -276,7 +277,7 @@ export class MaintenanceEngine {
           nowMs,
           runDate,
           imMode,
-          weekly: weeklyPlanned,
+          weekly: false,
         })
         run.materials = collection.materials.map(material => ({
           id: material.id,
@@ -305,31 +306,78 @@ export class MaintenanceEngine {
 
       if (!collectFailed && collection) {
         const materials = collection.materials
-        const materialsText = formatMaterialsForPrompt(materials)
+        const profiles = {
+          emotion: readTaskProfile(config, 'review.emotion')?.profile,
+          recent: readTaskProfile(config, 'review.recent')?.profile,
+          self: readTaskProfile(config, 'review.self')?.profile,
+          user: readTaskProfile(config, 'review.user')?.profile,
+          diary: readTaskProfile(config, 'diary')?.profile,
+        }
+        const needsWide = weeklyPlanned
+          || (selected('recent') && profiles.recent?.timeRange !== 'day')
+          || (selected('emotion') && profiles.emotion?.timeRange !== 'day')
+          || (selected('diary') && profiles.diary?.timeRange !== 'day')
+          || (weeklyPlanned && (selected('self') || selected('user')))
+        let wideMaterials = materials
+        let wideFailed = false
+        if (needsWide) {
+          try {
+            const wide = await collectAllMaterials({
+              config,
+              query: this.ctx?.get?.('sessionQuery'),
+              cursors: collection.cursors,
+              consumption,
+              nowMs,
+              runDate,
+              imMode,
+              windowDays: 7,
+              useCursors: false,
+              advanceCursors: false,
+              weekly: false,
+            })
+            wideMaterials = wide.materials
+          } catch (error) {
+            wideFailed = true
+            this.warn(`周更素材收集失败，改用当天素材：${describe(error)}`)
+          }
+        }
+        const poolFor = (key, profile) => profile?.timeRange === 'day' ? materials : wideMaterials
+        const recentMaterials = selectTaskMaterials(config, 'review.recent', poolFor('review.recent', profiles.recent), { runDate })
+        const diaryMaterials = selectTaskMaterials(config, 'diary', poolFor('diary', profiles.diary), { runDate })
+        const recentTextForTarget = formatMaterialsForPrompt(recentMaterials)
+        const diaryText = formatMaterialsForPrompt(diaryMaterials)
         const soulText = readCore(config, 'SOUL.md')
         const recentText = readCore(config, 'RECENT-MEMORY.md')
         const soulValue = soulValueSection(soulText)
         const outingSuffix = outingNote ? '\n注意：辖区 outing 尚未结束，今天出门记录可能不完整。' : ''
 
-        // emotion：只有当天有 appraisal 才跑
+        // emotion：只有选中窗口内存在 appraisal 素材才跑
         if (!selected('emotion')) {
           skippedForSelection('emotion', 'state/mood.json')
-        } else if (appraisalCountForDay(config, runDate) > 0) {
-          addStage(await runEmotion({ config, llm: this.llm, runId, runDate, controller, nowMs, prompts }))
         } else {
-          addStage({
-            stage: 'emotion', target: 'state/mood.json', status: 'skipped', decision: null,
-            artifact: null, sourceIds: [], error: null, usage: null, reason: 'no-appraisal',
-          })
+          const emotionMaterials = selectTaskMaterials(
+            config, 'review.emotion', poolFor('review.emotion', profiles.emotion), { runDate },
+          )
+          if (emotionMaterials.length === 0) {
+            addStage({
+              stage: 'emotion', target: 'state/mood.json', status: 'skipped', decision: null,
+              artifact: null, sourceIds: [], error: null, usage: null, reason: 'no-materials',
+            })
+          } else {
+            addStage(await runEmotion({
+              config, llm: this.llm, runId, runDate, controller, nowMs, prompts,
+              appraisalMaterials: emotionMaterials,
+            }))
+          }
         }
 
         // diary：有当天素材才跑
-        const diaryMaterials = materials.filter(material => ['chat', 'outing', 'note'].includes(material.kind))
         if (!selected('diary')) {
           skippedForSelection('diary', `diary/${runDate}.md`)
         } else if (diaryMaterials.length > 0) {
           addStage(await runDiary({
-            config, llm: this.llm, runId, runDate, controller, nowMs, materials, materialsText, soulText, recentText, outingSuffix,
+            config, llm: this.llm, runId, runDate, controller, nowMs,
+            materials: diaryMaterials, materialsText: diaryText, soulText, recentText, outingSuffix,
             prompts,
           }))
         } else {
@@ -340,53 +388,122 @@ export class MaintenanceEngine {
         }
 
         // recent：每天判断一次
-        if (selected('recent')) {
+        if (!selected('recent')) {
+          skippedForSelection('recent', prompts.specs.recent.path)
+        } else if (recentMaterials.length === 0) {
+          addStage({
+            stage: 'recent',
+            target: prompts.specs.recent.path,
+            status: 'skipped',
+            decision: null,
+            artifact: null,
+            sourceIds: [],
+            error: null,
+            usage: null,
+            reason: 'no-materials',
+          })
+        } else {
           addStage(await updateTarget({
             config, llm: this.llm,
             spec: prompts.specs.recent,
-            materials,
+            materials: recentMaterials,
             soulValue,
             recentText,
-            materialsText: materialsText + outingSuffix,
+            materialsText: recentTextForTarget + outingSuffix,
             runId,
             runDate,
             controller,
             nowMs,
             prompts,
           }))
-        } else {
-          skippedForSelection('recent', prompts.specs.recent.path)
         }
 
-        if (weeklyPlanned) {
-          const selfStage = selected('self') ? await updateTarget({
-            config, llm: this.llm,
-            spec: prompts.specs.self,
-            materials,
-            soulValue,
-            recentText,
-            materialsText,
-            runId,
-            runDate,
-            controller,
-            nowMs,
-            prompts,
-          }) : skippedForSelection('self', prompts.specs.self.path)
-          if (selected('self')) addStage(selfStage)
-          const userStage = selected('user') ? await updateTarget({
-            config, llm: this.llm,
-            spec: prompts.specs.user,
-            materials,
-            soulValue,
-            recentText,
-            materialsText,
-            runId,
-            runDate,
-            controller,
-            nowMs,
-            prompts,
-          }) : skippedForSelection('user', prompts.specs.user.path)
-          if (selected('user')) addStage(userStage)
+        if (weeklyPlanned && wideFailed) {
+          for (const target of ['self', 'user']) {
+            if (!selected(target)) {
+              skippedForSelection(target, prompts.specs[target].path)
+              continue
+            }
+            addStage({
+              stage: target,
+              target: prompts.specs[target].path,
+              status: 'skipped',
+              decision: null,
+              artifact: null,
+              sourceIds: [],
+              error: null,
+              usage: null,
+              reason: 'wide-collect-failed',
+            })
+          }
+          if (!targeted) {
+            markWeeklyResult(state, { anchor: weeklyState.anchor, success: false })
+          }
+        } else if (weeklyPlanned) {
+          const selfMaterials = selectTaskMaterials(config, 'review.self', poolFor('review.self', profiles.self), { runDate })
+          const userMaterials = selectTaskMaterials(config, 'review.user', poolFor('review.user', profiles.user), { runDate })
+          let selfStage
+          if (!selected('self')) {
+            selfStage = skippedForSelection('self', prompts.specs.self.path)
+          } else if (selfMaterials.length === 0) {
+            selfStage = addStage({
+              stage: 'self',
+              target: prompts.specs.self.path,
+              status: 'skipped',
+              decision: null,
+              artifact: null,
+              sourceIds: [],
+              error: null,
+              usage: null,
+              reason: 'no-materials',
+            })
+          } else {
+            selfStage = await updateTarget({
+              config, llm: this.llm,
+              spec: prompts.specs.self,
+              materials: selfMaterials,
+              soulValue,
+              recentText,
+              materialsText: formatMaterialsForPrompt(selfMaterials),
+              runId,
+              runDate,
+              controller,
+              nowMs,
+              prompts,
+            })
+            addStage(selfStage)
+          }
+          let userStage
+          if (!selected('user')) {
+            userStage = skippedForSelection('user', prompts.specs.user.path)
+          } else if (userMaterials.length === 0) {
+            userStage = addStage({
+              stage: 'user',
+              target: prompts.specs.user.path,
+              status: 'skipped',
+              decision: null,
+              artifact: null,
+              sourceIds: [],
+              error: null,
+              usage: null,
+              reason: 'no-materials',
+            })
+          } else {
+            userStage = await updateTarget({
+              config, llm: this.llm,
+              spec: prompts.specs.user,
+              materials: userMaterials,
+              soulValue,
+              recentText,
+              materialsText: formatMaterialsForPrompt(userMaterials),
+              runId,
+              runDate,
+              controller,
+              nowMs,
+              prompts,
+            })
+            addStage(userStage)
+          }
           if (!targeted) {
             const weeklyOk = selfStage.status !== 'failed' && userStage.status !== 'failed'
             markWeeklyResult(state, { anchor: weeklyState.anchor, success: weeklyOk })
