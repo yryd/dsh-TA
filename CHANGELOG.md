@@ -22,9 +22,15 @@
 - 新增场景构建器 `src/host/scenes.js`：心跳、辖区查看、主动消息、回顾触发统一输出动作契约；语气由 SOUL 提供，触发与会话清理行为不变
 - 删除 `IM_GUIDANCE`、`stickerGuidance`、`CAPABILITY_GUIDANCE`、`JURISDICTION_PROMPT` 等重复静态提示词
 
+### 生活活动会话清理
+
+- 心跳与 22:45 辖区查看创建的 `ta` 会话，在 `turn/end completed` 且静默窗口结束后自动删除，并移除 `state/internal-sessions.json` 标记
+- 未完成、失败或被新 turn 接管的会话保留现场；普通 Ta 会话和 `other` 用途的内部记录不删除
+- 插件启动时清理上一次进程遗留的心跳/辖区会话（空闲 live 会话会安全 detach）；正在运行的会话跳过
+
 ### 测试
 
-- 当前 287 项通过；新增回顾提示词存储/API/引擎、SOUL 表达章节迁移、能力注册表、场景构建器与客户端静态检查
+- 当前 295 项通过；新增回顾提示词存储/API/引擎、SOUL 表达章节迁移、能力注册表、场景构建器、生活会话清理与客户端静态检查
 - `npm run check` 通过
 
 ## 0.5.0 — 2026-12-05
