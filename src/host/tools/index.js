@@ -1,5 +1,6 @@
 import { isMaintenanceSession, isTaSession } from '../gates.js'
 import { stickerTool } from '../stickers/tool.js'
+import { createOutingTools } from './outing.js'
 import { createReadTools } from './read.js'
 import { createWriteTools } from './write.js'
 import { stringTool } from './shared.js'
@@ -40,6 +41,7 @@ function buildTools(ctx, config) {
   const tools = [
     ...createReadTools(ctx, config),
     ...createWriteTools(ctx, config),
+    ...createOutingTools(ctx, config),
   ]
   const sticker = stickerTool(ctx, config)
   if (sticker) tools.push(sticker)

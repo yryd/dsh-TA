@@ -10,8 +10,8 @@ import {
 } from '../src/host/scenes.js'
 import { MAINTENANCE_PROMPT } from '../src/host/maintenance/schedule.js'
 
-test('四类场景都有明确的动作契约与输出形态', () => {
-  assert.deepEqual(Object.keys(SCENE_CONTRACTS).sort(), ['heartbeat', 'jurisdiction', 'review', 'say'])
+test('五类场景都有明确的动作契约与输出形态', () => {
+  assert.deepEqual(Object.keys(SCENE_CONTRACTS).sort(), ['heartbeat', 'jurisdiction', 'outing', 'review', 'say'])
   assert.deepEqual(SCENE_CONTRACTS.heartbeat.optionalTools, ['ta_say'])
   assert.equal(SCENE_CONTRACTS.review.requiredTools[0], 'ta_maintenance_run')
   assert.equal(SCENE_CONTRACTS.jurisdiction.requiredTools.includes('ta_outing_finish'), true)

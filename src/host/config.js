@@ -9,6 +9,12 @@ const DEFAULT_MAINTENANCE_TIME = '23:00'
 const DEFAULT_MAINTENANCE_ATTEMPTS = 2
 const DEFAULT_MAINTENANCE_RETRY_MINUTES = 30
 const DEFAULT_MAINTENANCE_EFFORT = 'low'
+const DEFAULT_OUTING_WINDOW_START = '09:00'
+const DEFAULT_OUTING_WINDOW_END = '21:30'
+const DEFAULT_OUTING_DEEPEN_WEIGHT = 60
+const DEFAULT_OUTING_TREND_SOURCES = ['bilibili', 'moegirl']
+const OUTING_TREND_SOURCE_IDS = ['bilibili', 'moegirl', 'zhihu']
+const OUTING_RANDOM_SOURCES = ['hybrid', 'corpus', 'trend', 'custom']
 
 /**
  * Host configuration schema. Its entry id is also the settings namespace
@@ -38,6 +44,25 @@ export const Config = z.object({
   outingCleanupEnabled: z.boolean().default(true).volatile(),
   jurisdictionOutingEnabled: z.boolean().default(true).volatile(),
   jurisdictionOutingTime: z.string().default('22:45').volatile(),
+  outingEnabled: z.boolean().default(true).volatile(),
+  outingWindowStart: z.string().default(DEFAULT_OUTING_WINDOW_START).volatile(),
+  outingWindowEnd: z.string().default(DEFAULT_OUTING_WINDOW_END).volatile(),
+  outingDeepenWeight: z.number().step(1).min(0).max(100).default(DEFAULT_OUTING_DEEPEN_WEIGHT).volatile(),
+  outingRandomSource: z.string().default('hybrid').volatile(),
+  outingTrendSources: z.array(z.string()).default(DEFAULT_OUTING_TREND_SOURCES).volatile(),
+  outingSuggestEnabled: z.boolean().default(false).volatile(),
+  outingSearchProvider: z.string().default('web').volatile(),
+  outingMaxPerDay: z.number().step(1).min(1).max(20).default(4).volatile(),
+  outingStaleMinutes: z.number().step(1).min(1).max(240).default(20).volatile(),
+  outingMaxChars: z.number().step(1).min(100).max(50000).default(6000).volatile(),
+  outingBudgetEnabled: z.boolean().default(true).volatile(),
+  outingBudgetPerDayCny: z.number().min(0).default(1).volatile(),
+  outingBudgetPerTripCny: z.number().min(0).default(0.3).volatile(),
+  outingUnpricedTokenCap: z.number().step(1).min(1000).max(10000000).default(200000).volatile(),
+  outingCustomUrl: z.string().default('').volatile(),
+  outingCustomJsonPath: z.string().default('').volatile(),
+  outingCustomHeader: z.string().default('').volatile(),
+  outingCustomTimeoutMs: z.number().step(1).min(1000).max(60000).default(8000).volatile(),
   stickerMinGapMinutes: z.number().step(1).min(0).max(1440).default(DEFAULT_STICKER_MIN_GAP_MINUTES),
   stickerMaxPerDay: z.number().step(1).min(1).max(100).default(DEFAULT_STICKER_MAX_PER_DAY),
 })
@@ -49,6 +74,8 @@ const DEFAULT_UNTRUSTED_TOOLS = [
   'ta_read_session',
   'ta_recent',
   'ta_send_scout',
+  'ta_outing_search',
+  'ta_outing_read',
 ]
 
 
@@ -88,6 +115,15 @@ function configValue(input, key) {
   return value !== null && typeof value === 'object' && typeof value.get === 'function'
     ? value.get()
     : value
+}
+
+function timeOf(value, fallback) {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : fallback
+}
+
+function moneyOf(value, fallback) {
+  const number = Number(value)
+  return Number.isFinite(number) && number >= 0 ? Math.min(100000, number) : fallback
 }
 
 /**
@@ -134,7 +170,7 @@ export function normalizeConfig(input = {}) {
     const value = read('captureExcludedTools')
     return Array.isArray(value) && value.length > 0
       ? value.map(String)
-      : ['ta_visit', 'ta_read_session', 'ta_recent', 'ta_send_scout']
+      : ['ta_visit', 'ta_read_session', 'ta_recent', 'ta_send_scout', 'ta_outing_search', 'ta_outing_read']
   })
   define('timezone', () => {
     const value = read('timezone')
@@ -198,6 +234,63 @@ export function normalizeConfig(input = {}) {
   define('jurisdictionOutingTime', () => {
     const value = read('jurisdictionOutingTime')
     return typeof value === 'string' && value ? value : '22:45'
+  })
+  define('outingEnabled', () => read('outingEnabled') !== false)
+  define('outingWindowStart', () => timeOf(read('outingWindowStart'), DEFAULT_OUTING_WINDOW_START))
+  define('outingWindowEnd', () => timeOf(read('outingWindowEnd'), DEFAULT_OUTING_WINDOW_END))
+  define('outingDeepenWeight', () => {
+    const value = Number(read('outingDeepenWeight'))
+    return Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : DEFAULT_OUTING_DEEPEN_WEIGHT
+  })
+  define('outingRandomSource', () => {
+    const value = read('outingRandomSource')
+    return OUTING_RANDOM_SOURCES.includes(value) ? value : 'hybrid'
+  })
+  define('outingTrendSources', () => {
+    const value = read('outingTrendSources')
+    return Array.isArray(value)
+      ? value.map(String).filter(item => OUTING_TREND_SOURCE_IDS.includes(item))
+      : DEFAULT_OUTING_TREND_SOURCES.slice()
+  })
+  define('outingSuggestEnabled', () => read('outingSuggestEnabled') === true)
+  define('outingSearchProvider', () => {
+    const value = read('outingSearchProvider')
+    return typeof value === 'string' && value ? value : 'web'
+  })
+  define('outingMaxPerDay', () => {
+    const value = Number(read('outingMaxPerDay'))
+    return Number.isSafeInteger(value) && value >= 1 ? Math.min(20, value) : 4
+  })
+  define('outingStaleMinutes', () => {
+    const value = Number(read('outingStaleMinutes'))
+    return Number.isFinite(value) && value >= 1 ? Math.min(240, Math.round(value)) : 20
+  })
+  define('outingMaxChars', () => {
+    const value = Number(read('outingMaxChars'))
+    return Number.isSafeInteger(value) && value >= 100 ? Math.min(50000, value) : 6000
+  })
+  define('outingBudgetEnabled', () => read('outingBudgetEnabled') !== false)
+  define('outingBudgetPerDayCny', () => moneyOf(read('outingBudgetPerDayCny'), 1))
+  define('outingBudgetPerTripCny', () => moneyOf(read('outingBudgetPerTripCny'), 0.3))
+  define('outingUnpricedTokenCap', () => {
+    const value = Number(read('outingUnpricedTokenCap'))
+    return Number.isSafeInteger(value) && value >= 1000 ? value : 200000
+  })
+  define('outingCustomUrl', () => {
+    const value = read('outingCustomUrl')
+    return typeof value === 'string' ? value.trim() : ''
+  })
+  define('outingCustomJsonPath', () => {
+    const value = read('outingCustomJsonPath')
+    return typeof value === 'string' ? value.trim() : ''
+  })
+  define('outingCustomHeader', () => {
+    const value = read('outingCustomHeader')
+    return typeof value === 'string' ? value.trim() : ''
+  })
+  define('outingCustomTimeoutMs', () => {
+    const value = Number(read('outingCustomTimeoutMs'))
+    return Number.isSafeInteger(value) && value >= 1000 ? Math.min(60000, value) : 8000
   })
   define('stickerMinGapMinutes', () => {
     const value = read('stickerMinGapMinutes')

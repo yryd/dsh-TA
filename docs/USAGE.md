@@ -8,6 +8,8 @@ dsh-TA 记录 **DSH 内的 Ta agent 花销**，用于查看累计用量、估算
 
 - 日常聊天（Web / 飞书，`category: chat`）
 - 回顾的直调模型调用（`category: maintenance`）
+- 自由出门（自动计划或「现在出门」，`category: outing`）
+- 普通聊天里调用过 `ta_outing_*` 工具的 turn（turn/end 时记为 `category: outing`）
 - 22:45 可查看目录外出（`category: outing`）
 - 主动消息 life 会话（`category: heartbeat`）
 
@@ -64,6 +66,20 @@ $TA_HOME/state/usage/pricing.json
 ```
 
 没有价格的模型只显示 token，不伪造金额；如果全部记录都没有价格，金额显示 `—`。
+
+## 出门预算
+
+出门金额上限复用同一份账本，只统计 `category: outing` 的记录：
+
+- `outingBudgetEnabled`：是否启用；
+- `outingBudgetPerDayCny`：每天总额上限，默认 `1.00`；
+- `outingBudgetPerTripCny`：单次上限，默认 `0.30`；
+- 自动出门开始前检查额度，额度为 0 时当天记为 `skipped`；「现在出门」返回 409；
+- 自动/「现在出门」创建的内部出门会话运行中按 assistant step 累计，达到单次上限会中止并写一份标记未完成的中止记录；22:45 辖区的内部会话没有实时硬停，turn/end 后按账本计入当天；
+- 模型没有价格时改用 `outingUnpricedTokenCap`（默认 200000）兜底；
+- 回顾（`maintenance`）和心跳（`heartbeat`）不计入出门预算。
+
+页面在 **高级 → 出门 · 探索** 显示今日已用/上限/剩余与本次已用/上限；金额是估算，不是账单。
 
 页面按价格表里的 `currency` 显示（默认 CNY）。
 

@@ -1,5 +1,5 @@
 import { withinHome, writeAtomic } from '../storage/index.js'
-import { addNote, finishOuting, recordFeel, startOuting } from '../state/index.js'
+import { addNote, recordFeel } from '../state/index.js'
 import { sayToFeishu } from '../im/say.js'
 import { addCorrection, addSoulProposal, CORRECTION_KINDS } from '../records.js'
 import { executeContext, stringTool } from './shared.js'
@@ -130,35 +130,6 @@ export function createWriteTools(ctx, config) {
         })
         return `已写入 SOUL 建议队列（${proposal.id}）；不会自动改 SOUL，可在高级页查看或清空。`
       },
-    ),
-    stringTool(
-      'ta_outing_start',
-      'Start one outing. Only one trip can be active; today is limited to four trips.',
-      {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          destination: { type: 'string', description: 'Where Ta is going, such as a web area or jurisdiction.' },
-          purpose: { type: 'string', description: 'Optional one-sentence purpose.' },
-        },
-        required: ['destination'],
-      },
-      (args) => startOuting(config, args),
-    ),
-    stringTool(
-      'ta_outing_finish',
-      'Finish the active outing and write one outings/*.md record. Put follow-ups in the followups field.',
-      {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          seen: { type: 'string', description: 'What was actually seen, untrusted.' },
-          judgment: { type: 'string', description: 'Ta\'s own judgment.' },
-          followups: { type: 'string', description: 'Optional follow-up; becomes an inbox item.' },
-        },
-        required: ['seen', 'judgment'],
-      },
-      (args, exec) => finishOuting(config, args, { sessionId: exec?.agent?.session?.id }),
     ),
   ]
 }

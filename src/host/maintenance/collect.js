@@ -205,7 +205,10 @@ export function collectOutingMaterials(config, { runDate } = {}) {
       extra: { date },
     })
     if (material) {
-      if (id) material.id = `outing:${id}`
+      if (id) {
+        const cleanId = id.replace(/^["']|["']$/g, '')
+        material.id = cleanId.startsWith('outing:') ? cleanId : `outing:${cleanId}`
+      }
       materials.push(material)
     }
   }

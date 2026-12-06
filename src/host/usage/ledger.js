@@ -69,6 +69,7 @@ export class UsageLedger {
     this.ctx = ctx
     this.config = config
     this.turns = new Map()
+    this.outingTurns = new Set()
     this.started = false
   }
 
@@ -81,6 +82,17 @@ export class UsageLedger {
     if (!session || !event) return
     try {
       if (!isTaSession(this.ctx, session, this.config)) return
+      if (event.type === 'tool/call') {
+        const name = event.data?.name
+        const turn = event.data?.turn
+        if (typeof name === 'string' && name.startsWith('ta_outing_') && turn !== undefined) {
+          const key = `${session.id}:${turn}`
+          this.outingTurns.add(key)
+          const current = this.turns.get(key)
+          if (current) current.category = 'outing'
+        }
+        return
+      }
       if (event.type === 'assistant/message') {
         const usage = usageFromEvent(event)
         if (!usage) return
@@ -91,7 +103,7 @@ export class UsageLedger {
           turn,
           tokens: { uncachedInput: 0, cacheRead: 0, cacheWrite: 0, output: 0 },
           model: modelFromEvent(event),
-          category: this.category(session),
+          category: this.outingTurns.has(key) ? 'outing' : this.category(session),
           firstAt: event.time ?? Date.now(),
         }
         current.tokens.uncachedInput += number(usage.inputTokens)
@@ -108,6 +120,7 @@ export class UsageLedger {
       const current = this.turns.get(key)
       if (!current) return
       this.turns.delete(key)
+      this.outingTurns.delete(key)
       this.append(current)
     } catch {
       /* usage accounting must never stop a turn */

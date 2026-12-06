@@ -51,6 +51,23 @@ test('usage aggregation deduplicates a session turn', async () => {
   assert.equal(report.total.tokens.uncachedInput, 10)
 })
 
+test('普通会话里调用 ta_outing_* 的 turn 记为 outing', () => {
+  const { dir, ctx, config, session } = fixture()
+  const ledger = new UsageLedger({ ctx, config })
+  ledger.handle(session, {
+    type: 'assistant/message',
+    data: { turn: 3, usage: { inputTokens: 10, outputTokens: 5 }, message: { source: { model: 'deepseek-flash' } } },
+  })
+  ledger.handle(session, {
+    type: 'tool/call',
+    data: { turn: 3, step: 1, callId: 'c1', name: 'ta_outing_search', arguments: '{}' },
+  })
+  ledger.handle(session, { type: 'turn/end', data: { turn: 3 } })
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  const record = JSON.parse(readFileSync(join(dir, 'state/usage', `${date}.jsonl`), 'utf8').trim())
+  assert.equal(record.category, 'outing')
+})
+
 
 test('usage aggregation leaves an unpriced total unknown', () => {
   const { dir, config } = fixture()

@@ -24,8 +24,15 @@ function assertJsonRequest(request) {
   if (!isJsonContentType(headerValue(request?.headers, 'content-type'))) throw unsupportedMedia()
 }
 
+/** 没有 body 的 POST（例如“随机”“现在出门”）允许省略 content-type。 */
+function hasRequestBody(request) {
+  const declared = Number(headerValue(request?.headers, 'content-length'))
+  if (Number.isFinite(declared)) return declared > 0
+  return String(headerValue(request?.headers, 'transfer-encoding') ?? '').toLowerCase().includes('chunked')
+}
+
 /** 用 for await 读取 body；超过 64 KiB 立即抛 413，由上层响应并结束请求。 */
-async function readJsonBody(request) {
+async function readJsonBody(request, { allowEmpty = false } = {}) {
   const declared = Number(headerValue(request?.headers, 'content-length'))
   if (Number.isFinite(declared) && declared > BODY_LIMIT_BYTES) throw tooLarge()
 
@@ -38,7 +45,10 @@ async function readJsonBody(request) {
     chunks.push(buffer)
   }
   const text = Buffer.concat(chunks).toString('utf8')
-  if (!text.trim()) throw badRequest('INVALID_JSON', '请求体不能为空')
+  if (!text.trim()) {
+    if (allowEmpty) return {}
+    throw badRequest('INVALID_JSON', '请求体不能为空')
+  }
   try {
     return JSON.parse(text)
   } catch {
@@ -126,8 +136,8 @@ async function handleRequest(host, request, response) {
     assertAllowed(route, method)
     let body
     if (method === 'POST' || method === 'PUT') {
-      assertJsonRequest(request)
-      body = await readJsonBody(request)
+      if (method === 'PUT' || hasRequestBody(request)) assertJsonRequest(request)
+      body = await readJsonBody(request, { allowEmpty: method === 'POST' })
     }
     const result = await dispatch(host, { method, path, body })
     writeJson(response, result.status, result.payload)

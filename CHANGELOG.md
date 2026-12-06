@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.7.0 — 2026-12-06（未发布）
+
+### 出门探索
+
+- 出门域重构到 `src/host/outing/`：state / plan / history / record / cleanup / budget / seeds / providers；`state/outing.js` 的职责迁出，旧导出保留在 `state/index.js`
+- 模式统一为 **深入（deepen）** 与 **探索（explore）**；`ta_outing_start` 参数从 `destination/purpose` 改为 `keyword/mode/source/intent`，旧记录的 `destination` 在读取时兼容为 `keyword`
+- 每日计划 `state/outing-plan.json`：在有效时间窗内随机选一次、当天固定；默认窗口 09:00–21:30，并与 22:45 辖区、23:00 回顾取较早结束点，避免撞车；active/维护锁顺延，窗口结束记为 `skipped`
+- 隐藏随机候选：用户点「随机」时生成并只存在宿主侧；自动探索在触发时生成。GET/API 只返回 `hasHiddenSeeds` / 数量 / 来源，不返回候选文本
+- 种子层：打包 15,000 词紧凑中文词库（jieba + THUOCL，298 KB，12 分类）；当下层支持 B 站热门、萌娘百科随机、知乎热榜（默认关）；自定义 URL/JSON 路径/Header；30 分钟缓存、超时隔离、失败回退语料；B 站带 UA/Referer 并检查 `code===0`，知乎按 UTF-8 优先 + GBK 回退
+- 新增 `ta_outing_search` / `ta_outing_read`：通过 `ctx.get('web')` 的 search/fetch，`ta_outing_read` 做 HTML→正文提取；工具结果标为外部材料
+- 出门记录 frontmatter 增加 `keyword/mode/source/seedSource/provider/cost_cny/budget_limit_cny/budget_status`；`id` 改为 `outing:<uuid>`；`collect.js` 判断前缀，不再产生 `outing:outing:*`
+- `state/outing-history.json` 最近 20 条，首次从 `outings/*.md` 扫描初始化；旧记录兼容
+- 金额预算：`outingBudgetEnabled` / 每日 / 单次 / 未定价 token 上限；pre-flight 汇总当天 `category=outing` 账本与 active 实时花费；内部出门会话挂实时 monitor，达到上限 `agent.cancel({kind:'user'})` 并写中止记录；未定价模型按 token 上限中止
+- usage ledger：普通会话里调用过 `ta_outing_*` 的 turn 在 turn/end 记为 `outing`；内部出门/辖区会话仍按 `purpose: outing`
+- `untrustedTools` / `captureExcludedTools` 默认加入 `ta_outing_search` / `ta_outing_read`
+
+### 设置与 API
+
+- 新增 `GET /api/dsh-ta/outing`、`PUT /outing/today`、`POST/DELETE /outing/random`、`POST /outing/run`、`GET /outing/history`
+- 高级页新增「出门 · 探索」卡片：自动开关、时间窗、今日关键词 + 随机/清除、模式权重、随机来源、当下层、自定义 API、金额上限、今日/本次花费、今日计划与最近一次
+- 配置通过现有 `configForms` 保存，不新增插件自有配置写接口；`Config` 增加 `outing*` 字段
+
+### 兼容与清理
+
+- 旧 `state/outing.json`（`destination`、裸 uuid）读取兼容；跨天重置 count/active 不变
+- 4 次/天、20 分钟陈旧、6000 字上限、followup 进 inbox、02:00 只删已回顾的旧记录、23:00 最多等 active 10 分钟，全部保留
+- 生活活动会话清理继续覆盖心跳、辖区与自由出门；完成后删除，未完成保留
+
+### 文档与许可
+
+- `docs/ATTRIBUTION.md`：jieba MIT、THUOCL 免费可商用与引用格式
+- README / USAGE 增加出门模式、API、预算、种子来源与数据文件说明
+- 发布检查加入 `src/host/outing/**` 与 `docs/ATTRIBUTION.md`
+
+### 测试
+
+- 新增出门域、计划、预算、runner、API、种子层与客户端静态测试；全量 339 项通过，`npm run check` 通过
+
 ## 0.6.0 — 2026-12-05（未发布）
 
 ### 提示词架构

@@ -6,7 +6,7 @@ import { sendAutoMemory } from './reme.js'
 import { isTaSession } from './gates.js'
 import { internalSessionIds, recordSessionMap } from './storage/index.js'
 import {
-  startDreamClock, startHeartbeat, startJurisdictionOuting, startOutingCleanup,
+  startDreamClock, startExplorationClock, startHeartbeat, startJurisdictionOuting, startOutingCleanup,
 } from './runtime.js'
 import { MaintenanceEngine } from './maintenance/engine.js'
 import { ensureMaintenanceSchedule, removeMaintenanceSchedule } from './maintenance/schedule.js'
@@ -63,7 +63,7 @@ class RuntimeHandle {
     } catch (cause) {
       this.logger?.warn?.(`[dsh-ta] capture unavailable for ${config.taHome}: ${cause instanceof Error ? cause.message : String(cause)}`)
     }
-    for (const start of [startDreamClock, startHeartbeat, startOutingCleanup, startJurisdictionOuting]) {
+    for (const start of [startDreamClock, startHeartbeat, startOutingCleanup, startJurisdictionOuting, startExplorationClock]) {
       try {
         const cleanup = start(ctx, config)
         if (typeof cleanup === 'function') this.cleanups.push(cleanup)

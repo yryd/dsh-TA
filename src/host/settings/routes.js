@@ -22,6 +22,12 @@ import {
   resetReviewPrompt,
   writeReviewPrompt,
 } from '../maintenance/review-prompts.js'
+import {
+  clearHiddenSeeds, ensurePlan, readHistory, readOutingView, setHiddenSeeds, setTodayKeyword,
+} from '../outing/index.js'
+import { generateSeedCandidates } from '../outing/seeds/index.js'
+import { runOutingNow } from '../outing/runner.js'
+import { isTaHome } from './home.js'
 
 export const ROOT = '/api/dsh-ta'
 
@@ -49,12 +55,131 @@ function promptWrite(host, task) {
   return typeof host?.queue === 'function' ? host.queue(task) : task()
 }
 
+function assertOutingHome(host) {
+  const home = host?.config?.taHome
+  if (typeof home !== 'string' || !home || !isTaHome(home)) {
+    throw badRequest('OUTING_HOME_UNINITIALIZED', 'TA 的家尚未初始化')
+  }
+}
+
+function outingKeyword(body) {
+  if (body?.keyword === undefined || body?.keyword === null) return ''
+  if (typeof body.keyword !== 'string') throw badRequest('OUTING_KEYWORD_INVALID', '今日关键词必须是文本')
+  const text = body.keyword.trim()
+  if (text.length > 200) throw badRequest('OUTING_KEYWORD_TOO_LONG', '今日关键词最多 200 字')
+  return text
+}
+
+function outingDirection(body) {
+  const direction = {}
+  if (body?.keyword !== undefined) direction.keyword = outingKeyword(body)
+  if (body?.mode !== undefined) {
+    if (!['deepen', 'explore'].includes(body.mode)) throw badRequest('OUTING_MODE_INVALID', 'mode 必须是 deepen 或 explore')
+    direction.mode = body.mode
+  }
+  if (body?.source !== undefined) {
+    if (!['given', 'random', 'jurisdiction', 'memory'].includes(body.source)) {
+      throw badRequest('OUTING_SOURCE_INVALID', 'source 不合法')
+    }
+    direction.source = body.source
+  }
+  return direction
+}
+
+function mapOutingError(error) {
+  const code = error?.code
+  if (code === 'OUTING_HOME_UNINITIALIZED') return badRequest(code, error.message)
+  if (['OUTING_ACTIVE', 'OUTING_LIMIT', 'OUTING_BUSY', 'OUTING_BUDGET_EXHAUSTED'].includes(code)) {
+    return conflict(code, error.message)
+  }
+  if (['OUTING_SEEDS_UNAVAILABLE', 'OUTING_SESSION_UNAVAILABLE'].includes(code)) {
+    return new SettingsError(500, code, error.message)
+  }
+  return error
+}
+
+async function randomSeeds(host) {
+  assertOutingHome(host)
+  const config = host.config
+  ensurePlan(config)
+  const generated = await generateSeedCandidates(config, {
+    count: 3,
+    exclude: readHistory(config).map(item => item.keyword).filter(Boolean),
+  })
+  const candidates = Array.isArray(generated?.candidates) ? generated.candidates : []
+  if (candidates.length === 0) {
+    throw new SettingsError(500, 'OUTING_SEEDS_UNAVAILABLE', '随机候选生成失败')
+  }
+  const saved = setHiddenSeeds(config, {
+    candidates,
+    seedSource: generated.seedSource ?? 'mixed',
+  })
+  return {
+    hasHiddenSeeds: saved.hiddenSeeds.length > 0,
+    count: saved.hiddenSeeds.length,
+    seedSource: saved.seedSource,
+    fallback: generated.fallback ?? null,
+    at: saved.at,
+  }
+}
+
 
 const ROUTES = [
   {
     pattern: /^\/status$/,
     allow: ['GET'],
     run: host => readStatus(host),
+  },
+  {
+    pattern: /^\/outing$/,
+    allow: ['GET'],
+    run: host => readOutingView(host.config),
+  },
+  {
+    pattern: /^\/outing\/today$/,
+    allow: ['PUT'],
+    run: (host, { body }) => {
+      assertOutingHome(host)
+      const keyword = outingKeyword(body)
+      const plan = setTodayKeyword(host.config, keyword)
+      return {
+        keyword: plan.keyword,
+        hasHiddenSeeds: plan.hiddenSeeds.length > 0,
+      }
+    },
+  },
+  {
+    pattern: /^\/outing\/random$/,
+    allow: ['POST', 'DELETE'],
+    run: (host, { method }) => {
+      if (method === 'POST') return randomSeeds(host)
+      assertOutingHome(host)
+      const plan = clearHiddenSeeds(host.config)
+      return { hasHiddenSeeds: false, count: 0, keyword: plan.keyword }
+    },
+  },
+  {
+    pattern: /^\/outing\/run$/,
+    allow: ['POST'],
+    status: 202,
+    run: async (host, { body }) => {
+      assertOutingHome(host)
+      try {
+        const result = await runOutingNow(host.ctx, host.config, outingDirection(body))
+        return { started: true, sessionId: result.sessionId }
+      } catch (error) {
+        throw mapOutingError(error)
+      }
+    },
+  },
+  {
+    pattern: /^\/outing\/history$/,
+    allow: ['GET'],
+    run: host => ({
+      items: typeof host?.config?.taHome === 'string' && host.config.taHome
+        ? readHistory(host.config)
+        : [],
+    }),
   },
   {
     pattern: /^\/persona$/,
@@ -234,7 +359,9 @@ export function assertAllowed(route, method) {
 
 function assertBodyObject(method, body) {
   if (method !== 'POST' && method !== 'PUT') return
-  if (body === undefined || body === null || typeof body !== 'object' || Array.isArray(body)) {
+  // POST 允许无 body（例如“随机”“现在出门”），PUT 仍要求显式对象。
+  if (method === 'POST' && (body === undefined || body === null)) return
+  if (typeof body !== 'object' || Array.isArray(body)) {
     throw badRequest('INVALID_BODY', '请求体必须是 JSON 对象')
   }
 }

@@ -118,12 +118,12 @@ test('ta_feel 写 appraisal 与 mood，并带会话来源', async t => {
 
 test('ta_outing_finish 写 id 与 session_id frontmatter', async t => {
   const { home, tools } = fixture(t)
-  await run(tools, 'ta_outing_start', { destination: '公园' })
+  await run(tools, 'ta_outing_start', { keyword: '公园', mode: 'explore', source: 'given' })
   const relative = await run(tools, 'ta_outing_finish', {
     seen: '看到一只猫', judgment: '想多待一会儿',
   }, { agent: { session: { id: 'session-1' } } })
   const text = readFileSync(join(home, relative), 'utf8')
-  assert.match(text, /^id: /m)
+  assert.match(text, /^id: outing:/m)
   assert.match(text, /^session_id: session-1$/m)
   assert.match(text, /^untrusted: true$/m)
 })

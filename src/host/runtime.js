@@ -1,9 +1,11 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { cleanupOutings } from './state/index.js'
+import { cleanupOutings, clearActive, isActiveFresh, readOutingActive } from './state/index.js'
 import { localClockText, todayText, writeAtomic } from './storage/index.js'
 import { heartbeatScene, jurisdictionScene } from './scenes.js'
+import { readMaintenanceLock } from './maintenance/lock.js'
+export { startExplorationClock } from './outing/runner.js'
 
 /**
  * Every timer starter returns its own cleanup function. RuntimeManager owns the
@@ -159,6 +161,13 @@ export function startJurisdictionOuting(ctx, config) {
     } catch {
       /* no marker */
     }
+    // 已有出门或回顾在跑时不抢 active，避免辖区 finish 结算到别的 trip；陈旧 active 先清。
+    const active = readOutingActive(config)
+    if (active) {
+      if (isActiveFresh(active, Date.now(), config)) return
+      clearActive(config, active.id)
+    }
+    if (readMaintenanceLock(config)) return
     const controller = ctx.get('sessionController')
     if (!controller?.create || !controller?.resolveAgent) return
     busy = true

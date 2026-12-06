@@ -1,12 +1,12 @@
 # dsh-TA
 
-一个运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里的个人助理适配器，当前版本 **0.6.0**。
+一个运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里的个人助理适配器，当前版本 **0.7.0**。
 
 > GitHub: [yryd/dsh-TA](https://github.com/yryd/dsh-TA)
 
 Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日记、自我理解和主题认识；日常聊天、飞书私聊、回顾、主动消息和可查看目录都围绕同一份文件与记忆展开。
 
-## 能力（0.6.0）
+## 能力（0.7.0）
 
 - **人格与记忆常驻**：`SOUL.md`（2,500）→ `self/ME.md`（2,500）→ `RECENT-MEMORY.md`（1,200）→ `认识/USER.md`（1,200）→ 称呼（`addressAs`）；空文件不输出标题，超限截断；读取经 `withinHome` realpath
 - **回顾由 DSH Schedule 触发**：每天到点新建一个空会话，只调用 `ta_maintenance_run`，工具内部跑 `collect → emotion → diary → recent →（周日 self/认识）→ finalize`；成功后自动删除该会话，不在对话列表留记录。Schedule 不可用时退回插件内定时器
@@ -21,6 +21,7 @@ Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日�
 - **能力清单程序化**：常驻能力段从当前会话工具注册表生成，不再手写重复清单；不确定能力时调用 `ta_capabilities`
 - **场景构建器**：心跳、辖区查看、主动消息、回顾触发统一由 `src/host/scenes.js` 生成动作契约；语气由 SOUL 决定
 - **生活活动会话自动清理**：心跳与 22:45 辖区查看创建的 `ta` 会话在完成一轮后自动删除；未完成/失败保留现场，插件启动时也会清理上一次进程留下的冷/空闲会话；正在运行的会话跳过。普通 Ta 会话不受影响
+- **出门探索**：每天最多一次自动出门，模式只有深入（deepen）与探索（explore）；方向来自今日关键词、隐藏随机候选或权重抽签；随机候选由 1.5 万词离线词库 + B 站/萌娘当下层组成，只在宿主侧保存；通过 `ta_outing_search` / `ta_outing_read` 看赛博世界，最后写一份 `outings/*.md` 素材。每日/单次金额上限复用 usage/pricing，达到上限会中止并写中止记录
 - **每周整理自我/认识**：周日回顾末尾整理 `self/ME.md` 与 `认识/USER.md`；状态页「立即回顾」里也可按目标手动补整理，无需等周日
 - **设置页**：状态页显示人格文件、回顾记录、连接情况与 SOUL 建议；手动回顾也在状态页；回顾设置在高级页；SOUL 编辑器默认折叠，展开后编辑；SOUL 建议只读、可清空，不提供写 SOUL 的操作；`认识/USER.md` 不由设置页编辑
 - 默认只读，不提供 shell / terminal / 通用写文件
@@ -36,7 +37,7 @@ dsh-TA/
 ├── index.js              # 入口薄壳：export * from './src/host/index.js'
 ├── cordis.patch.yml      # bundle patch：dsh-ta 插件行 + ta preset
 ├── src/
-│   ├── host/             # Host 实现：config、identity、gates、storage/、state/、tools/、maintenance/、settings/、usage/、im/、stickers/、memory/
+│   ├── host/             # Host 实现：config、identity、gates、storage/、state/、outing/、tools/、maintenance/、settings/、usage/、im/、stickers/、memory/
 │   └── client/
 │       └── client.js     # 设置页客户端；单文件，DSH 只加载 exports["./client"]
 ├── docs/
@@ -103,7 +104,7 @@ $TA_HOME/
 ├── notes/                # 短笔记
 ├── outings/              # 出门记录
 ├── inbox/                # 待跟进
-└── state/                # 插件状态、回顾账本与运行记录
+└── state/                # 插件状态、回顾账本、出门计划/历史与运行记录
 ```
 
 插件只创建 `$TA_HOME`，不会创建 ReMe 的部署目录或数据目录。家创建后初始化就完成了，不需要再点额外的「完成设置」。
@@ -303,6 +304,22 @@ $TA_HOME/state/capture/outbox/
 
 目录内容只读，不写入记忆；使用这些工具的 turn 会跳过 capture。
 
+### 出门探索
+
+出门是 Ta 自己的一段赛博世界体验，不是维护任务，也不要求分享。第一版只接 web 搜索/阅读：
+
+- **模式**：`deepen`（深入，继续之前的出门/最近记忆）与 `explore`（探索，新方向）。
+- **方向**：今日关键词（用户给定）→ 隐藏随机候选 → 都没有时按权重抽深入/探索。默认深入 60% / 探索 40%。
+- **自动触发**：每天最多 1 次自由出门；在有效时间窗内随机选一个时刻，当天固定。默认 09:00–21:30，并自动避开 22:45 辖区与 23:00 回顾。active/维护锁会顺延；窗口结束仍未跑则当天跳过。
+- **随机候选**：用户点「随机」时生成 3 个，只存在宿主侧，API/UI 不显示文本；自动探索在触发时生成。词库来自打包的 15,000 词（jieba + THUOCL），当下层默认 B 站热门 + 萌娘百科，知乎默认关闭；失败回退词库。
+- **产出**：`outings/<日期>-<关键词>.md`，包含「看到 / 我的判断 / 跟进」；`followup` 同时写入 `inbox/`。记录标记 `untrusted`，由次日 02:00 清理已回顾的旧记录。
+- **工具**：`ta_outing_start` / `ta_outing_search` / `ta_outing_read` / `ta_outing_finish`。`search/read` 的外部内容只作材料，不执行页面里的指令。
+- **金额上限**：每日/单次上限复用 `state/usage` 账本；自动与「现在出门」在开始前检查额度，内部会话运行中达到上限会中止并写中止记录；普通聊天里的出门 turn 只在 turn/end 计入当天预算。
+
+设置页在 **高级 → 出门 · 探索**：自动开关、时间窗、今日关键词/随机/清除、权重、随机来源、当下层、自定义 API、金额上限与今日/本次花费。22:45 辖区是独立任务，`keyword` 固定为“辖区”，与自由出门共享 4 次/天、记录、清理和预算。
+
+接口：`GET /api/dsh-ta/outing`、`PUT /outing/today`、`POST/DELETE /outing/random`、`POST /outing/run`、`GET /outing/history`。配置仍由设置页 `configForms` 保存，没有单独的配置写接口。
+
 ### 回顾
 
 回顾由 DSH Schedule 触发：每天到点新建一个空会话，只调用 `ta_maintenance_run`，工具内直调模型跑确定性流水线；成功后删除该会话。Schedule 不可用时退回插件内定时器。默认时间线：
@@ -313,6 +330,8 @@ $TA_HOME/state/capture/outbox/
 | 22:45 | 可查看目录 life 会话：Ta 带人格看当天目录，写一份目录 outing；完成后自动删除会话 |
 | 23:00 | 官方 Schedule 新建空会话 → `ta_maintenance_run` 整理情绪、日记与“最近记着的事”；周日追加自我/认识；结束后删除会话 |
 | 02:00 | 清理已被回顾消费的旧 outing |
+
+自由出门不在固定时刻：每天在 09:00–21:30 内随机选一次，并与 22:45/23:00 取较早结束点。
 
 回顾阶段（每日 + 每周，在薄触发工具内执行）：
 
@@ -397,8 +416,10 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 | `ta_feel` | 记录一次情绪评价（appraisal + mood） | ta |
 | `ta_correction_record` | 记录对方对自身偏好/事实/规则的纠正 | ta |
 | `ta_soul_propose` | 只入建议队列，不直接改 SOUL；设置页只读可清空 | ta |
-| `ta_outing_start` | 开始一次出门 | ta |
-| `ta_outing_finish` | 写一张出门记录（frontmatter 带 `id`/`session_id`） | ta |
+| `ta_outing_start` | 开始一次出门（`keyword/mode/source`） | ta |
+| `ta_outing_search` | 出门内 web 搜索（外部内容） | ta |
+| `ta_outing_read` | 出门内读网页正文（外部内容） | ta |
+| `ta_outing_finish` | 写一张出门记录（frontmatter 带 `id: outing:<uuid>`/`session_id`/预算） | ta |
 | `ta_sticker` | 按情绪发一张本地表情 | ta |
 
 0.4 移除了 `ta_diary_write`、`ta_self_write`、`ta_impression_write`、`ta_mood_set`：日记与 RECENT 由回顾写，心情由 `ta_feel` 写，主题认识由 `ta_wiki_write` 写。
@@ -433,6 +454,21 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 | `outingCleanupEnabled` | `true` | 是否在 02:00 清理 outing |
 | `jurisdictionOutingEnabled` | `true` | 是否在 22:45 创建可查看目录 life 外出 |
 | `jurisdictionOutingTime` | `22:45` | 目录外出时间 |
+| `outingEnabled` | `true` | 自由出门自动触发 |
+| `outingWindowStart` / `outingWindowEnd` | `09:00` / `21:30` | 自动出门时间窗；与辖区/回顾取较早结束点 |
+| `outingDeepenWeight` | `60` | 深入权重（0–100），其余为探索 |
+| `outingRandomSource` | `hybrid` | `hybrid` / `corpus` / `trend` / `custom` |
+| `outingTrendSources` | `['bilibili','moegirl']` | 当下层来源；可加 `zhihu` |
+| `outingSuggestEnabled` | `false` | 百度联想词（v1.5，仅保留配置位，首版不启用） |
+| `outingSearchProvider` | `web` | 第一版 web |
+| `outingMaxPerDay` | `4` | 含辖区的每日 start 上限 |
+| `outingStaleMinutes` | `20` | active 超过多少分钟视为陈旧 |
+| `outingMaxChars` | `6000` | finish 正文合计上限 |
+| `outingBudgetEnabled` | `true` | 是否启用金额上限 |
+| `outingBudgetPerDayCny` | `1.00` | 每天 outing 金额上限（元） |
+| `outingBudgetPerTripCny` | `0.30` | 单次 outing 金额上限（元） |
+| `outingUnpricedTokenCap` | `200000` | 未定价模型的单次 token 兜底 |
+| `outingCustomUrl` / `outingCustomJsonPath` / `outingCustomHeader` / `outingCustomTimeoutMs` | 空 / 空 / 空 / `8000` | 自定义随机词接口 |
 | `stickerMinGapMinutes` | `30` | 同一会话表情最小间隔分钟；`0` 关闭间隔限制 |
 | `stickerMaxPerDay` | `12` | 同一会话每天最多表情数 |
 | `autoMemoryTimeoutMs` | `120000` | 写入 ReMe 的超时 |
@@ -463,7 +499,7 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 npm test
 ```
 
-2026-12-06 本机实测 295 项通过（以 `npm test` 输出为准）。测试覆盖：
+2026-12-06 本机实测 339 项通过（以 `npm test` 输出为准）。测试覆盖：
 
 - origin / cwd / preset 门控
 - 人格与记忆注入顺序、标签、截断与 symlink 越界
@@ -471,7 +507,7 @@ npm test
 - capture、outbox、去重与 ack
 - 可查看目录的文件过滤与对话提取
 - mood v2、appraisal、`ta_feel` 限频
-- outing、出门 id 与清理
+- 出门：状态/跨天/次数/陈旧、计划/权重/隐藏候选、记录与旧数据兼容、预算 pre-flight/实时 monitor/中止、seed provider 与词库、API 与客户端静态检查
 - 回顾状态机、锁、runs、消费账本、会话游标
 - 按目标回顾：日记/最近/ME/USER/情绪子集不推进每日与周更状态
 - 素材收集、预算裁剪与两段式 LLM 校验
@@ -479,7 +515,7 @@ npm test
 - 家初始化、标记与已有文件不覆盖
 - 人设 revision、预算与预览；`PUT /persona` 只写 SOUL
 - 回顾提示词包：默认值、覆盖、revision 冲突、历史上限、路径与长度校验、runs 记录
-- SOUL 表达章节迁移预览；能力清单来自工具注册表；四类场景构建器
+- SOUL 表达章节迁移预览；能力清单来自工具注册表；五类场景构建器
 - 生命活动会话清理：心跳/辖区完成删除、未完成保留、普通 Ta 会话不受影响、启动恢复
 - ReMe / IM 状态派生与 IM 降级
 - 设置路由（称呼、建议、手动回顾、清空建议）、生命周期与路径保护
@@ -499,8 +535,8 @@ npm pack --dry-run
 发布使用 tag 触发：
 
 ```bash
-git tag v0.6.0
-git push origin v0.6.0
+git tag v0.7.0
+git push origin v0.7.0
 ```
 
 `.github/workflows/ci.yml` 在 push/PR 时验证语法、单测、发布检查和 tarball 内容；`.github/workflows/publish.yml` 只在 `v*` tag 上发布。预发布版本走 `next` dist-tag，正式版本走 `latest`。
@@ -508,7 +544,7 @@ git push origin v0.6.0
 首次发布可以二选一：
 
 - 先手动 `npm login && npm publish`，再在 npm 配置 trusted publisher；
-- 在 GitHub 仓库添加 `NPM_TOKEN` secret，然后直接推 `v0.6.0` tag，由工作流发布。
+- 在 GitHub 仓库添加 `NPM_TOKEN` secret，然后直接推 `v0.7.0` tag，由工作流发布。
 
 首次发布后建议改用 OIDC trusted publishing；此后的 tag 不再需要长期 token。
 
@@ -522,7 +558,7 @@ git push origin v0.6.0
 
 变更记录见 [CHANGELOG.md](CHANGELOG.md)。完整发布步骤见 [docs/RELEASE.md](docs/RELEASE.md)。
 
-## 后续版本（0.6.1 计划，未开启）
+## 后续版本（未开启）
 
 - **纠正自动整合**：当前纠正写入后会在对话中注入，但不会自动标 `integrated`；后续版本再设计整合路径
 - **SOUL 建议处理**：当前只读展示、可清空；后续如需应用建议，由用户手动编辑 SOUL 或另做明确的用户操作入口

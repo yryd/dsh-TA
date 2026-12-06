@@ -9,7 +9,7 @@
  *     服务就绪条置底。
  *   - 人设：SOUL 单编辑器、称呼、SOUL 建议队列。
  *   - 状态：人格文件、回顾记录、连接、日记与花销卡；花销可二次确认清零。
- *   - 高级：回顾、SOUL 建议、对话捕获、夜间任务、可查看的目录、时区、表情频率。
+ *   - 高级：回顾、SOUL 建议、对话捕获、夜间任务、出门 · 探索、可查看的目录、时区、表情频率。
  *
  * 文件分区（自上而下，也是建议的阅读/改动顺序）：
  *   1. 常量与默认值（含纯函数：格式化 / 校验 / 文案）
@@ -63,6 +63,37 @@ window.__ModuleLoader__.load({
       { value: 'emotion', label: '情绪', hint: '当天有情绪评价时整合。' },
     ]
 
+    const OUTING_RANDOM_SOURCE_OPTIONS = [
+      { value: 'hybrid', label: '混合（词库 + 当下）' },
+      { value: 'corpus', label: '词库' },
+      { value: 'trend', label: '当下' },
+      { value: 'custom', label: '自定义' },
+    ]
+
+    const OUTING_TREND_SOURCE_OPTIONS = [
+      { id: 'bilibili', label: 'B 站热门' },
+      { id: 'moegirl', label: '萌娘百科' },
+      { id: 'zhihu', label: '知乎热榜' },
+    ]
+
+    const OUTING_PLAN_STATUS_LABELS = {
+      planned: '已计划',
+      running: '进行中',
+      done: '已出门',
+      skipped: '已跳过',
+      failed: '失败',
+      'budget-exceeded': '本次因金额上限中止',
+    }
+
+    const OUTING_MODE_LABELS = { deepen: '深入', explore: '探索' }
+
+    const OUTING_SOURCE_LABELS = {
+      given: '关键词',
+      random: '随机',
+      jurisdiction: '辖区',
+      memory: '记忆',
+    }
+
     // 高级页回顾卡可写字段；addressAs 走专用 /settings/address 接口。
     const MAINTENANCE_CONFIG_FIELDS = [
       'maintenanceEnabled',
@@ -84,6 +115,25 @@ window.__ModuleLoader__.load({
       outingCleanupEnabled: true,
       jurisdictionOutingEnabled: true,
       jurisdictionOutingTime: '22:45',
+      outingEnabled: true,
+      outingWindowStart: '09:00',
+      outingWindowEnd: '21:30',
+      outingDeepenWeight: 60,
+      outingRandomSource: 'hybrid',
+      outingTrendSources: ['bilibili', 'moegirl'],
+      outingSuggestEnabled: false,
+      outingSearchProvider: 'web',
+      outingMaxPerDay: 4,
+      outingStaleMinutes: 20,
+      outingMaxChars: 6000,
+      outingBudgetEnabled: true,
+      outingBudgetPerDayCny: 1,
+      outingBudgetPerTripCny: 0.3,
+      outingUnpricedTokenCap: 200000,
+      outingCustomUrl: '',
+      outingCustomJsonPath: '',
+      outingCustomHeader: '',
+      outingCustomTimeoutMs: 8000,
       timezone: '',
       stickerMinGapMinutes: 30,
       stickerMaxPerDay: 12,
@@ -108,6 +158,25 @@ window.__ModuleLoader__.load({
       'outingCleanupEnabled',
       'jurisdictionOutingEnabled',
       'jurisdictionOutingTime',
+      'outingEnabled',
+      'outingWindowStart',
+      'outingWindowEnd',
+      'outingDeepenWeight',
+      'outingRandomSource',
+      'outingTrendSources',
+      'outingSuggestEnabled',
+      'outingSearchProvider',
+      'outingMaxPerDay',
+      'outingStaleMinutes',
+      'outingMaxChars',
+      'outingBudgetEnabled',
+      'outingBudgetPerDayCny',
+      'outingBudgetPerTripCny',
+      'outingUnpricedTokenCap',
+      'outingCustomUrl',
+      'outingCustomJsonPath',
+      'outingCustomHeader',
+      'outingCustomTimeoutMs',
       'timezone',
       'stickerMinGapMinutes',
       'stickerMaxPerDay',
@@ -327,6 +396,116 @@ window.__ModuleLoader__.load({
       return value ? String(value) : '未知'
     }
 
+    function formatOutingTime(value) {
+      if (!value) return ''
+      const text = String(value)
+      if (/^([01]\d|2[0-3]):[0-5]\d$/.test(text)) return text
+      try {
+        const date = new Date(text)
+        if (Number.isNaN(date.getTime())) return ''
+        return date.toLocaleTimeString('zh-CN', { hour12: false })
+      } catch {
+        return ''
+      }
+    }
+
+    /** 金额格式化：币种跟随 budget.currency（缺省 CNY）。 */
+    function formatOutingMoney(value, currency) {
+      if (value === null || value === undefined || value === '') return ''
+      const number = Number(value)
+      if (!Number.isFinite(number)) return ''
+      const code = typeof currency === 'string' && /^[A-Z]{3}$/.test(currency) ? currency : 'CNY'
+      try {
+        return new Intl.NumberFormat('zh-CN', {
+          style: 'currency',
+          currency: code,
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }).format(number)
+      } catch {
+        return `¥${number.toFixed(2)}`
+      }
+    }
+
+    function outingPlanStatusLabel(status) {
+      return OUTING_PLAN_STATUS_LABELS[status] || (status ? String(status) : '未计划')
+    }
+
+    function outingPlanReasonLabel(reason) {
+      if (reason === 'window-ended') return '时间窗已过'
+      if (reason === 'limit') return '今日次数已用完'
+      if (reason === 'budget') return '金额额度已用完'
+      if (reason === 'stale-running') return '上次运行超时'
+      if (reason === 'invalid-window') return '时间窗无效'
+      return typeof reason === 'string' ? reason : ''
+    }
+
+    function outingModeLabel(mode) {
+      return OUTING_MODE_LABELS[mode] || (mode ? String(mode) : '')
+    }
+
+    function outingSourceLabel(source) {
+      return OUTING_SOURCE_LABELS[source] || (source ? String(source) : '')
+    }
+
+    /** 今天计划的一句话状态；不包含隐藏候选文本。 */
+    function describeOutingPlan(plan) {
+      if (!plan) return '今天还没有计划；到时间窗会自动计划，也可以随时“现在出门”。'
+      const parts = []
+      const at = formatOutingTime(plan.at)
+      if (at) parts.push(at)
+      parts.push(outingPlanStatusLabel(plan.status))
+      if (plan.mode) parts.push(outingModeLabel(plan.mode))
+      if (plan.source) parts.push(outingSourceLabel(plan.source))
+      if (plan.keyword) parts.push(`关键词：${plan.keyword}`)
+      const reason = outingPlanReasonLabel(plan.reason)
+      if (reason) parts.push(reason)
+      return parts.join(' · ')
+    }
+
+    /** 今日关键词 / 随机候选状态行；只显示数量，绝不显示候选词。 */
+    function describeOutingToday(outing) {
+      if (!outing) return '正在读取出门状态…'
+      if (!outing.initialized) return 'TA 的家尚未初始化'
+      const plan = outing.today && outing.today.plan
+      if (plan && plan.hasHiddenSeeds) {
+        const count = Number(plan.hiddenSeedCount)
+        return `已随机（隐藏）· ${Number.isFinite(count) ? count : 0} 个候选`
+      }
+      if (plan && plan.keyword) return `关键词已设置：${plan.keyword}`
+      return '留空自动'
+    }
+
+    /** “现在出门”的禁用原因；空字符串表示可用。 */
+    function outingRunBlockedReason(outing) {
+      if (!outing) return '正在读取出门状态…'
+      if (!outing.initialized) return '先创建 TA 的家，才能出门'
+      const today = outing.today || {}
+      if (today.active && !today.activeStale) return '已有出门进行中'
+      if (today.plan && today.plan.status === 'running') return '已有一个出门会话正在进行'
+      const count = Number(today.count)
+      const limit = Number(today.limit)
+      if (Number.isFinite(count) && Number.isFinite(limit) && count >= limit) return '今天的出门次数已用完'
+      const budget = outing.budget || {}
+      const remaining = Number(budget.remainingToday)
+      if (budget.enabled && Number.isFinite(remaining) && remaining <= 0) return '今天的出门金额额度已用完'
+      return ''
+    }
+
+    function describeOutingLatest(entry, currency) {
+      if (!entry) return '还没有出门记录。'
+      const parts = []
+      if (entry.date) parts.push(String(entry.date))
+      if (entry.keyword) parts.push(String(entry.keyword))
+      if (entry.mode) parts.push(outingModeLabel(entry.mode))
+      if (entry.source) parts.push(outingSourceLabel(entry.source))
+      if (entry.followup) parts.push('有跟进')
+      if (entry.path) parts.push(String(entry.path))
+      const cost = formatOutingMoney(entry.costCny, currency)
+      if (cost) parts.push(cost)
+      return parts.length > 0 ? parts.join(' · ') : '还没有出门记录。'
+    }
+
     function describeImMode(mode) {
       return mode === 'reduced' ? 'reduced（简化注入）' : 'owner（视为本人）'
     }
@@ -496,6 +675,15 @@ window.__ModuleLoader__.load({
 .ta-input--number{max-width:150px}
 .ta-textarea{min-height:120px;resize:vertical;line-height:1.55}
 .ta-textarea--tall{min-height:200px}
+.ta-inline{display:flex;align-items:center;gap:9px;flex-wrap:wrap;min-width:0}
+.ta-inline .ta-input{width:auto;max-width:130px}
+.ta-inline .ta-input--grow{flex:1 1 180px;max-width:none}
+.ta-select{width:100%;max-width:260px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2,var(--dsw-alias-border-l1,transparent));border-radius:9px;background:var(--dsw-alias-bg-layer-1,transparent);color:inherit;font-size:12.5px;outline:none;transition:border-color .2s}
+.ta-select:focus{border-color:var(--dsw-alias-brand-primary,var(--dsw-alias-border-l2,transparent))}
+.ta-select:disabled{opacity:.6;cursor:not-allowed}
+.ta-check-row{display:flex;flex-wrap:wrap;gap:2px 18px;min-width:0}
+.ta-check-row .ta-check{padding:4px 0}
+.ta-outing-block{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:10px;background:var(--dsw-alias-bg-layer-2,transparent);min-width:0}
 .ta-counter{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--dsw-alias-label-tertiary,inherit);min-width:0}
 .ta-counter-warn{color:var(--dsw-alias-state-warn-primary,inherit)}
 .ta-counter-error{color:var(--dsw-alias-state-error-primary,inherit)}
@@ -3137,6 +3325,312 @@ window.__ModuleLoader__.load({
         expanded ? h('div', { className: 'ta-fold-body' }, body()) : null)
       }
 
+      // --- 高级页 · 出门探索 ---
+
+      function OutingCard({ config, call, alive }) {
+        const draft = config.draft
+        const saving = config.saving
+        const [outingState, reloadOuting] = useResource('/outing', call, alive)
+        const [expanded, setExpanded] = React.useState(false)
+        const [customOpen, setCustomOpen] = React.useState(false)
+        const [keyword, setKeyword] = React.useState('')
+        const [busy, setBusy] = React.useState('')
+        const [actionMessage, setActionMessage] = React.useState('')
+        const [actionError, setActionError] = React.useState('')
+        const busyRef = React.useRef(false)
+        const keywordLoadedRef = React.useRef(false)
+
+        const outing = outingState.data
+        const today = (outing && outing.today) || {}
+        const plan = today.plan || null
+        const budget = (outing && outing.budget) || {}
+        const history = Array.isArray(outing && outing.history) ? outing.history : []
+        const latest = history.length > 0 ? history[0] : null
+        const currency = budget.currency || 'CNY'
+        const initialized = Boolean(outing && outing.initialized)
+        const busyNow = Boolean(busy)
+        const blocker = outingRunBlockedReason(outing)
+        const activeBudget = budget.active && typeof budget.active === 'object' ? budget.active : null
+        const trendSources = Array.isArray(draft.outingTrendSources) ? draft.outingTrendSources : []
+        const deepenValue = Number(draft.outingDeepenWeight)
+        const exploreValue = Number.isFinite(deepenValue)
+          ? Math.max(0, Math.min(100, 100 - deepenValue))
+          : ''
+        const runtimeError = actionError
+          || (outingState.phase === 'error' ? outingState.error : '')
+          || (outingState.phase === 'unavailable' ? '出门接口不可用，请确认 dsh-ta 设置服务已挂载。' : '')
+
+        React.useEffect(() => {
+          if (keywordLoadedRef.current || outingState.phase !== 'ready' || !outing) return
+          keywordLoadedRef.current = true
+          setKeyword(plan && plan.keyword ? String(plan.keyword) : '')
+        }, [outingState.phase, outing, plan])
+
+        async function runAction(kind, task) {
+          if (busyRef.current) return
+          busyRef.current = true
+          setBusy(kind)
+          setActionMessage('')
+          setActionError('')
+          try {
+            const message = await task()
+            if (!alive.current) return
+            await reloadOuting()
+            if (!alive.current) return
+            setActionMessage(message || '')
+          } catch (cause) {
+            if (!alive.current || (cause && cause.cancelled)) return
+            setActionError(errorMessage(cause))
+          } finally {
+            busyRef.current = false
+            if (alive.current) setBusy('')
+          }
+        }
+
+        function saveKeyword() {
+          const value = keyword.trim()
+          void runAction('today', async () => {
+            await call('/outing/today', { method: 'PUT', body: { keyword: value } })
+            if (alive.current) setKeyword(value)
+            return value ? '今日关键词已保存；随机候选已清空。' : '已清空；留空自动。'
+          })
+        }
+
+        function randomize() {
+          void runAction('random', async () => {
+            const result = await call('/outing/random', { method: 'POST', body: {}, timeoutMs: 30000 })
+            if (alive.current) setKeyword('')
+            const count = Number(result && result.count)
+            return `已随机（隐藏）· ${Number.isFinite(count) ? count : 0} 个候选，可反复重抽。`
+          })
+        }
+
+        function clearToday() {
+          void runAction('clear', async () => {
+            await call('/outing/random', { method: 'DELETE' })
+            await call('/outing/today', { method: 'PUT', body: { keyword: '' } })
+            if (alive.current) setKeyword('')
+            return '已清除；留空自动。'
+          })
+        }
+
+        function runNow() {
+          const value = keyword.trim()
+          void runAction('run', async () => {
+            const result = await call('/outing/run', {
+              method: 'POST',
+              body: value ? { keyword: value } : {},
+              timeoutMs: 30000,
+            })
+            const sessionId = result && result.sessionId ? String(result.sessionId) : ''
+            return sessionId ? `已开始出门（会话 ${sessionId.slice(0, 8)}）` : '已开始出门'
+          })
+        }
+
+        function textField(name, placeholder) {
+          return h('input', {
+            className: 'ta-input',
+            value: draft[name] == null ? '' : draft[name],
+            placeholder,
+            disabled: saving,
+            onChange: event => config.update(name, event.target.value),
+          })
+        }
+
+        function numberField(name, min, max) {
+          return h('input', {
+            className: 'ta-input ta-input--number',
+            type: 'number',
+            min,
+            max,
+            value: draft[name] == null ? '' : draft[name],
+            disabled: saving,
+            onChange: event => config.update(name, event.target.value === '' ? '' : Number(event.target.value)),
+          })
+        }
+
+        const runtimeDisabled = saving || !initialized || busyNow
+
+        const body = () => h(React.Fragment, null,
+          h('p', { className: 'ta-status-line' },
+            h('span', { className: 'ta-status-label' }, '状态'),
+            h('span', { className: 'ta-muted' }, describeOutingToday(outing))),
+          h(Toggle, {
+            label: '自动出门',
+            hint: '按时间窗自动计划一次出门；关闭后只能手动“现在出门”。',
+            checked: Boolean(draft.outingEnabled),
+            disabled: saving,
+            onChange: value => config.update('outingEnabled', value),
+          }),
+          h(Field, { label: '时间窗', hint: '24 小时制 HH:MM；例如 09:00 — 21:30。' },
+            h('div', { className: 'ta-inline' },
+              textField('outingWindowStart', '09:00'),
+              h('span', { className: 'ta-muted' }, '—'),
+              textField('outingWindowEnd', '21:30'))),
+          h(Field, {
+            label: '今日关键词',
+            hint: '留空则按模式权重自动抽取；输入后点“保存关键词”会清空随机候选。',
+          },
+          h('div', { className: 'ta-inline' },
+            h('input', {
+              className: 'ta-input ta-input--grow',
+              value: keyword,
+              placeholder: '留空自动',
+              disabled: runtimeDisabled,
+              onChange: event => setKeyword(event.target.value),
+              onKeyDown: event => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  saveKeyword()
+                }
+              },
+            }),
+            h(ActionButton, {
+              disabled: runtimeDisabled,
+              busy: busy === 'today',
+              onClick: saveKeyword,
+            }, '保存关键词'),
+            h(ActionButton, {
+              disabled: runtimeDisabled,
+              busy: busy === 'random',
+              onClick: randomize,
+            }, '随机'),
+            h(ActionButton, {
+              variant: 'ghost',
+              disabled: runtimeDisabled,
+              busy: busy === 'clear',
+              onClick: clearToday,
+            }, '清除'))),
+          h(Field, {
+            label: '模式权重',
+            hint: Number.isFinite(deepenValue)
+              ? `深入 ${Math.round(deepenValue)}% / 探索 ${Math.round(exploreValue)}%；只影响自动抽签。`
+              : '深入 0–100；探索自动为 100 - 深入。',
+          }, h('div', { className: 'ta-inline' },
+            numberField('outingDeepenWeight', 0, 100),
+            h('span', { className: 'ta-muted' }, '深入 %'))),
+          h(Field, { label: '随机来源' },
+            h('select', {
+              className: 'ta-select',
+              value: draft.outingRandomSource || 'hybrid',
+              disabled: saving,
+              onChange: event => config.update('outingRandomSource', event.target.value),
+            }, OUTING_RANDOM_SOURCE_OPTIONS.map(option => h('option', {
+              key: option.value,
+              value: option.value,
+            }, option.label)))),
+          h('div', { className: 'ta-field' },
+            h('span', { className: 'ta-label' }, '当下层'),
+            h('div', { className: 'ta-check-row' },
+              OUTING_TREND_SOURCE_OPTIONS.map(option => {
+                const checked = trendSources.includes(option.id)
+                return h('label', { key: option.id, className: 'ta-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked,
+                    disabled: saving,
+                    onChange: event => {
+                      const next = event.target.checked
+                        ? [...trendSources.filter(id => id !== option.id), option.id]
+                        : trendSources.filter(id => id !== option.id)
+                      config.update('outingTrendSources', next)
+                    },
+                  }),
+                  h('span', { className: 'ta-check-copy' },
+                    h('span', { className: 'ta-check-title' }, option.label)))
+              })),
+            h('span', { className: 'ta-hint' }, '随机来源包含“当下”时使用；可多选。')),
+          h('div', { className: 'ta-fold' },
+            h('button', {
+              type: 'button',
+              className: 'ta-fold-head',
+              'aria-expanded': customOpen,
+              'aria-controls': 'ta-outing-custom',
+              onClick: () => setCustomOpen(value => !value),
+            },
+            h('span', { className: 'ta-fold-path' }, '自定义 API'),
+            h('span', { className: 'ta-fold-action' }, customOpen ? '收起' : '展开'),
+            h('span', { className: 'ta-fold-chevron', 'aria-hidden': true }, customOpen ? '▴' : '▾')),
+            customOpen ? h('div', { id: 'ta-outing-custom', className: 'ta-fold-body' },
+              h(Field, { label: 'URL', hint: '随机来源选“自定义”时使用；留空表示不启用。' },
+                textField('outingCustomUrl', 'https://…')),
+              h(Field, { label: 'JSON 路径', hint: '从响应里取候选数组的字段路径，例如 data.items。' },
+                textField('outingCustomJsonPath', 'data.items')),
+              h(Field, { label: 'Header', hint: '可选，形如 Key: value。' },
+                textField('outingCustomHeader', 'Authorization: Bearer …')),
+              h(Field, { label: '超时（毫秒）', hint: '1000–60000。' },
+                numberField('outingCustomTimeoutMs', 1000, 60000))) : null),
+          h(Toggle, {
+            label: '金额上限',
+            hint: '计入自由出门 + 22:45 辖区 + 聊天里的出门 turn；回顾/心跳不计。',
+            checked: Boolean(draft.outingBudgetEnabled),
+            disabled: saving,
+            onChange: value => config.update('outingBudgetEnabled', value),
+          }),
+          h('div', { className: 'ta-inline' },
+            h(Field, { label: '每天最多（元）' }, numberField('outingBudgetPerDayCny', 0)),
+            h(Field, { label: '单次最多（元）' }, numberField('outingBudgetPerTripCny', 0)),
+            h(Field, { label: '未定价 token 上限' }, numberField('outingUnpricedTokenCap', 1000))),
+          h('dl', { className: 'ta-facts' },
+            h(Fact, {
+              label: '今日已用',
+              value: outing
+                ? (budget.enabled
+                    ? `${formatOutingMoney(budget.spentToday, currency)} / ${formatOutingMoney(budget.perDay, currency)}（剩 ${formatOutingMoney(budget.remainingToday, currency)}）`
+                    : '未启用金额上限')
+                : '正在读取…',
+            }),
+            h(Fact, {
+              label: '本次',
+              value: today.active && activeBudget
+                ? `${formatOutingMoney(activeBudget.spentCny, currency)} / ${activeBudget.limitCny == null ? '不限' : formatOutingMoney(activeBudget.limitCny, currency)}`
+                : '没有进行中的出门',
+            }),
+            h(Fact, {
+              label: '未定价',
+              value: budget.hasUnpriced
+                ? `今日有 ${Number(budget.unpricedTurns) || 0} 次未定价 turn，按 token 上限兜底。`
+                : (outing ? '今日没有未定价 turn。' : '正在读取…'),
+            })),
+          h('div', { className: 'ta-outing-block' },
+            h('p', { className: 'ta-status-line' },
+              h('span', { className: 'ta-status-label' }, '今天'),
+              h('span', { className: 'ta-muted' }, describeOutingPlan(plan))),
+            h('p', { className: 'ta-hint' },
+              `今日已出门 ${Number.isFinite(Number(today.count)) ? Number(today.count) : 0} / ${Number.isFinite(Number(today.limit)) ? Number(today.limit) : '—'} 次；手动出门也计入上限。`),
+            h('div', { className: 'ta-actions' },
+              h(ActionButton, {
+                variant: 'primary',
+                disabled: saving || !initialized || busyNow || Boolean(blocker),
+                busy: busy === 'run',
+                onClick: runNow,
+              }, busy === 'run' ? '正在出门…' : '现在出门'),
+              blocker ? h('span', { className: 'ta-hint' }, blocker) : null)),
+          h('dl', { className: 'ta-facts' },
+            h(Fact, { label: '最近一次', value: describeOutingLatest(latest, currency) })),
+          actionMessage ? h(Notice, { tone: 'success' }, actionMessage) : null,
+          runtimeError ? h(Notice, { tone: 'error' }, runtimeError) : null)
+
+        return h(Card, {
+          title: '出门 · 探索',
+          description: '修改后从下一次出门开始生效；第一版只接 web。',
+          badge: h(Badge, { tone: initialized ? 'business' : 'idle' },
+            initialized ? '已初始化' : '未初始化'),
+        },
+        h('button', {
+          type: 'button',
+          className: 'ta-fold-head',
+          'aria-expanded': expanded,
+          onClick: () => setExpanded(value => !value),
+        },
+        h('span', { className: 'ta-fold-path' }, expanded
+          ? '收起设置：自动出门、今日关键词、随机、金额与今天状态'
+          : describeOutingToday(outing)),
+        h('span', { className: 'ta-fold-action' }, expanded ? '收起' : '展开'),
+        h('span', { className: 'ta-fold-chevron', 'aria-hidden': true }, expanded ? '▴' : '▾')),
+        expanded ? h('div', { className: 'ta-fold-body' }, body()) : null)
+      }
+
       function AdvancedPage({ config, status, call, alive }) {
         const draft = config.draft
         const ready = config.phase === 'ready' && Boolean(draft)
@@ -3148,7 +3642,11 @@ window.__ModuleLoader__.load({
 
         async function saveAdvanced() {
           if (!ready || saving) return
-          const target = { ...draft, jurisdictions: jurisdictionArray }
+          const target = {
+            ...draft,
+            jurisdictions: jurisdictionArray,
+            outingTrendSources: Array.isArray(draft.outingTrendSources) ? draft.outingTrendSources : [],
+          }
           if (target.jurisdictions.some(root => root === '/' || root === '~')) {
             config.showError('目录不能是 / 或 ~。')
             return
@@ -3165,11 +3663,43 @@ window.__ModuleLoader__.load({
             config.showError('每日表情上限必须是 1–100 的整数。')
             return
           }
-          for (const clock of [target.heartbeatActiveStart, target.heartbeatActiveEnd, target.jurisdictionOutingTime]) {
+          for (const clock of [
+            target.heartbeatActiveStart,
+            target.heartbeatActiveEnd,
+            target.jurisdictionOutingTime,
+            target.outingWindowStart,
+            target.outingWindowEnd,
+          ]) {
             if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(clock))) {
               config.showError(`时间格式应为 HH:MM，当前是 ${clock}。`)
               return
             }
+          }
+          if (String(target.outingWindowStart) >= String(target.outingWindowEnd)) {
+            config.showError('出门时间窗的结束时间必须晚于开始时间。')
+            return
+          }
+          if (!Number.isInteger(target.outingDeepenWeight) || target.outingDeepenWeight < 0 || target.outingDeepenWeight > 100) {
+            config.showError('模式权重必须是 0–100 的整数。')
+            return
+          }
+          for (const name of ['outingBudgetPerDayCny', 'outingBudgetPerTripCny']) {
+            if (typeof target[name] !== 'number' || !Number.isFinite(target[name]) || target[name] < 0) {
+              config.showError('金额上限必须是不小于 0 的数字。')
+              return
+            }
+          }
+          if (!Number.isInteger(target.outingUnpricedTokenCap) || target.outingUnpricedTokenCap < 1000 || target.outingUnpricedTokenCap > 10000000) {
+            config.showError('未定价 token 上限必须是 1000–10000000 的整数。')
+            return
+          }
+          if (!Number.isInteger(target.outingCustomTimeoutMs) || target.outingCustomTimeoutMs < 1000 || target.outingCustomTimeoutMs > 60000) {
+            config.showError('自定义 API 超时必须是 1000–60000 的整数（毫秒）。')
+            return
+          }
+          if (target.outingCustomUrl && !isHttpUrl(target.outingCustomUrl)) {
+            config.showError('自定义 API 的 URL 必须是 http(s) 地址；留空表示不启用。')
+            return
           }
           if (target.timezone) {
             try {
@@ -3179,7 +3709,11 @@ window.__ModuleLoader__.load({
               return
             }
           }
-          await config.save({ fields: ADVANCED_FIELDS, target, successMessage: '已保存。配置已即时生效。' })
+          await config.save({
+            fields: ADVANCED_FIELDS,
+            target,
+            successMessage: '已保存。出门相关设置从下一次出门开始生效。',
+          })
         }
 
         function restoreDefaults() {
@@ -3308,6 +3842,11 @@ window.__ModuleLoader__.load({
                     numberInput('stickerMinGapMinutes', 0, 1440)),
                   h(Field, { label: '每个会话每天最多几个表情', hint: '1–100。' },
                     numberInput('stickerMaxPerDay', 1, 100))),
+                h(OutingCard, {
+                  config,
+                  call,
+                  alive,
+                }),
                 h('div', { className: 'ta-actions' },
                   h(ActionButton, {
                     variant: 'primary',
