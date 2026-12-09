@@ -8,7 +8,7 @@ import { readFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { sha256Revision, todayText } from '../storage/index.js'
 import { readMaintenanceLock } from '../maintenance/lock.js'
-import { consumedTargets, readConsumption } from '../maintenance/consumption.js'
+import { hasVerifiedConsumption, readConsumption } from '../maintenance/consumption.js'
 
 function outingMaterialId(text, relative) {
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? ''
@@ -43,7 +43,9 @@ export function cleanupOutings(config) {
       continue
     }
     const materialId = outingMaterialId(text, relative)
-    if (consumedTargets(consumption, materialId).length === 0) continue
+    // 只有请求边界确认过素材真的进入过模型请求，才允许删除原文。
+    // 旧账本条目没有 verified 标记，无法确认来源，一律保留。
+    if (!hasVerifiedConsumption(consumption, materialId)) continue
     try {
       unlinkSync(resolve(directory, name))
       removed += 1

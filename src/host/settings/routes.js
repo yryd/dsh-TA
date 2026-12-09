@@ -222,7 +222,7 @@ const ROUTES = [
     },
   },
   {
-    pattern: /^\/tasks\/([^/]+)\/composition$/,
+    pattern: /^\/tasks\/([^/]+)\/prompt-layout$/,
     allow: ['GET', 'PUT'],
     run: (host, { method, body, params }) => {
       const id = promptId(params[0])
@@ -237,7 +237,7 @@ const ROUTES = [
     },
   },
   {
-    pattern: /^\/tasks\/([^/]+)\/composition\/reset$/,
+    pattern: /^\/tasks\/([^/]+)\/prompt-layout\/reset$/,
     allow: ['POST'],
     run: (host, { body, params }) => {
       const id = promptId(params[0])
@@ -249,9 +249,10 @@ const ROUTES = [
   {
     pattern: /^\/tasks\/([^/]+)\/preview$/,
     allow: ['GET', 'POST'],
-    run: async (host, { method, body, params }) => {
+    run: async (host, { body, params }) => {
       const preview = await readTaskPreview(host, promptId(params[0]), {
-        mode: method === 'POST' && body?.mode === 'actual' ? 'actual' : 'sample',
+        step: typeof body?.step === 'string' ? body.step : null,
+        draft: body?.draft && typeof body.draft === 'object' ? body.draft : null,
       })
       if (!preview) throw new SettingsError(404, 'TASK_NOT_FOUND', '没有这个任务')
       return preview

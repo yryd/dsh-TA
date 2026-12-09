@@ -1,5 +1,5 @@
 /**
- * 静态审计 src/client/client.js（0.4 四件套设置页，单文件）。
+ * 静态审计 src/client/client.js（0.4 人格与记忆文件设置页，单文件）。
  *
  * 没有浏览器控制时，只做源码层断言：单文件约束与 10 个分区顺序、请求契约、
  * 生命周期超时、SOUL 单字段编辑、称呼 / 建议 / 维护轮询、主题 token，
@@ -215,7 +215,7 @@ test('回顾轮询随组件卸载停止，普通请求仍保留 8s 超时与取�
   assert.match(source, /controllers\.current\.add\(controller\)/)
 })
 
-test('状态页四件套只读 status.core，不再回退 status.persona 或旧 Host 文案', () => {
+test('状态页人格与记忆文件只读 status.core，不再回退 status.persona 或旧 Host 文案', () => {
   for (const needle of ['SOUL.md', 'self/ME.md', 'RECENT-MEMORY.md', '认识/USER.md']) {
     indexOfOrFail(needle)
   }

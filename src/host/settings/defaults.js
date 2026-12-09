@@ -3,7 +3,7 @@
 export const HOME_MARKER = '.ta-home'
 export const HOME_MARKER_VERSION = 1
 
-/** 四件套预算：SOUL/self 2,500；RECENT/认识 1,200。 */
+/** 人格与记忆文件预算：SOUL/self 2,500；RECENT/认识 1,200。 */
 export const PERSONA_BUDGETS = { soul: 2500 }
 export const PERSONA_MAX_CHARS = { soul: 5000 }
 export const CORE_BUDGETS = { soul: 2500, self: 2500, recent: 1200, user: 1200 }
@@ -14,7 +14,7 @@ export const BODY_LIMIT_BYTES = 64 * 1024
 
 /**
  * SOUL 里的表达章节：即时消息风格与表情偏好属于人格，不属于注入规则。
- * 既有 SOUL 不会被自动改写；人设页只在缺少章节时提供预览与手动追加。
+ * 既有 SOUL 不会被自动改写；人设页只在缺少章节时提供查看与手动追加。
  */
 export const SOUL_EXPRESSION_SECTIONS = [
   {
@@ -59,13 +59,12 @@ export const DEFAULT_SOUL_TEMPLATE = [
   '- 不编造共同经历',
   '',
   ...SOUL_EXPRESSION_SECTIONS.flatMap(section => [soulSectionHeading(section), ...section.lines, '']),
-  '## 我遵守的规则',
+  '## 我对自己的要求',
   '- 用户写的规则在这里',
   '',
   '## 我不做的事',
   '- 不伪装',
   '- 不编造',
-  '- 不越过能力边界',
   '',
 ].join('\n')
 

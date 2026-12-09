@@ -1,192 +1,311 @@
 /**
- * 任务实际拼装预览。
+ * 任务完整提示词生成。
  *
- * 预览必须复用运行时同一套文本生成函数；这里只负责取数据、按阶段拼装、
- * 标注来源/角色，不另写一套“看起来差不多”的提示词。
+ * 完整提示词必须复用运行时同一套文本生成函数；这里只负责取数据、按所选调用路径拼装、
+ * 标注角色/来源，不另写一套“看起来差不多”的提示词。
+ *
+ * 只读边界：生成完整提示词不写 prompt layout / prompt / profile / plan / history / cursor /
+ * consumption，也不调用模型。客户端可携带未保存的 blocks / profiles / prompts /
+ * theme 草稿，后端只用它们拼装本次响应。
  */
 
-import { addLocalDays, todayText } from '../storage/index.js'
+import { todayText } from '../storage/index.js'
 import { collectAllMaterials, formatMaterialsForPrompt } from '../maintenance/collect.js'
 import { readConsumption } from '../maintenance/consumption.js'
 import { readSessionCursors } from '../maintenance/cursors.js'
-import {
-  soulValueSection,
-} from '../maintenance/prompts.js'
+import { soulValueSection } from '../maintenance/prompts.js'
 import { readReviewPromptPack } from '../maintenance/review-prompts.js'
 import { readCore } from '../maintenance/stages.js'
-import { composeOutingScene } from '../outing/prompts.js'
+import { composeOutingSceneSections, readOutingPromptPack } from '../outing/prompts.js'
 import { recentOutings } from '../outing/history.js'
 import { readPlan } from '../outing/plan.js'
 import { imModeFor } from '../settings/im.js'
 import { readMood } from '../state/index.js'
 import {
-  composeDiaryInput, composeEmotionInput, composeJudgmentInput, composeWritingInput,
+  composeDiaryInput, composeEmotionInput, composeJudgmentInput,
 } from './review-compose.js'
 import { composeSessionSections } from './context.js'
 import { composeChatScene } from '../scenes.js'
 import { getTaskDefinition } from './registry.js'
-import { readTaskProfile, selectTaskMaterials, readTaskProfiles } from './profiles.js'
+import { readTaskComposition } from './composition.js'
+import { getTaskRules } from './rules.js'
+import {
+  normalizeTaskProfile, readTaskProfile, readTaskProfiles, selectTaskMaterials,
+} from './profiles.js'
+import { badRequest } from '../settings/errors.js'
+import { describeTaTools } from '../tools/index.js'
+
+const CHAT_OPTIONS = [
+  { id: 'user', title: '用户对话', kind: 'session' },
+  { id: 'heartbeat', title: '心跳', kind: 'session' },
+  { id: 'say', title: '主动消息', kind: 'session' },
+]
+
+const OUTING_ORDER = ['given', 'random', 'deepen']
+const DEFAULT_STEP = { review: 'recent', outing: 'given' }
+
+const CONTEXT_SOURCE = {
+  soul: 'SOUL.md',
+  self: 'self/ME.md',
+  recent: 'RECENT-MEMORY.md',
+  user: '认识/USER.md',
+  address: '设置 · 称呼',
+  rules: '任务规则',
+  mood: 'state/mood.json',
+}
 
 function nowIso() {
   return new Date().toISOString()
 }
 
-function section(id, title, role, text, source = 'runtime') {
-  return { id, title, role, text: String(text ?? ''), source }
+function editableSource(source) {
+  return /^(review:(system|target)\.|outing:(scene|record)\.)/.test(String(source ?? ''))
+}
+
+function section(id, title, role, kind, text, source = 'runtime', empty = false) {
+  return {
+    id, title, role, kind, text: String(text ?? ''), source,
+    empty: Boolean(empty),
+    editable: editableSource(source),
+  }
 }
 
 function totalChars(sections) {
   return sections.reduce((sum, item) => sum + String(item.text ?? '').length, 0)
 }
 
-function commonSystemSections(config, task) {
-  const previewCtx = {
-    agentPresets: { presetForSession: () => 'ta' },
-    agents: { get: () => null },
+function previewRuntime(config) {
+  let tools = []
+  try {
+    tools = describeTaTools(config)
+  } catch {
+    tools = []
   }
-  const previewSession = {
+  const agent = {
     id: 'task-preview',
-    header: { id: 'task-preview', cwd: config.taHome },
+    ctx: { tools: { getAll: () => tools } },
   }
-  const sections = composeSessionSections(previewCtx, previewSession, config, {
+  const ctx = {
+    agentPresets: { presetForSession: () => 'ta' },
+    agents: { get: id => (id === 'task-preview' ? agent : null) },
+    get: () => undefined,
+  }
+  const session = { id: 'task-preview', header: { id: 'task-preview', cwd: config.taHome } }
+  return { ctx, session, tools }
+}
+
+function toolLine(tool) {
+  const schema = tool.parameters ? `\n  参数：${JSON.stringify(tool.parameters)}` : ''
+  return `- ${tool.name}：${tool.description}${schema}`
+}
+
+function commonSystemSections(config, task, pathOverrides = null) {
+  const { ctx, session, tools } = previewRuntime(config)
+  const sections = composeSessionSections(ctx, session, config, {
     taskId: task.id === 'chat' ? 'chat' : task.id,
-  }).map(block => section(block.id, block.title, block.role, block.text, 'runtime'))
+    pathOverrides,
+    includeEmpty: true,
+  }).map(block => section(
+    `context.${block.id}`,
+    block.title,
+    'system',
+    'context',
+    block.text,
+    CONTEXT_SOURCE[block.id] ?? 'runtime',
+    block.empty,
+  ))
   if (task.tools.length > 0) {
-    const text = task.id === 'chat'
-      ? '当前会话实际注册的 ta_* 工具；预览不绑定具体会话，完整工具面以实际会话为准。'
-      : task.tools.map(name => `- ${name}`).join('\n')
-    sections.push(section('tools', '工具面', 'tools', text, 'runtime'))
+    const wanted = task.id === 'chat' ? tools : tools.filter(tool => task.tools.includes(tool.name))
+    if (wanted.length > 0) {
+      sections.push(section(
+        'tools',
+        '工具面',
+        'tool',
+        'tools',
+        wanted.map(toolLine).join('\n'),
+        '运行时工具注册表',
+      ))
+    }
   }
   return sections
 }
 
-function sampleMaterials(runDate) {
-  const yesterday = addLocalDays(runDate, -1)
-  const earlier = addLocalDays(runDate, -3)
-  return [
-    {
-      id: `chat:sample:${runDate}`, kind: 'chat', date: runDate, chars: 80, consumedFor: [],
-      text: '[09:12] 对方：今天想把书架最上面一层整理一下。\n[09:15] 我：可以先从旧笔记本开始，别急着全搬下来。',
-    },
-    {
-      id: `outing:sample:${runDate}`, kind: 'outing', date: runDate, chars: 90, consumedFor: [],
-      text: '关键词：旧书修复。看到有人用无酸胶带补书脊，也有人说先别动，保留原样。',
-    },
-    {
-      id: `note:sample:${runDate}`, kind: 'note', date: runDate, chars: 45, consumedFor: [],
-      text: '书架的木头有点变形，等天气干燥一点再处理。',
-    },
-    {
-      id: `appraisal:sample:${runDate}`, kind: 'appraisal', date: runDate, chars: 55, consumedFor: [],
-      text: '整理旧物时有点舍不得，也有一种把事情慢慢做好的踏实感。',
-    },
-    {
-      id: `correction:sample:${runDate}`, kind: 'correction', date: runDate, chars: 35, consumedFor: [],
-      text: '[preference] 对方不喜欢被催着做决定。',
-    },
-    {
-      id: `diary:sample:${yesterday}`, kind: 'diary', date: yesterday, chars: 70, consumedFor: [],
-      text: '昨天把纸箱分成了三类，发现自己还是会把“以后可能有用”的东西留下来。',
-    },
-    {
-      id: `chat:sample:${earlier}`, kind: 'chat', date: earlier, chars: 60, consumedFor: [],
-      text: '对方提到，整理不是把东西变少，而是知道每样东西为什么留下。',
-    },
-  ]
+function pathOptions(task) {
+  if (task.id === 'chat') return CHAT_OPTIONS.map(option => ({ ...option }))
+  if (task.id === 'outing') {
+    return OUTING_ORDER
+      .map(id => task.stages.find(stage => stage.id === id))
+      .filter(Boolean)
+      .map(stage => ({
+        id: stage.id, title: stage.title, kind: stage.kind, optional: stage.optional,
+      }))
+  }
+  return task.stages.map(stage => ({
+    id: stage.id, title: stage.title, kind: stage.kind, optional: stage.optional,
+  }))
 }
 
-async function collectActualMaterials(host, config, runDate, { windowDays = 1 } = {}) {
-  const result = await collectAllMaterials({
+function resolveStep(task, step) {
+  const options = pathOptions(task)
+  if (typeof step !== 'string' || step.length === 0) {
+    const preferred = DEFAULT_STEP[task.id]
+    return options.find(option => option.id === preferred) ?? options[0]
+  }
+  const selected = options.find(option => option.id === step)
+  if (!selected) throw badRequest('TASK_PREVIEW_STEP_INVALID', '没有这条调用路径')
+  return selected
+}
+
+/** 把客户端提交的 blocks 草稿合并到当前提示词组成；只接受已注册的块与字段。 */
+function compositionOverrides(config, taskId, draftPaths) {
+  if (!draftPaths || typeof draftPaths !== 'object') return null
+  const composition = readTaskComposition(config, taskId)
+  if (!composition) return null
+  const overrides = {}
+  for (const path of composition.paths) {
+    const submitted = draftPaths[path.id]
+    if (!Array.isArray(submitted)) continue
+    const byId = new Map(submitted.map(item => [String(item?.id ?? ''), item]))
+    overrides[path.id] = path.blocks
+      .map((block, index) => {
+        const draft = byId.get(block.id)
+        if (!draft) return { ...block, order: index }
+        return {
+          ...block,
+          enabled: block.locked ? true : draft.enabled !== false,
+          order: block.locked
+            ? index
+            : (Number.isSafeInteger(draft.order) ? draft.order : index),
+        }
+      })
+      .sort((left, right) => left.order - right.order)
+  }
+  return overrides
+}
+
+function draftProfile(config, key, draftProfiles) {
+  const current = readTaskProfile(config, key)?.profile ?? {}
+  const submitted = draftProfiles?.[key]
+  if (!submitted || typeof submitted !== 'object') return current
+  return normalizeTaskProfile(key, { ...current, ...submitted })
+}
+
+function reviewPackWithDrafts(config, drafts) {
+  const pack = readReviewPromptPack(config)
+  if (!drafts || typeof drafts !== 'object') return pack
+  const systems = { ...pack.systems }
+  const specs = Object.fromEntries(Object.entries(pack.specs).map(([key, spec]) => [key, { ...spec }]))
+  for (const [id, text] of Object.entries(drafts)) {
+    if (typeof text !== 'string' || text.trim().length === 0) continue
+    if (id.startsWith('system.')) {
+      const key = id.slice('system.'.length)
+      const record = pack.records[id]
+      if (record && Object.hasOwn(systems, key)) systems[key] = `${text}\n${record.contract}`
+    } else if (id.startsWith('target.')) {
+      const [, key, field] = id.split('.')
+      if (specs[key] && (field === 'criteria' || field === 'context')) specs[key][field] = text
+    }
+  }
+  return { ...pack, systems, specs }
+}
+
+function outingPackWithDrafts(config, drafts) {
+  const pack = readOutingPromptPack(config)
+  if (!drafts || typeof drafts !== 'object') return pack
+  const texts = { ...pack.texts }
+  for (const [id, text] of Object.entries(drafts)) {
+    if (typeof text === 'string' && text.trim().length > 0 && Object.hasOwn(texts, id)) texts[id] = text
+  }
+  return { ...pack, texts }
+}
+
+async function collectPreviewMaterials(host, config, runDate, { wide = false } = {}) {
+  return collectAllMaterials({
     config,
     query: host?.ctx?.get?.('sessionQuery'),
     cursors: readSessionCursors(config),
     consumption: readConsumption(config),
     runDate,
     imMode: imModeFor(config),
-    windowDays,
-    useCursors: false,
+    windowDays: wide ? 7 : 1,
+    useCursors: true,
     advanceCursors: false,
     weekly: false,
   })
-  return result
 }
 
-function sampleDecision() {
+function materialSummary(materials) {
+  return materials.map(material => ({
+    id: material.id,
+    kind: material.kind,
+    date: material.date ?? null,
+    chars: material.chars,
+    truncated: material.truncated === true,
+    consumedFor: material.consumedFor ?? [],
+  }))
+}
+
+function selectedMaterials(config, key, profile, pool, runDate) {
+  return selectTaskMaterials(config, key, pool, { runDate, profile })
+}
+
+function skippedStage(id, title, kind, reason, extra = {}) {
   return {
-    decision: 'UPDATE',
-    reason: '样例：出现了一个值得记下的变化',
-    changes: ['样例变化'],
-    decay: [],
+    id,
+    title,
+    kind,
+    status: 'skipped',
+    reason,
+    selectedMaterials: [],
+    sections: [],
+    usedMaterialIds: [],
+    ...extra,
   }
 }
 
-function dynamicContext(spec, { recentText, materialsText, soulValue }) {
-  if (spec.stage === 'self') return `当前 RECENT：\n${recentText || '（空）'}\n\n最近素材：\n${materialsText}`
-  if (spec.stage === 'user') return `对方明确表达与待纠正内容：\n${materialsText}`
-  return `SOUL 价值段：\n${soulValue}\n\n最近素材：\n${materialsText}`
-}
-
-function targetPreview(config, pack, target, materials, {
-  runDate, mode, recentText, soulText, soulValue,
-}) {
-  const spec = pack.specs[target]
-  const current = readCore(config, spec.path)
-  const materialsText = formatMaterialsForPrompt(materials)
-  const stageSpec = { ...spec, soulValue }
-  const judgmentInput = composeJudgmentInput(config, `review.${target}.judgment`, {
-    spec: stageSpec, current, materialsText, soulValue,
-  })
-  const decision = sampleDecision()
-  const writingInput = composeWritingInput(config, `review.${target}.writing`, {
-    spec,
-    current,
-    decision,
-    context: spec.context,
-    materialsContext: dynamicContext(spec, { recentText, materialsText, soulValue }),
-  })
-  return {
-    id: target,
-    title: target === 'recent' ? '最近记着的事' : (target === 'self' ? '对自己的理解' : '对对方的认识'),
-    kind: 'judgment-writing',
-    optional: target === 'self' || target === 'user' ? 'weekly' : false,
-    selectedMaterials: materials.map(material => ({
-      id: material.id, kind: material.kind, date: material.date ?? null, chars: material.chars,
-    })),
-    sections: [
-      section(`${target}.judgment.system`, '判断系统提示', 'system', pack.systems.judgment, `review:${target}.judgment`),
-      section(`${target}.judgment.input`, '判断输入', 'input', judgmentInput, 'runtime'),
-      section(`${target}.writing.system`, '写作系统提示', 'system', pack.systems.writing, `review:${target}.writing`),
-      section(`${target}.writing.input`, '写作输入', 'input', writingInput, 'runtime'),
-    ],
-    mode,
-    revision: pack.revision,
-  }
-}
-
-function emotionPreview(config, pack, materials) {
+function emotionPreview(config, pack, materials, { pathOverrides }) {
   const currentMood = readMood(config)
   const appraisals = materials.map(material => `- ${material.text}`).join('\n')
-  return {
+  const composed = composeEmotionInput(config, {
+    currentMood,
+    appraisals,
+    materialIds: materials.map(material => material.id),
+    pathOverrides,
+  })
+  const base = {
     id: 'emotion',
     title: '情绪整理',
     kind: 'single',
     optional: true,
-    selectedMaterials: materials.map(material => ({
-      id: material.id, kind: material.kind, date: material.date ?? null, chars: material.chars,
-    })),
+    selectedMaterials: materialSummary(materials),
+    usedMaterialIds: composed.usedMaterialIds,
+  }
+  if (composed.usedMaterialIds.length === 0) {
+    return {
+      ...base,
+      status: 'skipped',
+      reason: 'no-evidence',
+      sections: [
+        section('emotion.system', '情绪系统提示', 'system', 'system', pack.systems.emotion, 'review:system.emotion'),
+        section('emotion.notice', '情绪输入', 'user', 'notice', '没有素材进入本次请求；运行时会跳过情绪阶段。', 'runtime'),
+      ],
+    }
+  }
+  return {
+    ...base,
+    status: 'ready',
     sections: [
-      section('emotion.system', '情绪系统提示', 'system', pack.systems.emotion, 'review:emotion'),
-      section('emotion.input', '情绪输入', 'input', composeEmotionInput(config, { currentMood, appraisals }), 'runtime'),
+      section('emotion.system', '情绪系统提示', 'system', 'system', pack.systems.emotion, 'review:system.emotion'),
+      section('emotion.input', '情绪输入', 'user', 'input', composed.text, 'runtime'),
     ],
-    revision: pack.revision,
   }
 }
 
-function diaryPreview(config, pack, materials, runDate) {
+function diaryPreview(config, pack, materials, runDate, { pathOverrides }) {
   const soulText = readCore(config, 'SOUL.md')
   const recentText = readCore(config, 'RECENT-MEMORY.md')
   const spec = pack.specs.diary
-  const input = composeDiaryInput(config, {
+  const composed = composeDiaryInput(config, {
     soul: soulText,
     mood: readMood(config),
     materialsText: formatMaterialsForPrompt(materials),
@@ -194,224 +313,340 @@ function diaryPreview(config, pack, materials, runDate) {
     date: runDate,
     criteria: spec.criteria,
     context: spec.context,
+    materialIds: materials.map(material => material.id),
+    pathOverrides,
   })
-  return {
+  const base = {
     id: 'diary',
     title: '写日记',
     kind: 'single',
-    selectedMaterials: materials.map(material => ({
-      id: material.id, kind: material.kind, date: material.date ?? null, chars: material.chars,
-    })),
-    sections: [
-      section('diary.system', '日记系统提示', 'system', pack.systems.diary, 'review:diary'),
-      section('diary.input', '日记输入', 'input', input, 'runtime'),
-    ],
-    revision: pack.revision,
+    selectedMaterials: materialSummary(materials),
+    usedMaterialIds: composed.usedMaterialIds,
   }
-}
-
-function outingData(scene) {
-  if (scene === 'deepen') {
+  if (composed.usedMaterialIds.length === 0) {
     return {
-      history: [
-        { date: '2026-12-04', keyword: '旧书修复', followup: '想找无酸胶带的替代方案' },
-        { date: '2026-12-02', keyword: '纸箱收纳', followup: '' },
-        { date: '2026-11-28', keyword: '书架木材', followup: '' },
+      ...base,
+      status: 'skipped',
+      reason: 'no-evidence',
+      sections: [
+        section('diary.system', '日记系统提示', 'system', 'system', pack.systems.diary, 'review:system.diary'),
+        section('diary.notice', '日记输入', 'user', 'notice', '没有素材进入本次请求；运行时会跳过日记。', 'runtime'),
       ],
     }
   }
-  if (scene === 'given') return { keyword: '旧书修复' }
-  return { candidates: ['旧书修复', '纸箱收纳', '书架木材'] }
-}
-
-function outingPreview(config, task, { actual = false } = {}) {
-  const profile = readTaskProfile(config, 'outing')?.profile ?? {}
-  const history = actual
-    ? recentOutings(config, Number(profile.historyCount) || 3)
-    : outingData('deepen').history
-  const plan = actual ? readPlan(config) : null
-  const givenKeyword = actual
-    ? (plan?.keyword || '（当前没有设置下一次出门关键词）')
-    : '旧书修复'
-  const randomCandidates = actual
-    ? (Array.isArray(plan?.hiddenSeeds) && plan.hiddenSeeds.length > 0
-        ? [`（已保留 ${plan.hiddenSeeds.length} 个隐藏候选，设置页不展开）`]
-        : ['（当前没有隐藏候选，运行时再生成）'])
-    : ['旧书修复', '纸箱收纳', '书架木材']
-  const variants = [
-    { id: 'deepen', title: '深入', scene: 'deepen', data: { history } },
-    { id: 'given', title: '给定关键词', scene: 'given', data: { keyword: givenKeyword } },
-    { id: 'random', title: '随机候选', scene: 'random', data: { candidates: randomCandidates } },
-  ]
-  return variants.map(variant => ({
-    id: variant.id,
-    title: variant.title,
-    kind: 'session',
+  return {
+    ...base,
+    status: 'ready',
     sections: [
-      section(`${variant.id}.scene`, '场景消息', 'user', composeOutingScene(config, variant.scene, variant.data), 'outing-pack'),
+      section('diary.system', '日记系统提示', 'system', 'system', pack.systems.diary, 'review:system.diary'),
+      section('diary.input', '日记输入', 'user', 'input', composed.text, 'runtime'),
     ],
-    mode: actual ? 'actual' : 'sample',
-  }))
+  }
 }
 
-function workspacePreview(config) {
-  return [{
+function targetPreview(config, pack, target, materials, {
+  recentText, soulValue, pathOverrides,
+}) {
+  const spec = pack.specs[target]
+  const current = readCore(config, spec.path)
+  const materialsText = formatMaterialsForPrompt(materials)
+  const composed = composeJudgmentInput(config, `review.${target}.judgment`, {
+    spec: { ...spec, soulValue },
+    current,
+    materialsText,
+    soulValue,
+    materialIds: materials.map(material => material.id),
+    pathOverrides,
+  })
+  const title = target === 'recent'
+    ? '最近记着的事'
+    : (target === 'self' ? '对自己的理解' : '对对方的认识')
+  const base = {
+    id: target,
+    title,
+    kind: 'judgment-writing',
+    optional: target === 'self' || target === 'user' ? 'weekly' : false,
+    selectedMaterials: materialSummary(materials),
+    usedMaterialIds: composed.usedMaterialIds,
+  }
+  if (composed.usedMaterialIds.length === 0) {
+    return {
+      ...base,
+      status: 'skipped',
+      reason: 'no-evidence',
+      sections: [
+        section(`${target}.judgment.system`, '判断系统提示', 'system', 'system', pack.systems.judgment, `review:system.judgment`),
+        section(`${target}.judgment.notice`, '判断输入', 'user', 'notice', '没有素材进入本次判断请求；运行时会跳过这个目标。', 'runtime'),
+      ],
+    }
+  }
+  return {
+    ...base,
+    status: 'waiting',
+    waiting: true,
+    sections: [
+      section(`${target}.judgment.system`, '判断系统提示', 'system', 'system', pack.systems.judgment, 'review:system.judgment'),
+      section(`${target}.judgment.input`, '判断输入', 'user', 'input', composed.text, 'runtime'),
+      section(`${target}.writing.system`, '写作系统提示', 'system', 'system', pack.systems.writing, 'review:system.writing'),
+      section(
+        `${target}.writing.waiting`,
+        '写作输入',
+        'user',
+        'waiting',
+        '等待判断完成；完整提示词不调用模型，因此不伪造判断结果和写作输入。',
+        'runtime',
+      ),
+    ],
+  }
+}
+
+function outingStage(config, task, option, {
+  plan, pack, pathOverrides, draftTheme, profile,
+}) {
+  const history = recentOutings(config, Number(profile?.historyCount) || 3, { initialize: false })
+  const critical = []
+  let sections = []
+  if (option.id === 'given') {
+    const keyword = draftTheme !== null ? draftTheme.trim() : String(plan?.keyword ?? '').trim()
+    sections = composeOutingSceneSections(config, 'given', {
+      keyword: keyword || '（未设置下一次出门关键词）',
+    }, { pathOverrides, pack }).map(item => section(
+      `given.${item.id}`,
+      item.kind === 'data' ? '模式数据头' : (item.kind === 'contract' ? '工具契约' : (item.kind === 'record' ? '记录写作提示' : '场景说明')),
+      'user',
+      item.kind,
+      item.text,
+      item.source,
+    ))
+    return {
+      id: 'given',
+      title: '给定关键词',
+      kind: 'session',
+      status: 'ready',
+      theme: {
+        value: keyword,
+        draft: draftTheme !== null,
+        source: draftTheme !== null ? 'draft' : 'plan',
+      },
+      sections,
+      usedMaterialIds: [],
+    }
+  }
+  if (option.id === 'random') {
+    const hidden = Array.isArray(plan?.hiddenSeeds) ? plan.hiddenSeeds.length : 0
+    const candidates = hidden > 0
+      ? [`（已保留 ${hidden} 个隐藏候选，设置页不展开逐字候选）`]
+      : ['（当前没有隐藏候选，运行时再生成）']
+    critical.push(...(hidden > 0 ? ['隐藏候选只显示数量，不显示逐字文本。'] : []))
+    sections = composeOutingSceneSections(config, 'random', { candidates }, { pathOverrides, pack }).map(item => section(
+      `random.${item.id}`,
+      item.kind === 'data' ? '模式数据头' : (item.kind === 'contract' ? '工具契约' : (item.kind === 'record' ? '记录写作提示' : '场景说明')),
+      'user',
+      item.kind,
+      item.text,
+      item.source,
+    ))
+    return {
+      id: 'random',
+      title: '随机候选',
+      kind: 'session',
+      status: 'ready',
+      hiddenCandidates: { count: hidden, source: plan?.seedSource ?? null },
+      redacted: hidden > 0,
+      sections,
+      usedMaterialIds: [],
+    }
+  }
+  sections = composeOutingSceneSections(config, 'deepen', { history }, { pathOverrides, pack }).map(item => section(
+    `deepen.${item.id}`,
+    item.kind === 'data' ? '模式数据头' : (item.kind === 'contract' ? '工具契约' : (item.kind === 'record' ? '记录写作提示' : '场景说明')),
+    'user',
+    item.kind,
+    item.text,
+    item.source,
+  ))
+  return {
+    id: 'deepen',
+    title: '深入',
+    kind: 'session',
+    status: 'ready',
+    sections,
+    usedMaterialIds: [],
+  }
+}
+
+function workspaceStage(config, { pathOverrides, pack }) {
+  const sections = composeOutingSceneSections(config, 'jurisdiction', {}, { pathOverrides, pack })
+    .map(item => section(
+      `jurisdiction.${item.id}`,
+      item.kind === 'data' ? '模式数据头' : (item.kind === 'contract' ? '工具契约' : (item.kind === 'record' ? '记录写作提示' : '场景说明')),
+      'user',
+      item.kind,
+      item.text,
+      item.source,
+    ))
+  return {
     id: 'jurisdiction',
     title: '辖区查看',
     kind: 'session',
-    sections: [
-      section('jurisdiction.scene', '场景消息', 'user', composeOutingScene(config, 'jurisdiction', {}), 'outing-pack'),
-    ],
-    mode: 'sample',
-  }]
+    status: 'ready',
+    sections,
+    usedMaterialIds: [],
+  }
 }
 
-export async function readTaskPreview(host, id, { mode = 'sample' } = {}) {
+function chatStage(config, option, { pathOverrides }) {
+  if (option.id === 'user') {
+    return {
+      id: 'user',
+      title: '用户对话',
+      kind: 'session',
+      status: 'waiting',
+      sections: [
+        section('chat.user', '本轮用户消息', 'user', 'waiting', '完整提示词未绑定具体会话；真实用户消息与会话历史在运行时由 DSH 注入。', 'runtime'),
+      ],
+      usedMaterialIds: [],
+    }
+  }
+  const mode = option.id === 'heartbeat' ? 'heartbeat' : 'say'
+  const text = mode === 'say' ? '<Ta 生成的一句主动消息>' : ''
+  const scene = composeChatScene(config, mode, text, { pathOverrides })
+  return {
+    id: option.id,
+    title: option.title,
+    kind: 'session',
+    status: 'ready',
+    sections: [section(
+      `${option.id}.scene`,
+      option.title,
+      'user',
+      'scene',
+      scene,
+      mode === 'heartbeat' ? 'code' : 'code',
+    )],
+    usedMaterialIds: [],
+  }
+}
+
+export async function readTaskPreview(host, id, { step = null, draft = null } = {}) {
   const config = host.config
   const task = getTaskDefinition(id)
   if (!task) return null
+  const option = resolveStep(task, step)
+  const draftPaths = draft?.paths
+  const draftProfiles = draft?.profiles
+  const draftPrompts = draft?.prompts
+  const draftTheme = typeof draft?.theme === 'string' ? draft.theme : null
+  const pathOverrides = compositionOverrides(config, task.id, draftPaths)
   const runDate = todayText(config)
-  const wantActual = mode === 'actual'
   const warnings = []
-  let actualMode = wantActual
-  let materials = sampleMaterials(runDate)
-  let wideMaterials = materials
-
-  if (wantActual && (task.id === 'review' || task.id === 'diary')) {
-    try {
-      const base = await collectActualMaterials(host, config, runDate, { windowDays: 1 })
-      materials = base.materials
-      wideMaterials = materials
-      if (task.id === 'review'
-        || (task.id === 'diary' && readTaskProfile(config, 'diary')?.profile?.timeRange !== 'day')) {
-        const wide = await collectActualMaterials(host, config, runDate, { windowDays: 7 })
-        wideMaterials = wide.materials
-      }
-      warnings.push(...(base.warnings ?? []))
-      if (task.id === 'review') {
-        warnings.push('写作阶段使用样例决策；判断结果由运行时模型产生，预览不调用模型。')
-      }
-    } catch (error) {
-      actualMode = false
-      warnings.push(`无法读取实际素材，改用样例：${error?.message ?? error}`)
-    }
+  const omissions = []
+  if (draftPaths || draftProfiles || draftPrompts || draftTheme !== null) {
+    warnings.push('当前完整提示词使用未保存草稿；只有保存后才会影响下一次运行。')
   }
 
-  if (task.id === 'chat') {
-    const sections = commonSystemSections(config, task)
-    const stages = [
-      {
-        id: 'heartbeat',
-        title: '心跳',
-        kind: 'session',
-        sections: [section('heartbeat.scene', '心跳情境', 'user', composeChatScene(config, 'heartbeat'), 'code')],
-        mode: 'sample',
-      },
-      {
-        id: 'say',
-        title: '主动消息',
-        kind: 'session',
-        sections: [section('say.scene', '主动消息情境', 'user', composeChatScene(config, 'say', '（样例：想对对方说的一句话）'), 'code')],
-        mode: 'sample',
-      },
-    ]
-    return {
-      taskId: task.id,
-      title: task.title,
-      requestedMode: mode,
-      mode: 'sample',
-      actualMode,
-      generatedAt: nowIso(),
-      warnings: actualMode ? ['日常会话预览按当前配置拼装；不绑定具体运行中会话。'] : warnings,
-      sections,
-      stages,
-      stats: {
-        chars: totalChars([...sections, ...stages.flatMap(stage => stage.sections)]),
-        sections: sections.length,
-        stages: stages.length,
-      },
-    }
-  }
+  let materials = []
+  let wideMaterials = []
+  let pack = null
+  let stage = null
 
   if (task.id === 'review' || task.id === 'diary') {
-    const pack = readReviewPromptPack(config)
-    const soulText = readCore(config, 'SOUL.md')
-    const recentText = readCore(config, 'RECENT-MEMORY.md')
-    const soulValue = soulValueSection(soulText)
-    const base = materials
-    const wide = wideMaterials
-    const byKey = key => {
-      const profile = readTaskProfile(config, key)?.profile
-      return selectTaskMaterials(config, key, profile?.timeRange === 'day' ? base : wide, { runDate })
+    pack = reviewPackWithDrafts(config, draftPrompts?.review)
+    const base = await collectPreviewMaterials(host, config, runDate)
+    materials = base.materials
+    wideMaterials = materials
+    warnings.push(...(base.warnings ?? []))
+    const profileFor = key => draftProfile(config, key, draftProfiles)
+    const poolFor = profile => (profile.timeRange === 'day' ? materials : wideMaterials)
+    const needsWide = task.id === 'review'
+      || (task.id === 'diary' && profileFor('diary').timeRange !== 'day')
+    if (needsWide) {
+      const wide = await collectPreviewMaterials(host, config, runDate, { wide: true })
+      wideMaterials = wide.materials
+      warnings.push(...(wide.warnings ?? []))
     }
-    const stages = []
-    if (task.id === 'review') {
-      stages.push(emotionPreview(config, pack, byKey('review.emotion')))
-      for (const target of ['recent', 'self', 'user']) {
-        stages.push(targetPreview(config, pack, target, byKey(`review.${target}`), {
-          runDate, mode: actualMode ? 'actual' : 'sample', recentText, soulText, soulValue,
-        }))
-      }
-      warnings.push('自我/认识仅在周更或手动目标时运行；预览展示的是可执行拼装。')
+    if (task.id === 'diary') {
+      const profile = profileFor('diary')
+      const selected = selectedMaterials(config, 'diary', profile, poolFor(profile), runDate)
+      stage = diaryPreview(config, pack, selected, runDate, { pathOverrides })
+    } else if (option.id === 'emotion') {
+      const profile = profileFor('review.emotion')
+      const selected = selectedMaterials(config, 'review.emotion', profile, poolFor(profile), runDate)
+      stage = emotionPreview(config, pack, selected, { pathOverrides })
     } else {
-      stages.push(diaryPreview(config, pack, byKey('diary'), runDate))
+      const profile = profileFor(`review.${option.id}`)
+      const selected = selectedMaterials(config, `review.${option.id}`, profile, poolFor(profile), runDate)
+      const soulText = readCore(config, 'SOUL.md')
+      stage = targetPreview(config, pack, option.id, selected, {
+        recentText: readCore(config, 'RECENT-MEMORY.md'),
+        soulValue: soulValueSection(soulText),
+        pathOverrides,
+      })
+      omissions.push('写作输入依赖判断结果；完整提示词不调用模型，只显示等待状态。')
     }
-    // 回顾/日记是直调模型，不经过 Ta 会话的人格/能力/记忆/心情层。
-    const sections = []
-    return {
-      taskId: task.id,
-      title: task.title,
-      requestedMode: mode,
-      mode: actualMode ? 'actual' : 'sample',
-      generatedAt: nowIso(),
-      warnings,
-      sections,
-      stages,
-      stats: {
-        chars: totalChars([...sections, ...stages.flatMap(stage => stage.sections)]),
-        sections: sections.length,
-        stages: stages.length,
-      },
-      revision: pack.revision,
-      profileRevision: readTaskProfiles(config).revision,
-    }
-  }
-
-  if (task.id === 'outing') {
-    const sections = commonSystemSections(config, task)
-    const stages = outingPreview(config, task, { actual: actualMode })
-    return {
-      taskId: task.id,
-      title: task.title,
-      requestedMode: mode,
-      mode: actualMode ? 'actual' : 'sample',
-      generatedAt: nowIso(),
-      warnings: actualMode
-        ? ['外出预览使用当前计划/历史；隐藏候选与网页结果不在设置页展开。']
-        : warnings,
-      sections,
-      stages,
-      stats: {
-        chars: totalChars([...sections, ...stages.flatMap(stage => stage.sections)]),
-        sections: sections.length,
-        stages: stages.length,
-      },
+  } else if (task.id === 'outing') {
+    pack = outingPackWithDrafts(config, draftPrompts?.outing)
+    const profile = draftProfile(config, 'outing', draftProfiles)
+    stage = outingStage(config, task, option, {
+      plan: readPlan(config),
+      pack,
+      pathOverrides,
+      draftTheme,
+      profile,
+    })
+  } else if (task.id === 'workspace') {
+    pack = outingPackWithDrafts(config, draftPrompts?.outing)
+    stage = workspaceStage(config, { pathOverrides, pack })
+  } else if (task.id === 'chat') {
+    stage = chatStage(config, option, { pathOverrides })
+    if (option.id === 'user') {
+      omissions.push('未绑定具体会话；用户消息、会话历史与最终宿主请求不在完整提示词中。')
+    } else if (option.id === 'say') {
+      omissions.push('主动消息正文由 ta_say 在运行时提供；完整提示词只显示固定场景。')
     }
   }
 
-  const sections = commonSystemSections(config, task)
-  const stages = workspacePreview(config)
+  const sections = task.id === 'chat' || task.id === 'outing' || task.id === 'workspace'
+    ? commonSystemSections(config, task, pathOverrides)
+    : []
+  if (task.id === 'chat' || task.id === 'outing' || task.id === 'workspace') {
+    omissions.push('宿主继承的只读工具、最终 system 前缀与历史裁剪不在插件可见范围；实际注册以会话为准。')
+  }
+  const stages = stage ? [stage] : []
+  const usedMaterialIds = [...new Set(stages.flatMap(item => item.usedMaterialIds ?? []))]
+  const completeness = stages.some(item => item.status === 'waiting') ? 'waiting' : 'plugin'
+  const rules = getTaskRules(config, task.id, option.id, {
+    kind: task.id === 'review' || task.id === 'diary' ? 'direct' : 'session',
+    ...(task.id === 'review' || task.id === 'diary' ? { reviewPack: pack } : {}),
+    ...(task.id === 'outing' || task.id === 'workspace' ? { outingPack: pack } : {}),
+  })
+
   return {
     taskId: task.id,
     title: task.title,
-    requestedMode: mode,
-    mode: 'sample',
+    mode: 'current',
     generatedAt: nowIso(),
-    warnings: actualMode ? ['工作区调研预览使用样例数据；实际目录与对话由工具读取。'] : warnings,
+    requestedStep: step,
+    step: option.id,
+    options: pathOptions(task),
+    selected: option,
+    draftApplied: {
+      layout: Boolean(pathOverrides),
+      materials: Boolean(draftProfiles),
+      prompts: Boolean(draftPrompts),
+      theme: draftTheme !== null,
+    },
+    warnings,
+    omissions,
+    completeness,
     sections,
     stages,
+    rules,
+    usedMaterialIds,
+    revision: pack?.revision ?? null,
+    profileRevision: readTaskProfiles(config).revision,
     stats: {
-      chars: totalChars([...sections, ...stages.flatMap(stage => stage.sections)]),
+      chars: totalChars([...sections, ...stages.flatMap(item => item.sections)]),
       sections: sections.length,
       stages: stages.length,
     },

@@ -8,7 +8,7 @@ import {
   OutingBudgetMonitor, abortOuting, cleanupOutings, clearActive, clearHiddenSeeds,
   ensurePlan, finishOuting, markActiveSpent, markPlanFinished, markPlanRunning, outingBudgetStatus, outingPlanPath,
   preflightBudget, planSummary, readHistory, readOutingActive, readOutingState, readPlan, readWindow,
-  resetActiveSpent, resolveDirection,
+  resetActiveSpent, resolveDirection, reserveOuting, bindOutingSession,
   setHiddenSeeds, setTodayKeyword, startOuting, writeOutingState,
 } from '../src/host/outing/index.js'
 import { collectOutingMaterials } from '../src/host/maintenance/collect.js'
@@ -76,7 +76,9 @@ test('4 次/天上限与跨天重置', () => {
   })
   const state = readOutingState(config)
   assert.equal(state.count, 0)
-  assert.equal(state.active, null)
+  // 跨午夜只重置每日次数；仍在进行的 active 由 startedAt 判断是否陈旧。
+  assert.equal(state.active.keyword, '旧')
+  assert.equal(state.active.date, '2000-01-01')
 })
 
 test('20 分钟陈旧 active 在下一次 start 时被清掉', () => {
@@ -114,7 +116,10 @@ test('02:00 清理只删已消费的更早日期记录，未回顾原文保留',
   assert.equal(existsSync(join(dir, 'outings', '2026-12-01-old.md')), true)
 
   const ledger = emptyConsumption()
-  markConsumed(ledger, 'outing:11111111-1111-4111-8111-111111111111', 'diary/2026-12-01.md')
+  markConsumed(ledger, 'outing:11111111-1111-4111-8111-111111111111', 'diary/2026-12-01.md', {
+    step: 'diary',
+    verified: true,
+  })
   writeConsumption(config, ledger)
   assert.equal(cleanupOutings(config), 1)
   assert.equal(existsSync(join(dir, 'outings', '2026-12-01-old.md')), false)
@@ -414,7 +419,7 @@ test('深入场景按实际传入的历史条数渲染，不截断为 3', () => 
   assert.match(scene, /历史-5/)
 })
 
-test('外出场景配方可以关闭记录写作提示，契约仍保留', () => {
+test('外出场景提示词组成可以关闭记录写作提示，契约仍保留', () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-outing-scene-recipe-'))
   ensureHome(dir)
   const config = configFor(dir)
@@ -427,4 +432,21 @@ test('外出场景配方可以关闭记录写作提示，契约仍保留', () =>
   const scene = composeOutingScene(config, 'deepen', { history: [] })
   assert.doesNotMatch(scene, /只写真的有信息量的内容/)
   assert.match(scene, /记录契约（不可编辑）/)
+})
+
+test('Host 占位的随机/深入出门在 start 时接收 chosenTopic，不重复计次', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-outing-chosen-'))
+  const config = normalizeConfig({ taHome: dir, timezone: 'Asia/Shanghai' })
+  const { trip } = reserveOuting(config, {
+    mode: 'explore', source: 'random', budgetLimitCny: 0.3,
+  }, { runId: 'run-chosen' })
+  assert.equal(readOutingState(config).count, 1)
+  bindOutingSession(config, trip.id, 'session-chosen')
+  const adopted = startOuting(config, {
+    keyword: '海边植物', mode: 'explore', source: 'random',
+  }, { sessionId: 'session-chosen' })
+  assert.equal(adopted.started, false)
+  assert.equal(adopted.adopted, true)
+  assert.equal(readOutingActive(config).keyword, '海边植物')
+  assert.equal(readOutingState(config).count, 1)
 })

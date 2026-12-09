@@ -2,7 +2,7 @@
  * 维护引擎：插件内定时器 + 单日单次主运行 + 失败有界重试。
  *
  * 阶段顺序：collect → emotion → diary → recent →（周更 self/认识）→ finalize。
- * 每个阶段独立 try/catch；只有 ok 的 artifact 才写消费账本；
+ * 每个阶段独立 try/catch；只有 ok 的 artifact 才写素材使用记录；
  * lastSuccessDate 只在所有必跑阶段 ok/skipped 时写。
  */
 
@@ -236,7 +236,12 @@ export class MaintenanceEngine {
         run.artifacts.push(stage.artifact)
         if (!consumptionDirty) consumptionDirty = true
         for (const materialId of Array.isArray(stage.sourceIds) ? stage.sourceIds : []) {
-          markConsumed(consumption, materialId, stage.artifact, { runId, at: zonedIso(config, this.now()) })
+          markConsumed(consumption, materialId, stage.artifact, {
+            runId,
+            at: zonedIso(config, this.now()),
+            step: stage.stage,
+            verified: true,
+          })
         }
       }
       return stage
@@ -517,6 +522,7 @@ export class MaintenanceEngine {
         artifact: null, sourceIds: [], error: describe(error), usage: null,
       })
     } finally {
+      try { this.llm.flushUsage?.() } catch { /* usage retry is best effort */ }
       const finishedAt = zonedIso(config, this.now())
       run.finishedAt = finishedAt
       const anyFailed = run.stages.some(stage => stage.status === 'failed')
@@ -531,7 +537,7 @@ export class MaintenanceEngine {
         try {
           writeConsumption(config, consumption)
         } catch (error) {
-          this.warn(`消费账本写入失败：${describe(error)}`)
+          this.warn(`素材使用记录写入失败：${describe(error)}`)
         }
       }
       // 手动选择目标只写本次运行记录，不改 lastSuccessDate / attemptsToday /

@@ -1,6 +1,6 @@
 {
   "name": "dsh-ta",
-  "version": "0.7.0",
+  "version": "0.7.5",
   "type": "module",
   "description": "A persistent personal assistant with its own home, memory, lifecycle and settings page for DeepSeek Harness.",
   "repository": {
@@ -36,7 +36,8 @@
     "test": "node --test test/*.test.mjs",
     "check": "node scripts/check-release.mjs",
     "prepublishOnly": "npm test && npm run check",
-    "inspect": "node scripts/inspect-home.mjs"
+    "inspect": "node scripts/inspect-home.mjs",
+    "debug:task": "node scripts/debug-task.mjs"
   },
   "engines": {
     "dsh": ">=0.2.3-alpha.3"

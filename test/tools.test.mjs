@@ -54,7 +54,7 @@ async function run(tools, name, args, exec = {}) {
 test('0.4 工具清单包含新工具，不包含写核心文件的旧工具', t => {
   const { tools } = fixture(t)
   const names = [...tools.keys()].sort()
-  for (const name of ['ta_feel', 'ta_correction_record', 'ta_soul_propose', 'ta_wiki_list', 'ta_wiki_read', 'ta_wiki_write']) {
+  for (const name of ['ta_feel', 'ta_soul_propose', 'ta_wiki_list', 'ta_wiki_read', 'ta_wiki_write']) {
     assert.ok(names.includes(name), `缺少 ${name}`)
   }
   for (const name of ['ta_diary_write', 'ta_self_write', 'ta_impression_write', 'ta_mood_set', 'ta_recent_write']) {
@@ -81,15 +81,6 @@ test('ta_wiki_list 排除 USER.md，ta_wiki_read 读取主题页', async t => {
   assert.match(list, /认识\/剑道\.md/)
   assert.doesNotMatch(list, /USER\.md/)
   assert.match(await run(tools, 'ta_wiki_read', { path: '认识/剑道.md' }), /剑道笔记/)
-})
-
-test('ta_correction_record 写入 pending 并对重复纠正去重', async t => {
-  const { home, tools } = toolsFixture(t)
-  await run(tools, 'ta_correction_record', { text: '我不喝咖啡', kind: 'preference' })
-  await run(tools, 'ta_correction_record', { text: '我不喝咖啡', kind: 'preference' })
-  const ledger = JSON.parse(readFileSync(join(home, 'state/pending-corrections.json'), 'utf8'))
-  assert.equal(ledger.items.length, 1)
-  assert.equal(ledger.items[0].kind, 'preference')
 })
 
 test('ta_soul_propose 只写队列，带 baseRevision 与 pending 状态', async t => {

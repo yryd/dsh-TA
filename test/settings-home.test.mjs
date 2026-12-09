@@ -181,3 +181,10 @@ test('assertDestroyableHome rejects a marked home inside a non-HOME cwd', () => 
     process.chdir(previous)
   }
 })
+
+test('默认 SOUL 使用字面章节名，不把任务规则写进人格', () => {
+  assert.match(DEFAULT_SOUL_TEMPLATE, /## 我对自己的要求/)
+  assert.doesNotMatch(DEFAULT_SOUL_TEMPLATE, /我遵守的规则/)
+  assert.doesNotMatch(DEFAULT_SOUL_TEMPLATE, /不越过能力边界/)
+  assert.doesNotMatch(DEFAULT_SOUL_TEMPLATE, /透镜|四件套/)
+})

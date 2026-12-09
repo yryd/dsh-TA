@@ -1,11 +1,12 @@
 /**
  * 任务详情：把任务定义、提示词来源、素材方案拼成只读视图数据。
  *
- * 这里不发送完整提示词正文；正文由预览接口按需生成，避免设置页一次读太多。
+ * 这里不发送完整提示词正文；正文由完整提示词接口按需生成，避免设置页一次读太多。
  */
 
 import { coreFileSummary } from '../identity.js'
 import { listOutingPrompts } from '../outing/prompts.js'
+import { readPlan } from '../outing/plan.js'
 import { listReviewPrompts } from '../maintenance/review-prompts.js'
 import { getTaskDefinition, listTaskSummaries, taskSummary } from './registry.js'
 import {
@@ -118,6 +119,7 @@ export function readTaskDetail(config, id) {
   const task = getTaskDefinition(id)
   if (!task) return null
   const profiles = readTaskProfiles(config)
+  const plan = task.id === 'outing' ? readPlan(config) : null
   const stages = task.stages.map(stage => ({
     ...stage,
     materials: materialsView(config, stage, task),
@@ -136,5 +138,13 @@ export function readTaskDetail(config, id) {
       keys: materialKeys,
       hint: task.materials.hint ?? '',
     },
+    ...(task.id === 'outing'
+      ? {
+          theme: {
+            value: typeof plan?.keyword === 'string' ? plan.keyword : '',
+            hiddenSeedCount: Array.isArray(plan?.hiddenSeeds) ? plan.hiddenSeeds.length : 0,
+          },
+        }
+      : {}),
   }
 }

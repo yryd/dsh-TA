@@ -1,18 +1,18 @@
 /**
- * 常驻上下文按任务配方拼装。
+ * 常驻上下文按提示词组成拼装。
  *
  * 这里只负责“常驻 system 层”；回顾/日记输入和外出场景由各自的 composer 处理。
- * 默认配方与旧行为一致；锁定块由 composition 层保证不会被关掉。
+ * 锁定块由提示词组成层保证不会被关掉。
  */
 
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { isTaSession } from '../gates.js'
-import { capabilityText, coreFileText, addressText, isImSession, sessionIdOf } from '../identity.js'
+import { coreFileText, addressText, isImSession, sessionIdOf } from '../identity.js'
 import { imModeFor } from '../settings/im.js'
-import { MEMORY_GUIDANCE, pendingCorrectionsLine } from '../prompts.js'
 import { moodLine } from '../state/index.js'
 import { readCompositionPath } from './composition.js'
+import { commonRulesText } from './rules.js'
 
 function internalPurposes(config) {
   let path = 'state/internal-sessions.json'
@@ -50,30 +50,32 @@ function renderBlock(id, ctx, session, config) {
     return coreFileText(config, id)
   }
   if (id === 'address') return addressText(config)
-  if (id === 'capability') return capabilityText(ctx, session, config)
-  if (id === 'memory') return MEMORY_GUIDANCE
-  if (id === 'corrections') return pendingCorrectionsLine(config).trim()
+  if (id === 'rules') return commonRulesText('session')
   if (id === 'mood') return moodLine(config)
-  // tools 不是 system 文本；工具由 DSH 工具注册表单独提供。
   return ''
 }
 
-export function composeSessionSections(ctx, session, config, { taskId } = {}) {
+export function composeSessionSections(ctx, session, config, { taskId, pathOverrides = null, includeEmpty = false } = {}) {
   if (!isTaSession(ctx, session, config)) return []
   const resolvedTask = taskId || taskForSession(config, session)
-  const blocks = readCompositionPath(config, contextPath(resolvedTask)) ?? []
+  const pathId = contextPath(resolvedTask)
+  const blocks = pathOverrides?.[pathId] ?? readCompositionPath(config, pathId) ?? []
   const reduced = isImSession(config, session) && imModeFor(config) === 'reduced'
-  const allowedReduced = new Set(['soul', 'capability', 'memory', 'corrections', 'mood'])
+  const allowedReduced = new Set(['soul', 'rules', 'mood'])
   return blocks
     .filter(block => block.enabled)
     .filter(block => !reduced || allowedReduced.has(block.id))
-    .map(block => ({
-      id: block.id,
-      title: block.title,
-      role: block.role,
-      text: renderBlock(block.id, ctx, session, config),
-    }))
-    .filter(block => block.text)
+    .map(block => {
+      const text = renderBlock(block.id, ctx, session, config)
+      return {
+        id: block.id,
+        title: block.title,
+        role: block.role,
+        text,
+        empty: !String(text ?? '').trim(),
+      }
+    })
+    .filter(block => includeEmpty || !block.empty)
 }
 
 export function composeSessionContext(ctx, session, config) {
@@ -81,4 +83,3 @@ export function composeSessionContext(ctx, session, config) {
     .map(block => block.text)
     .join('\n\n')
 }
-

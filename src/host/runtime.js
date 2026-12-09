@@ -6,7 +6,9 @@ import { localClockText, todayText, writeAtomic } from './storage/index.js'
 import { jurisdictionScene } from './scenes.js'
 import { composeChatScene } from './scenes.js'
 import { readMaintenanceLock } from './maintenance/lock.js'
-import { preflightBudget } from './outing/index.js'
+import {
+  bindOutingSession, preflightBudget, releaseOutingReservation, reserveOuting,
+} from './outing/index.js'
 export { startExplorationClock } from './outing/runner.js'
 
 /**
@@ -151,46 +153,167 @@ export function startOutingCleanup(ctx, config) {
   }
 }
 
+function jurisdictionMarkerPath(config) {
+  return resolve(config.taHome, 'state/jurisdiction-outing.json')
+}
+
+function readJurisdictionMarker(config) {
+  try {
+    const value = JSON.parse(readFileSync(jurisdictionMarkerPath(config), 'utf8'))
+    return value && typeof value === 'object' ? value : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeJurisdictionMarker(config, value) {
+  try {
+    writeAtomic(jurisdictionMarkerPath(config), JSON.stringify(value, null, 2) + '\n')
+  } catch {
+    /* marker 只用于去重；写失败不能阻塞辖区会话 */
+  }
+}
+
+const JURISDICTION_PENDING_MS = 2 * 60 * 1000
+
+/**
+ * 22:45 辖区的一次快照：marker 区分 pending / dispatched / failed / skipped。
+ * 失败可在同一窗口内用同一 runId 重试；已 dispatch 的当天不再重复。
+ */
+export async function runJurisdictionTick(ctx, config, { nowMs = Date.now() } = {}) {
+  if (config.jurisdictionOutingEnabled === false) return { started: false, reason: 'disabled' }
+  if (!Array.isArray(config.jurisdictions) || config.jurisdictions.length === 0) {
+    return { started: false, reason: 'no-jurisdiction' }
+  }
+  const today = todayText(config)
+  const marker = readJurisdictionMarker(config)
+  if (marker.date === today) {
+    if (marker.status === 'dispatched') return { started: false, reason: 'already-dispatched' }
+    if (marker.status === 'pending') {
+      const pendingAt = Date.parse(marker.pendingAt ?? marker.at ?? '')
+      if (!Number.isFinite(pendingAt) || nowMs - pendingAt < JURISDICTION_PENDING_MS) {
+        return { started: false, reason: 'pending' }
+      }
+    }
+  }
+  // 已有出门或回顾在跑时不抢 active，避免辖区 finish 结算到别的 trip。
+  const active = readOutingActive(config)
+  if (active) {
+    if (isActiveFresh(active, nowMs, config)) return { started: false, reason: 'active' }
+    clearActive(config, active.id)
+  }
+  if (readMaintenanceLock(config)) return { started: false, reason: 'maintenance' }
+  const preflight = preflightBudget(config)
+  if (!preflight.ok) {
+    writeJurisdictionMarker(config, {
+      date: today, status: 'skipped', reason: 'budget', at: new Date(nowMs).toISOString(),
+    })
+    return { started: false, reason: 'budget' }
+  }
+  const controller = ctx.get('sessionController')
+  if (!controller?.create || !controller?.resolveAgent) {
+    return { started: false, reason: 'session-unavailable' }
+  }
+  const runId = marker.date === today && typeof marker.runId === 'string'
+    ? marker.runId
+    : randomUUID()
+  let reservation
+  try {
+    reservation = reserveOuting(config, {
+      keyword: '辖区',
+      mode: 'explore',
+      source: 'jurisdiction',
+      budgetLimitCny: preflight.limitCny,
+    }, { nowMs, runId })
+  } catch (error) {
+    writeJurisdictionMarker(config, {
+      date: today, runId, status: 'failed', reason: error?.code ?? 'reserve',
+      at: new Date(nowMs).toISOString(),
+    })
+    return { started: false, reason: error?.code ?? 'reserve', error }
+  }
+  const trip = reservation.trip
+  let sessionId = marker.date === today && typeof marker.sessionId === 'string'
+    ? marker.sessionId
+    : ''
+  writeJurisdictionMarker(config, {
+    date: today,
+    runId,
+    status: 'pending',
+    tripId: trip.id,
+    ...(sessionId ? { sessionId } : {}),
+    pendingAt: new Date(nowMs).toISOString(),
+  })
+  try {
+    let agent = null
+    if (sessionId) {
+      const existing = await controller.resolveAgent(sessionId).catch(() => null)
+      agent = existing?.agent ?? null
+    }
+    if (!agent) {
+      const created = await controller.create({ cwd: config.taHome, agentPreset: 'ta' })
+      sessionId = created?.sessionId ?? created?.value?.sessionId
+      if (!sessionId) throw new Error('无法创建辖区会话')
+      recordInternalSession(config, sessionId, 'jurisdiction')
+      writeJurisdictionMarker(config, {
+        date: today,
+        runId,
+        status: 'pending',
+        tripId: trip.id,
+        sessionId,
+        pendingAt: new Date(nowMs).toISOString(),
+      })
+      const resolved = await controller.resolveAgent(sessionId)
+      agent = resolved?.agent ?? null
+    }
+    if (!agent) throw new Error('无法启动辖区会话')
+    bindOutingSession(config, trip.id, sessionId)
+    await agent.followup({
+      id: randomUUID(),
+      role: 'user',
+      content: [{ type: 'text', text: jurisdictionScene(config) }],
+      source: { kind: 'ta-life', form: 'notice', summary: '辖区查看' },
+    })
+    writeJurisdictionMarker(config, {
+      date: today,
+      runId,
+      status: 'dispatched',
+      tripId: trip.id,
+      sessionId,
+      dispatchedAt: new Date(nowMs).toISOString(),
+    })
+    return { started: true, sessionId, runId, tripId: trip.id }
+  } catch (error) {
+    releaseOutingReservation(config, trip.id)
+    writeJurisdictionMarker(config, {
+      date: today,
+      runId,
+      status: 'failed',
+      tripId: trip.id,
+      ...(sessionId ? { sessionId } : {}),
+      reason: error instanceof Error ? error.message : String(error),
+      at: new Date(nowMs).toISOString(),
+    })
+    ctx?.logger?.warn?.(`[dsh-ta] 辖区启动失败：${error instanceof Error ? error.message : String(error)}`)
+    return { started: false, reason: 'failed', error }
+  }
+}
+
 export function startJurisdictionOuting(ctx, config) {
-  const marker = resolve(config.taHome, 'state/jurisdiction-outing.json')
   let busy = false
   let stopped = false
   const timer = setInterval(() => {
-    if (stopped || !config.jurisdictionOutingEnabled || busy || !Array.isArray(config.jurisdictions) || config.jurisdictions.length === 0 || localClockText(config) !== config.jurisdictionOutingTime) return
-    const today = todayText(config)
-    try {
-      if (JSON.parse(readFileSync(marker, 'utf8'))?.date === today) return
-    } catch {
-      /* no marker */
-    }
-    // 已有出门或回顾在跑时不抢 active，避免辖区 finish 结算到别的 trip；陈旧 active 先清。
-    const active = readOutingActive(config)
-    if (active) {
-      if (isActiveFresh(active, Date.now(), config)) return
-      clearActive(config, active.id)
-    }
-    if (readMaintenanceLock(config)) return
-    if (!preflightBudget(config).ok) return
-    const controller = ctx.get('sessionController')
-    if (!controller?.create || !controller?.resolveAgent) return
+    if (
+      stopped || busy
+      || !config.jurisdictionOutingEnabled
+      || !Array.isArray(config.jurisdictions)
+      || config.jurisdictions.length === 0
+      || localClockText(config) !== config.jurisdictionOutingTime
+    ) return
     busy = true
-    void (async () => {
-      if (stopped) return
-      const created = await controller.create({ cwd: config.taHome, agentPreset: 'ta' })
-      if (stopped) return
-      const sessionId = created?.sessionId ?? created?.value?.sessionId
-      if (!sessionId) return
-      recordInternalSession(config, sessionId, 'jurisdiction')
-      writeAtomic(marker, JSON.stringify({ date: today, sessionId: String(sessionId) }) + '\n')
-      const resolved = await controller.resolveAgent(sessionId)
-      if (!resolved?.agent) return
-      await resolved.agent.followup({
-        id: randomUUID(),
-        role: 'user',
-        content: [{ type: 'text', text: jurisdictionScene(config) }],
-        source: { kind: 'ta-life', form: 'notice', summary: '辖区查看' },
-      })
-    })().catch(() => {}).finally(() => { busy = false })
+    void runJurisdictionTick(ctx, config, { nowMs: Date.now() })
+      .catch(() => {})
+      .finally(() => { busy = false })
   }, 60_000)
   timer.unref?.()
   return () => {

@@ -64,7 +64,24 @@ export function apply(ctx, input = {}) {
 
   // Runtime owns Capture, Outbox and every timer that is bound to TA_HOME. A
   // lifecycle operation stops it, changes the config, then starts a new one.
-  runtime = new RuntimeManager({ ctx, config, logger: ctx.logger })
+  let usageLedger = null
+  try {
+    usageLedger = new UsageLedger({ ctx, config, logger: ctx.logger })
+    usageLedger.start()
+  } catch {
+    usageLedger = null
+  }
+  runtime = new RuntimeManager({ ctx, config, logger: ctx.logger, usageLedger })
+  if (usageLedger) {
+    // 账本必须先于 runtime 处理 turn/end：runtime 的 outing tracker 要读
+    // ledger.isPending() 来判断能否清零 active 的实时花费。
+    usageLedger.onPersisted = item => {
+      try { runtime.handleUsagePersisted(item) } catch { /* confirmation is best effort */ }
+    }
+    ctx.on('session/event', (session, event) => {
+      try { usageLedger.handle(session, event) } catch { /* usage must not stop turns */ }
+    })
+  }
   try { runtime.start() } catch { /* identity/tools must still load */ }
   const watcher = new MaintenanceSessionWatcher({ ctx, config, logger: ctx.logger })
   try { watcher.start() } catch { /* 恢复清理失败不影响主流程 */ }
@@ -102,17 +119,6 @@ export function apply(ctx, input = {}) {
 
   try { mountStickerRoute(ctx, config) } catch { /* sticker route optional */ }
   try { mountUsageRoute(ctx, config) } catch { /* usage route optional */ }
-
-  try {
-    const ledger = new UsageLedger({ ctx, config })
-    ledger.start()
-    ctx.on('session/event', (session, event) => {
-      try { ledger.handle(session, event) } catch { /* usage must not stop turns */ }
-    })
-  } catch {
-    /* usage accounting is optional */
-  }
-
 
   // HMR/reload: agents that already exist never emit agent/created again.
   try {

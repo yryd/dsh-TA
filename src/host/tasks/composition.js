@@ -1,5 +1,5 @@
 /**
- * 任务卡配方：块目录、默认选择/顺序、home 覆盖与 revision。
+ * 任务卡提示词组成：内容项目录、默认选择/顺序、home 覆盖与 revision。
  *
  * 每个 path 是一份有序块列表；锁定块永远选中，顺序由默认值固定。
  * 这里只存“选什么、什么顺序”，块的正文/素材仍由运行时读取。
@@ -11,7 +11,7 @@ import { isTaHome } from '../settings/home.js'
 import { SettingsError, badRequest, conflict } from '../settings/errors.js'
 import { sha256Revision, writeAtomic } from '../storage/index.js'
 
-export const COMPOSITION_FILE = 'state/task-compositions.json'
+export const COMPOSITION_FILE = 'state/task-prompt-layout.json'
 
 const CONTEXT_BLOCKS = [
   { id: 'soul', title: '人格 SOUL', role: 'system', editor: 'persona' },
@@ -19,11 +19,8 @@ const CONTEXT_BLOCKS = [
   { id: 'recent', title: '短期最近记忆', role: 'system', editor: 'persona' },
   { id: 'user', title: '对对方的认识', role: 'system', editor: 'persona' },
   { id: 'address', title: '称呼', role: 'system', editor: 'persona' },
-  { id: 'capability', title: '能力边界', role: 'system', locked: true },
-  { id: 'memory', title: '记忆使用规则', role: 'system' },
-  { id: 'corrections', title: '最近纠正', role: 'system' },
+  { id: 'rules', title: '任务规则', role: 'system', locked: true },
   { id: 'mood', title: '当前心情', role: 'system' },
-  { id: 'tools', title: '工具说明', role: 'tools', locked: true },
 ]
 
 const CONTEXT_DEFAULT = CONTEXT_BLOCKS.map(block => block.id)
@@ -244,20 +241,20 @@ function requireTask(taskId) {
 }
 
 function validatePaths(task, paths) {
-  if (!plainObject(paths)) throw badRequest('TASK_COMPOSITION_INVALID', '配方必须是对象')
+  if (!plainObject(paths)) throw badRequest('TASK_PROMPT_LAYOUT_INVALID', '提示词组成必须是对象')
   const expected = new Set(task.paths.map(path => path.path))
   const keys = Object.keys(paths)
   if (keys.length !== expected.size || keys.some(key => !expected.has(key))) {
-    throw badRequest('TASK_COMPOSITION_INVALID', '配方路径不完整或不属于这个任务')
+    throw badRequest('TASK_PROMPT_LAYOUT_INVALID', '提示词组成路径不完整或不属于这个任务')
   }
   for (const path of task.paths) {
     const list = paths[path.path]
-    if (!Array.isArray(list)) throw badRequest('TASK_COMPOSITION_INVALID', '配方块必须是数组')
+    if (!Array.isArray(list)) throw badRequest('TASK_PROMPT_LAYOUT_INVALID', '内容项必须是数组')
     const ids = new Set(list.map(item => String(item?.id ?? '')))
     if (ids.size !== list.length
       || ids.size !== path.blocks.length
       || list.some(item => !path.blocks.some(block => block.id === String(item?.id ?? '')))) {
-      throw badRequest('TASK_COMPOSITION_INVALID', '配方必须完整列出任务的全部块，不能省略')
+      throw badRequest('TASK_PROMPT_LAYOUT_INVALID', '提示词组成必须完整列出任务的全部内容项，不能省略')
     }
   }
 }
@@ -265,14 +262,14 @@ function validatePaths(task, paths) {
 export function writeTaskComposition(config, taskId, payload, { revision } = {}) {
   const task = requireTask(taskId)
   if (!compositionHomeReady(config)) {
-    throw badRequest('TASK_HOME_UNINITIALIZED', '先创建 TA 的家，再修改任务配方')
+    throw badRequest('TASK_HOME_UNINITIALIZED', '先创建 TA 的家，再修改提示词组成')
   }
   if (typeof revision !== 'string' || revision.length === 0) {
-    throw badRequest('TASK_COMPOSITION_REVISION_REQUIRED', '缺少版本号，请刷新后重试')
+    throw badRequest('TASK_PROMPT_LAYOUT_REVISION_REQUIRED', '缺少版本号，请刷新后重试')
   }
   const current = readAllCompositions(config)
   if (revision !== current.revision) {
-    throw conflict('TASK_COMPOSITION_CONFLICT', '任务配方已被其他页面修改，请刷新后重试')
+    throw conflict('TASK_PROMPT_LAYOUT_CONFLICT', '提示词组成已被其他页面修改，请刷新后重试')
   }
   validatePaths(task, payload?.paths)
   const stored = readStored(config)
@@ -308,14 +305,14 @@ function effectivePathsFrom(stored) {
 export function resetTaskComposition(config, taskId, { revision } = {}) {
   const task = requireTask(taskId)
   if (!compositionHomeReady(config)) {
-    throw badRequest('TASK_HOME_UNINITIALIZED', '先创建 TA 的家，再修改任务配方')
+    throw badRequest('TASK_HOME_UNINITIALIZED', '先创建 TA 的家，再修改提示词组成')
   }
   const current = readAllCompositions(config)
   if (typeof revision !== 'string' || revision.length === 0) {
-    throw badRequest('TASK_COMPOSITION_REVISION_REQUIRED', '缺少版本号，请刷新后重试')
+    throw badRequest('TASK_PROMPT_LAYOUT_REVISION_REQUIRED', '缺少版本号，请刷新后重试')
   }
   if (revision !== current.revision) {
-    throw conflict('TASK_COMPOSITION_CONFLICT', '任务配方已被其他页面修改，请刷新后重试')
+    throw conflict('TASK_PROMPT_LAYOUT_CONFLICT', '提示词组成已被其他页面修改，请刷新后重试')
   }
   const stored = readStored(config)
   for (const path of task.paths) delete stored[path.path]
@@ -342,5 +339,3 @@ export function compositionBlock(config, pathId, blockId) {
   const blocks = readCompositionPath(config, pathId)
   return blocks?.find(block => block.id === blockId) ?? null
 }
-
-export const TASK_COMPOSITION_IDS = TASK_IDS

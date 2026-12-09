@@ -21,7 +21,9 @@ import {
 } from './plan.js'
 import { OutingBudgetMonitor, preflightBudget } from './budget.js'
 import {
-  abortOuting, clearActive, readOutingActive, readOutingState, resetActiveSpent,
+  abortOuting, bindOutingSession, clearActive, clearHiddenSeeds, consumePlanKeyword,
+  isActiveFresh, readOutingActive, readOutingState, releaseOutingReservation,
+  reserveOuting, resetActiveSpent, updateOutingReservation,
 } from './index.js'
 import { staleMs } from './state.js'
 
@@ -117,11 +119,14 @@ function watchBudget(ctx, config, { sessionId, limitCny, tokenCap, logger, onExc
   }
 }
 
-async function startSceneSession(ctx, config, { scene, summary, limitCny, logger }) {
+async function startSceneSession(ctx, config, {
+  scene, summary, limitCny, logger, onSession = null,
+}) {
   if (creatingSession) throw outingError('OUTING_BUSY', '正在创建另一个出门会话')
   creatingSession = true
   try {
     const { sessionId, agent } = await createSession(ctx, config)
+    if (typeof onSession === 'function') await onSession(sessionId)
     let budget
     const currentTrip = () => readOutingActive(config)
     const onExceeded = async (info) => {
@@ -206,9 +211,17 @@ export async function runScheduledOuting(ctx, config, {
   plan, now = () => Date.now(), random = Math.random, signal, logger,
 } = {}) {
   assertHome(config)
-  const current = plan ?? ensurePlan(config, { now: now(), random })
+  const nowMs = now()
+  const current = plan ?? ensurePlan(config, { now: nowMs, random })
   const inputVersion = Number.isSafeInteger(current.inputVersion) ? current.inputVersion : 0
   let state = readOutingState(config)
+  if (state.active) {
+    if (isActiveFresh(state.active, nowMs, config)) {
+      return { started: false, reason: 'active', sessionId: state.active.sessionId ?? null }
+    }
+    clearActive(config, state.active.id)
+    state = readOutingState(config)
+  }
   if (state.count >= config.outingMaxPerDay) {
     markPlanFinished(config, 'skipped', { reason: 'limit' })
     return { started: false, reason: 'limit' }
@@ -219,34 +232,69 @@ export async function runScheduledOuting(ctx, config, {
     return { started: false, reason: 'budget' }
   }
   let direction = resolveDirection(config, current, { random })
-  direction = await expandRandom(config, { plan: current, direction, now, random, signal })
-  const historyCount = readTaskProfile(config, 'outing')?.profile?.historyCount ?? 3
-  const history = direction.source === 'memory' ? recentOutings(config, historyCount) : []
-  const scene = outingScene({
-    mode: direction.mode,
-    source: direction.source,
-    keyword: direction.keyword,
-    candidates: direction.candidates,
-    history,
-  }, config)
   const limitCny = preflight.limitCny
-  const running = markPlanRunning(config, {
-    mode: direction.mode,
-    source: direction.source,
-    keyword: direction.keyword ?? null,
-    seedSource: direction.seedSource ?? (direction.source === 'memory' ? 'memory' : null),
-    budgetLimitCny: limitCny,
-    inputVersion,
-  })
+  let reservation
   try {
+    reservation = reserveOuting(config, {
+      keyword: direction.keyword ?? (direction.mode === 'deepen' ? '深入探索' : '随机探索'),
+      mode: direction.mode,
+      source: direction.source,
+      budgetLimitCny: limitCny,
+      inputVersion,
+    }, { nowMs, runId: randomUUID() })
+  } catch (error) {
+    if (error?.code === 'OUTING_ACTIVE') {
+      return { started: false, reason: 'active' }
+    }
+    throw error
+  }
+  const trip = reservation.trip
+  try {
+    direction = await expandRandom(config, { plan: current, direction, now, random, signal })
+    updateOutingReservation(config, trip.id, {
+      keyword: direction.keyword ?? trip.keyword,
+      mode: direction.mode,
+      source: direction.source,
+      ...(direction.seedSource ? { seedSource: direction.seedSource } : {}),
+    })
+    const historyCount = readTaskProfile(config, 'outing')?.profile?.historyCount ?? 3
+    const history = direction.source === 'memory' ? recentOutings(config, historyCount) : []
+    const scene = outingScene({
+      mode: direction.mode,
+      source: direction.source,
+      keyword: direction.keyword,
+      candidates: direction.candidates,
+      history,
+    }, config)
+    const running = markPlanRunning(config, {
+      mode: direction.mode,
+      source: direction.source,
+      keyword: direction.keyword ?? null,
+      seedSource: direction.seedSource ?? (direction.source === 'memory' ? 'memory' : null),
+      budgetLimitCny: limitCny,
+      inputVersion,
+    })
     const session = await startSceneSession(ctx, config, {
       scene,
       summary: '出门探索',
       limitCny,
       logger,
+      onSession: sessionId => { bindOutingSession(config, trip.id, sessionId) },
     })
-    return { started: true, ...session, plan: running, direction }
+    // 成功接管后只消费一次；重复请求会看到同一个 active，不会重复计次。
+    // 场景已经发出后，一次性输入的清理失败不能再回滚 active。
+    try {
+      if (direction.source === 'given') {
+        consumePlanKeyword(config, { keyword: direction.keyword, version: inputVersion })
+      } else if (direction.source === 'random') {
+        clearHiddenSeeds(config, { touch: false, ifVersion: inputVersion })
+      }
+    } catch (error) {
+      logger?.warn?.(`[dsh-ta] 出门一次性输入清理失败：${error instanceof Error ? error.message : String(error)}`)
+    }
+    return { started: true, ...session, plan: running, direction, trip: readOutingActive(config) }
   } catch (error) {
+    releaseOutingReservation(config, trip.id)
     markPlanFinished(config, 'failed', { reason: error instanceof Error ? error.message : String(error) })
     throw error
   }
@@ -257,10 +305,14 @@ export async function runOutingNow(ctx, config, {
   keyword, mode, source, now = () => Date.now(), random = Math.random, signal, logger,
 } = {}) {
   assertHome(config)
+  const nowMs = now()
   let state = readOutingState(config)
   if (state.active) {
     const started = Date.parse(state.active.startedAt)
-    if (Number.isFinite(started) && now() - started < staleMs(config)) {
+    if (Number.isFinite(started) && nowMs - started < staleMs(config)) {
+      if (state.active.reserved === true && state.active.phase !== 'active') {
+        throw outingError('OUTING_BUSY', '正在创建另一个出门会话')
+      }
       throw outingError('OUTING_ACTIVE', `已有出门进行中：${state.active.keyword}`)
     }
     // 陈旧 active 先清掉，避免按钮被永久卡住。
@@ -271,7 +323,7 @@ export async function runOutingNow(ctx, config, {
   const runningPlan = readPlan(config)
   if (runningPlan?.status === 'running') {
     const planStarted = Date.parse(runningPlan.startedAt ?? '')
-    if (!Number.isFinite(planStarted) || now() - planStarted < staleMs(config)) {
+    if (!Number.isFinite(planStarted) || nowMs - planStarted < staleMs(config)) {
       throw outingError('OUTING_ACTIVE', '已有一个出门会话正在进行')
     }
   }
@@ -279,7 +331,7 @@ export async function runOutingNow(ctx, config, {
   const preflight = preflightBudget(config, { active: state.active })
   if (!preflight.ok) throw outingError('OUTING_BUDGET_EXHAUSTED', '今天的出门金额额度已用完')
 
-  const planSnapshot = ensurePlan(config, { now: now(), random })
+  const planSnapshot = ensurePlan(config, { now: nowMs, random })
   const inputVersion = Number.isSafeInteger(planSnapshot.inputVersion) ? planSnapshot.inputVersion : 0
   const given = String(keyword ?? '').trim()
   let direction
@@ -287,43 +339,77 @@ export async function runOutingNow(ctx, config, {
     direction = { mode: mode ?? 'explore', source: source ?? 'given', keyword: given, candidates: [] }
   } else {
     direction = resolveDirection(config, planSnapshot, { random })
-    const remaining = Math.max(0, now())
-    direction = await expandRandom(config, {
-      plan: planSnapshot,
-      direction,
-      now: () => remaining,
-      random,
-      signal,
-    })
   }
-  const historyCount = readTaskProfile(config, 'outing')?.profile?.historyCount ?? 3
-  const history = direction.source === 'memory' ? recentOutings(config, historyCount) : []
-  const scene = outingScene({
-    mode: direction.mode,
-    source: direction.source,
-    keyword: direction.keyword,
-    candidates: direction.candidates,
-    history,
-  }, config)
-  // 手动/现在出门不改计划时刻与状态，只把本次额度快照进计划，供 start 工具写进 active。
+  let reservation
   try {
-    updatePlan(config, {
+    reservation = reserveOuting(config, {
+      keyword: direction.keyword ?? (direction.mode === 'deepen' ? '深入探索' : '随机探索'),
+      mode: direction.mode,
+      source: direction.source,
       budgetLimitCny: preflight.limitCny,
-      runningInputVersion: inputVersion,
+      inputVersion,
+    }, { nowMs, runId: randomUUID() })
+  } catch (error) {
+    if (error?.code === 'OUTING_ACTIVE') {
+      throw outingError('OUTING_BUSY', '正在创建另一个出门会话')
+    }
+    throw error
+  }
+  const trip = reservation.trip
+  try {
+    if (!given) {
+      direction = await expandRandom(config, {
+        plan: planSnapshot,
+        direction,
+        now: () => nowMs,
+        random,
+        signal,
+      })
+    }
+    updateOutingReservation(config, trip.id, {
+      keyword: direction.keyword ?? trip.keyword,
+      mode: direction.mode,
+      source: direction.source,
       ...(direction.seedSource ? { seedSource: direction.seedSource } : {}),
     })
-  } catch {
-    /* 快照失败不影响会话 */
-  }
-  let session
-  try {
-    session = await startSceneSession(ctx, config, {
+    const historyCount = readTaskProfile(config, 'outing')?.profile?.historyCount ?? 3
+    const history = direction.source === 'memory' ? recentOutings(config, historyCount) : []
+    const scene = outingScene({
+      mode: direction.mode,
+      source: direction.source,
+      keyword: direction.keyword,
+      candidates: direction.candidates,
+      history,
+    }, config)
+    // 手动/现在出门不改计划时刻与状态，只把本次额度快照进计划。
+    try {
+      updatePlan(config, {
+        budgetLimitCny: preflight.limitCny,
+        runningInputVersion: inputVersion,
+        ...(direction.seedSource ? { seedSource: direction.seedSource } : {}),
+      })
+    } catch {
+      /* 快照失败不影响会话 */
+    }
+    const session = await startSceneSession(ctx, config, {
       scene,
       summary: '出门探索',
       limitCny: preflight.limitCny,
       logger,
+      onSession: sessionId => { bindOutingSession(config, trip.id, sessionId) },
     })
+    try {
+      if (direction.source === 'given') {
+        consumePlanKeyword(config, { keyword: direction.keyword, version: inputVersion })
+      } else if (direction.source === 'random') {
+        clearHiddenSeeds(config, { touch: false, ifVersion: inputVersion })
+      }
+    } catch (error) {
+      logger?.warn?.(`[dsh-ta] 出门一次性输入清理失败：${error instanceof Error ? error.message : String(error)}`)
+    }
+    return { started: true, ...session, direction, trip: readOutingActive(config) }
   } catch (error) {
+    releaseOutingReservation(config, trip.id)
     try {
       updatePlan(config, { runningInputVersion: null })
     } catch {
@@ -331,7 +417,6 @@ export async function runOutingNow(ctx, config, {
     }
     throw error
   }
-  return { started: true, ...session, direction }
 }
 
 /**

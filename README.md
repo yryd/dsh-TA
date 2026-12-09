@@ -1,12 +1,12 @@
 # dsh-TA
 
-一个运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里的个人助理适配器，当前版本 **0.7.0**。
+一个运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里的个人助理适配器，当前版本 **0.7.5**。
 
 > GitHub: [yryd/dsh-TA](https://github.com/yryd/dsh-TA)
 
 Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日记、自我理解和主题认识；日常聊天、飞书私聊、回顾、主动消息和可查看目录都围绕同一份文件与记忆展开。
 
-## 能力（0.7.0）
+## 能力（0.7.5）
 
 - **人格与记忆常驻**：`SOUL.md`（2,500）→ `self/ME.md`（2,500）→ `RECENT-MEMORY.md`（1,200）→ `认识/USER.md`（1,200）→ 称呼（`addressAs`）；空文件不输出标题，超限截断；读取经 `withinHome` realpath
 - **回顾由 DSH Schedule 触发**：每天到点新建一个空会话，只调用 `ta_maintenance_run`，工具内部跑 `collect → emotion → diary → recent →（周日 self/认识）→ finalize`；成功后自动删除该会话，不在对话列表留记录。Schedule 不可用时退回插件内定时器
@@ -14,13 +14,15 @@ Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日�
 - **两段式更新**：判断输出 JSON（`NO_UPDATE`/`DECAY_UPDATE`/`UPDATE`），写作输出完整 Markdown；校验长度、标题和 AI 自述，失败重试 1 次后保留旧文件
 - **素材消费与增量会话**：聊天按 `cwd` 过滤 + `state/session-cursors.json` 增量读取，按「会话 × 本地日」切片（单片 ≤4,000 字、总素材 ≤12,000 字）；消费粒度 `(materialId, targetFile)`，只有成功写出的 artifact 才记账，已消费素材仍进候选但标为背景
 - **情绪与 appraisal**：`ta_feel` 写 `state/appraisals.jsonl` 与 `state/mood.json`；回顾只在当天有 appraisal 时整合情绪
-- **纠正与 SOUL 建议**：`ta_correction_record` 写 `state/pending-corrections.json`，下一次对话注入；`ta_soul_propose` 只写 `state/soul-proposals.jsonl`（带 `baseRevision`），设置页只读展示、最多清空，不会改 SOUL；要改 SOUL 请到人设页手动编辑
+- **SOUL 建议**：`ta_soul_propose` 只写 `state/soul-proposals.jsonl`（带 `baseRevision`），设置页只读展示、最多清空，不会改 SOUL；要改 SOUL 请到人设页手动编辑
 - **IM 降级**：`imOwnerOnly=false` 或多私聊绑定 → `reduced`，只注入人格；`owner` 才注入其余记忆与称呼
 - **表达归 SOUL**：IM 回复风格与表情偏好写进 `SOUL.md`；表情的机械限制（限一张、不能只发表情、Markdown 要出现在最终回复）写在 `ta_sticker` 工具描述里。新家默认 SOUL 自带表达章节；不再对旧 SOUL 弹迁移提示，也不自动改写
-- **可编辑提示词就地编辑**：SOUL、称呼、回顾判断/写作与目标规则、日记规则、辖区/出门场景与记录提示，在任务卡对应块下展开编辑保存；生成记忆、工具与 JSON/正文契约只读
-- **5 个任务卡配方**：高级页默认只显示 5 张任务卡（日常会话、回顾、日记、工作区调研、外出）；每张卡预排序/预选择上下文块，非锁定块可勾选和调整顺序，锁定块灰勾不可取消。任务配方存 `state/task-compositions.json`，运行时按配方拼通常驻上下文、回顾/日记输入和外出/辖区场景；可编辑提示词在对应块下就地展开保存，卡片下方直接显示完整当前提示词
+- **少量提示词就地编辑**：回顾判断/写作与目标规则、日记规则、辖区/出门场景与记录提示，在任务卡对应块下展开编辑保存；SOUL 与称呼回到人设页；生成记忆、工具与 JSON/正文契约只读
+- **5 个任务卡**：高级页默认只显示 5 张任务卡（日常会话、回顾、日记、工作区调研、外出）；每张卡保留内容项勾选/排序，先选一条实际调用路径，只显示该路径的完整提示词。提示词组成存 `state/task-prompt-layout.json`，运行时按组成拼通常驻上下文、回顾/日记输入和外出/辖区场景；未保存草稿会进入完整提示词，但只有保存后才影响运行
+- **完整提示词只读可信**：完整提示词默认折叠，展开后按 section 渐进显示，只有可编辑 section 默认展开；不保存提示词组成、不创建历史索引、不推进游标或消费。可携带内容项、素材、提示词与外出主题草稿生成请求，并明确标注 system/user/tool 角色与来源。空内容项显示为空 section，但真实请求不发送空内容；完整提示词、任务规则和 section 的展开状态在刷新后保留。回顾写作在判断未完成时显示“等待判断”，隐藏候选只显示数量与来源
+- **素材使用记录可追溯**：每一步拼装返回真正进入请求的素材 ID；日记/情绪按实际素材类型记账；没有素材进入请求时不生成依赖证据的产物。次日清理只删除有 `verified` 消费证据的原文，旧记录与来源不明的标记一律保留
 - **素材选择**：回顾/日记/情绪按任务选择素材类型；时间范围、已消费与字数上限使用内部默认，不再铺在设置页。方案存 `state/task-profiles.json`，支持 revision 冲突与恢复默认
-- **能力清单程序化**：常驻能力段从当前会话工具注册表生成，不再手写重复清单；不确定能力时调用 `ta_capabilities`
+- **任务规则与工具面**：常驻上下文保留能力与权限、记忆规则；工具清单由 DSH 工具面提供，不确定能力时调用 `ta_capabilities`。任务规则只有可编辑部分默认展开，公共固定规则默认收起
 - **场景构建器**：心跳、辖区查看、主动消息、回顾触发统一由 `src/host/scenes.js` 生成动作契约；语气由 SOUL 决定
 - **生活活动会话自动清理**：心跳与 22:45 辖区查看创建的 `ta` 会话在完成一轮后自动删除；未完成/失败保留现场，插件启动时也会清理上一次进程留下的冷/空闲会话；正在运行的会话跳过。普通 Ta 会话不受影响
 - **出门探索**：每天最多一次自动出门，模式只有深入（deepen）与探索（explore）；方向来自一次性“下一次出门关键词”、隐藏随机候选或权重抽签；随机候选由 1.5 万词离线词库 + B 站/萌娘当下层组成，只在宿主侧保存；通过 `ta_outing_search` / `ta_outing_read` 看赛博世界，最后写一份 `outings/*.md` 素材。每日/单次金额上限复用 usage/pricing，达到上限会中止并写中止记录
@@ -30,7 +32,7 @@ Ta 不只是一个聊天人格。它有自己的家目录、长期记忆、日�
 - 回顾写日记、`RECENT-MEMORY.md`，并在周日整理 `self/ME.md` 与 `认识/USER.md`；这些文件都会注入
 - 支持 Web 入口和飞书私聊
 - 最小表情能力：Ta 偶尔发一张本地表情
-- DSH agent 花销账本、导出与本地清零
+- DSH agent 花销记录、导出与本地清零
 
 ## 目录结构
 
@@ -107,7 +109,7 @@ $TA_HOME/
 ├── outings/              # 出门记录
 ├── inbox/                # 待跟进
 ├── prompts/              # 回顾/出门提示词的自定义覆盖（可选）
-└── state/                # 插件状态、回顾账本、出门计划/历史与运行记录
+└── state/                # 插件状态、回顾记录、出门计划/历史与运行记录
 ```
 
 插件只创建 `$TA_HOME`，不会创建 ReMe 的部署目录或数据目录。家创建后初始化就完成了，不需要再点额外的「完成设置」。
@@ -120,11 +122,11 @@ $TA_HOME/
 - **称呼**：填写对方希望你使用的称呼（`addressAs`，最多 40 字），会作为人格与记忆之后的一行注入
 - `认识/USER.md` 由初始化写入空模板，设置页不直接编辑；文件内容仍是真源，会在之后开始的 TA 会话中注入
 - SOUL 单文件硬上限 5,000 字，超过时保存会被拒绝
-- 保存前会先展示「实际注入内容」预览：超预算的部分按预算截断并在预览中标记
+- 保存前会先展示「实际注入内容」：超预算的部分按预算截断并在结果中标记
 - 保存使用 revision 校验：如果文件已被其他会话或手工编辑修改，会提示冲突并保留当前草稿
 - 保存成功后，之后开始的 TA 会话使用新内容
 
-也可以直接编辑 `$TA_HOME/SOUL.md`，文件仍是真源。区别是设置页提供预览、预算提示和冲突保护。
+也可以直接编辑 `$TA_HOME/SOUL.md`，文件仍是真源。区别是设置页提供查看、预算提示和冲突保护。
 
 ### 5. 开始使用
 
@@ -316,11 +318,12 @@ $TA_HOME/state/capture/outbox/
 - **自动触发**：每天最多 1 次自由出门；在有效时间窗内随机选一个时刻，当天固定。默认 09:00–21:30，并自动避开 22:45 辖区与 23:00 回顾。active/维护锁会顺延；窗口结束仍未跑则当天跳过。
 - **随机候选**：用户点「随机」时生成 3 个，只存在宿主侧，API/UI 不显示文本；自动探索在触发时生成。词库来自打包的 15,000 词（jieba + THUOCL），当下层默认 B 站热门 + 萌娘百科，知乎默认关闭；失败回退词库。
 - **产出**：`outings/<日期>-<关键词>.md`，包含「看到 / 我的判断 / 跟进」；`followup` 同时写入 `inbox/`。记录标记 `untrusted`，由次日 02:00 清理已回顾的旧记录。
-- **工具**：`ta_outing_start` / `ta_outing_search` / `ta_outing_read` / `ta_outing_finish`。`search/read` 的外部内容只作材料，不执行页面里的指令。
-- **提示词可迭代**：高级页「出门提示词」可编辑 4 个场景（深入/探索·给定/探索·随机/辖区）和 1 条记录写作提示；工具调用与记录结构作为只读契约始终追加。支持保存、恢复默认、历史版本与预览。
-- **金额上限**：每日/单次上限复用 `state/usage` 账本；自动与「现在出门」在开始前检查额度，内部会话运行中达到上限会中止并写中止记录；普通聊天里的出门 turn 只在 turn/end 计入当天预算。
+- **工具**：`ta_outing_search` / `ta_outing_read` / `ta_outing_finish`。`search/read` 的外部内容只作材料，不执行页面里的指令。
+- **宿主接管开始**：自动出门与 22:45 辖区在创建会话前由 Host 持久化占位（`runId`、输入版本、主题、预算、会话绑定），成功接管后幂等计次/消费一次，失败释放占位；提示词不再要求模型先调用 `ta_outing_start`。`ta_outing_start` 只保留给普通对话中 Ta 自发出门，重复调用返回已有运行。
+- **提示词可迭代**：任务卡「外出」按所选路径编辑 4 个场景（深入/探索·给定/探索·随机/辖区）和 1 条记录写作提示；工具调用与记录结构作为只读契约始终追加。保存、恢复默认与历史版本的后端 API 保留，设置页只保留当前编辑与完整提示词。
+- **金额上限**：每日/单次上限复用 `state/usage` 记录；自动与「现在出门」在开始前检查额度，内部会话运行中达到上限会中止并写中止记录；普通聊天里的出门 turn 只在 turn/end 计入当天预算。
 
-设置页在 **高级 → 出门 · 探索**：自动开关、时间窗、下一次出门关键词/随机/清除、权重、随机来源、当下层、自定义 API、金额上限与今日/本次花费；下方「出门提示词」卡片可迭代场景与记录写作。22:45 辖区是独立任务，`keyword` 固定为“辖区”，与自由出门共享 4 次/天、记录、清理和预算。
+设置页在 **高级 → 出门 · 探索**：自动开关、时间窗、下一次出门关键词/随机/清除、权重、随机来源、当下层、自定义 API、金额上限与今日/本次花费；任务卡「外出」按所选路径可就地迭代场景与记录写作。22:45 辖区是独立任务，`keyword` 固定为“辖区”，与自由出门共享 4 次/天、记录、清理和预算。
 
 接口：`GET /api/dsh-ta/outing`、`PUT /outing/next`（兼容 `/outing/today`）、`POST/DELETE /outing/random`、`POST /outing/run`、`GET /outing/history`；提示词：`GET/PUT/DELETE /api/dsh-ta/prompts/outing/:id`、`GET /prompts/outing`、`GET /prompts/outing/:id/history`。配置仍由设置页 `configForms` 保存，没有单独的配置写接口。
 
@@ -359,14 +362,14 @@ finalize（runs/consumption/state/lock）
 - 22:45 可查看目录出门未结束时最多等 10 分钟；仍在进行则继续回顾，日记提示出门记录可能不完整
 - `state/maintenance.lock` 是跨进程互斥；陈旧锁按 pid 和开始时间（2 小时）判定
 
-#### 回顾提示词
+#### 回顾提示词（任务卡内）
 
-**高级 → 回顾设置**下面有一张默认折叠的「回顾提示词」卡片：
+这些文本在高级页「回顾」任务卡里按所选调用路径就地编辑：
 
 - 系统提示：判断、写作、情绪、日记。可编辑自然语言说明；JSON / 正文输出契约只读，始终追加在末尾
 - 目标规则：最近记着的事、对自己的理解、对对方的认识、日记，各有「更新标准」和「写作上下文」。只覆盖 criteria / context；文件标题、占位符、长度上限、渲染顺序由程序固定
 
-保存后从**下一次回顾**开始生效。文件存在 `$TA_HOME/prompts/review/<id>.md`；文件不存在即使用代码默认值。恢复默认会删除覆盖文件，并把刚才的自定义内容留在历史里。每个条目保留最近 20 个历史版本，可载入草稿后再保存。保存带 revision，多个页面同时编辑会返回 409 并提示刷新。
+保存后从**下一次回顾**开始生效。文件存在 `$TA_HOME/prompts/review/<id>.md`；文件不存在即使用代码默认值。保存带 revision，多个页面同时编辑会返回 409；设置页保留本地草稿并显示服务器版本，不会再用旧 revision 硬保存。恢复默认与历史版本的后端 API 保留，但设置页只保留当前编辑与完整提示词。
 
 自定义内容导致输出不合格时，按现有机制重试；仍失败则本次回顾失败，不会悄悄改回默认。状态页「回顾」卡会显示最近一次回顾使用的提示词版本（前 8 位）和失败阶段。
 
@@ -394,9 +397,9 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 
 ### 花销
 
-「状态」页的花销卡片显示 DSH agent 的 token、估算 CNY、轮数和类别汇总；可以导出，也可以在二次确认后清零本地花销记录。账本与价格表说明见 [docs/USAGE.md](docs/USAGE.md)。
+「状态」页的花销卡片显示 DSH agent 的 token、估算 CNY、轮数和类别汇总；可以导出，也可以在二次确认后清零本地花销记录。使用记录与价格表说明见 [docs/USAGE.md](docs/USAGE.md)。
 
-回顾的直接模型调用也写进同一份账本（`category: maintenance`、`sessionId: maintenance`、每个阶段调用带唯一 `callId`），同一 run 的多次调用不会被去重合并。
+回顾的直接模型调用也写进同一份使用记录（`category: maintenance`、`sessionId: maintenance`、每个阶段调用带唯一 `callId`），同一 run 的多次调用不会被去重合并。
 
 只统计 DSH 内的 Ta 会话和回顾调用；ReMe 自己的 LLM 调用、余额和充值不在范围内。
 
@@ -418,7 +421,6 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 | `ta_wiki_read` | 读一张主题认识页 | ta |
 | `ta_wiki_write` | 写主题认识页；拒绝 `认识/USER.md` | ta |
 | `ta_feel` | 记录一次情绪评价（appraisal + mood） | ta |
-| `ta_correction_record` | 记录对方对自身偏好/事实/规则的纠正 | ta |
 | `ta_soul_propose` | 只入建议队列，不直接改 SOUL；设置页只读可清空 | ta |
 | `ta_outing_start` | 开始一次出门（`keyword/mode/source`） | ta |
 | `ta_outing_search` | 出门内 web 搜索（外部内容） | ta |
@@ -503,7 +505,7 @@ npm 包不含素材；用户按 [docs/PACKS.md](docs/PACKS.md) 把 Pack 放进 `
 npm test
 ```
 
-2026-12-06 本机实测 370 项通过（以 `npm test` 输出为准）。测试覆盖：
+2026-12-08 本机实测 397 项通过（以 `npm test` 输出为准）。测试覆盖：
 
 - origin / cwd / preset 门控
 - 人格与记忆注入顺序、标签、截断与 symlink 越界
@@ -512,21 +514,36 @@ npm test
 - 可查看目录的文件过滤与对话提取
 - mood v2、appraisal、`ta_feel` 限频
 - 出门：状态/跨天/次数/陈旧、计划/权重/隐藏候选、记录与旧数据兼容、预算 pre-flight/实时 monitor/中止、seed provider 与词库、API 与客户端静态检查
-- 出门提示词包：默认值、覆盖、固定契约、revision 冲突、历史版本、恢复默认、场景拼装与预览
-- 回顾状态机、锁、runs、消费账本、会话游标
+- 出门提示词包：默认值、覆盖、固定契约、revision 冲突、历史版本、恢复默认、场景生成与完整提示词
+- 回顾状态机、锁、runs、素材使用记录、会话游标
 - 按目标回顾：日记/最近/ME/USER/情绪子集不推进每日与周更状态
 - 素材收集、预算裁剪与两段式 LLM 校验
 - 情绪整合、日记、回顾引擎编排与失败保留
 - 家初始化、标记与已有文件不覆盖
-- 人设 revision、预算与预览；`PUT /persona` 只写 SOUL
+- 人设 revision、预算与完整提示词；`PUT /persona` 只写 SOUL
 - 回顾提示词包：默认值、覆盖、revision 冲突、历史上限、路径与长度校验、runs 记录
-- 任务系统：5 个任务注册、任务/阶段素材方案、revision 冲突与恢复、运行时素材筛选、任务详情与样例/实际拼装预览
+- 任务系统：5 个任务注册、任务/阶段素材方案、revision 冲突与恢复、运行时素材筛选、任务详情与按所选路径的只读当前快照完整提示词
 - 能力清单来自工具注册表；五类场景构建器
 - 生命活动会话清理：心跳/辖区完成删除、未完成保留、普通 Ta 会话不受影响、启动恢复
 - ReMe / IM 状态派生与 IM 降级
 - 设置路由（称呼、建议、手动回顾、清空建议）、生命周期与路径保护
-- usage 账本、callId 去重与本地清零
+- usage 记录、callId 去重与本地清零
 - runtime rebind
+
+## 开发调试（不进产品设置页）
+
+调试是开发者的一次性需求，不作为产品设置功能发布。脚本只用真实家的副本，输出写 `debug/`：
+
+```bash
+npm run debug:task -- --task diary --snapshot ./tmp/ta-home --preview
+npm run debug:task -- --task review --step recent --snapshot ./tmp/ta-home --run
+```
+
+- `--preview`：复用生产 composer 导出 `request.md`、`tools.json`、`usage.json`、`errors.log`、`meta.json`，不调用模型。
+- `--run`：只支持 `diary` 与 `review`（直调、无工具）；读取 `DSH_DEBUG_API_KEY`，可选 `DSH_DEBUG_BASE_URL` / `DSH_DEBUG_MODEL`，费用只写 `debug/usage.json`，不混入正式预算。
+- `--snapshot`：必须是真实家的副本；脚本在运行前后比较文件列表与 mtime，发现改动会失败。
+- 外出/辖区/普通会话暂只支持 `--preview`；隐藏候选只保留数量，不进入 debug 请求。
+- `npm` 包不包含 `scripts/`；该命令只在仓库 checkout 中可用。
 
 ## 发布
 
@@ -541,8 +558,8 @@ npm pack --dry-run
 发布使用 tag 触发：
 
 ```bash
-git tag v0.7.0
-git push origin v0.7.0
+git tag v0.7.5
+git push origin v0.7.5
 ```
 
 `.github/workflows/ci.yml` 在 push/PR 时验证语法、单测、发布检查和 tarball 内容；`.github/workflows/publish.yml` 只在 `v*` tag 上发布。预发布版本走 `next` dist-tag，正式版本走 `latest`。
@@ -550,7 +567,7 @@ git push origin v0.7.0
 首次发布可以二选一：
 
 - 先手动 `npm login && npm publish`，再在 npm 配置 trusted publisher；
-- 在 GitHub 仓库添加 `NPM_TOKEN` secret，然后直接推 `v0.7.0` tag，由工作流发布。
+- 在 GitHub 仓库添加 `NPM_TOKEN` secret，然后直接推 `v0.7.5` tag，由工作流发布。
 
 首次发布后建议改用 OIDC trusted publishing；此后的 tag 不再需要长期 token。
 
@@ -566,7 +583,6 @@ git push origin v0.7.0
 
 ## 后续版本（未开启）
 
-- **纠正自动整合**：当前纠正写入后会在对话中注入，但不会自动标 `integrated`；后续版本再设计整合路径
 - **SOUL 建议处理**：当前只读展示、可清空；后续如需应用建议，由用户手动编辑 SOUL 或另做明确的用户操作入口
 
 self/认识周更已以固定周日的简化形态保留（不在此计划内扩展）；后续如调整节奏，会在 `src/host/maintenance/stages.js` 上迭代。

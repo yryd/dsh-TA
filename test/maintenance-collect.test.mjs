@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { normalizeConfig } from '../src/host/config.js'
 import { emptyConsumption, markConsumed } from '../src/host/maintenance/consumption.js'
 import {
-  collectAllMaterials, collectAppraisalMaterials, collectChatMaterials, collectCorrectionMaterials,
+  collectAllMaterials, collectAppraisalMaterials, collectChatMaterials,
   collectNoteMaterials, collectOutingMaterials, formatMaterialsForPrompt, trimMaterialsToBudget,
 } from '../src/host/maintenance/collect.js'
 
@@ -211,7 +211,7 @@ test('单个会话×天的素材超过 4000 字时从旧到新截断', async () 
   assert.doesNotMatch(result.materials[0].text, /第0条/)
 })
 
-test('文件素材：出门、笔记、纠正、情绪', () => {
+test('文件素材：出门、笔记、情绪', () => {
   const { home, config } = fixture()
   writeFileSync(join(home, 'outings/2026-12-04-park.md'), [
     '---', 'id: outing-1', 'date: 2026-12-04', 'destination: park', 'untrusted: true', '---',
@@ -219,13 +219,6 @@ test('文件素材：出门、笔记、纠正、情绪', () => {
   ].join('\n'))
   writeFileSync(join(home, 'outings/2026-12-01-old.md'), '---\ndate: 2026-12-01\n---\n旧的\n')
   writeFileSync(join(home, 'notes/note.md'), Array.from({ length: 100 }, (_, index) => `note-${index}`).join('\n'))
-  writeFileSync(join(home, 'state/pending-corrections.json'), JSON.stringify({
-    version: 1,
-    items: [
-      { id: 'correction:1', text: '对方更喜欢短句', kind: 'preference', integrated: false },
-      { id: 'correction:2', text: '已经整合过的', kind: 'fact', integrated: true },
-    ],
-  }))
   writeFileSync(join(home, 'state/appraisals.jsonl'), [
     JSON.stringify({ id: 'appraisal:1', at: '2026-12-04T10:00:00+08:00', event: '旧书店关门', why: '我一直惦记', label: '低落', valence: -0.4 }),
     JSON.stringify({ id: 'appraisal:2', at: '2026-12-01T10:00:00+08:00', event: '更早的事', why: '旧的' }),
@@ -246,9 +239,6 @@ test('文件素材：出门、笔记、纠正、情绪', () => {
   assert.match(notes[0].text, /note-99/)
   assert.doesNotMatch(notes[0].text, /note-0\n/)
   assert.deepEqual(notes[0].consumedFor, ['RECENT-MEMORY.md'])
-
-  const corrections = collectCorrectionMaterials(config)
-  assert.deepEqual(corrections.map(item => item.id), ['correction:1'])
 
   const appraisals = collectAppraisalMaterials(config, { runDate: RUN_DATE })
   assert.deepEqual(appraisals.map(item => item.id), ['appraisal:1'])

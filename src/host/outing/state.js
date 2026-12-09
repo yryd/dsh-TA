@@ -54,6 +54,9 @@ export function normalizeActive(value) {
     ...(typeof value.seedSource === 'string' && value.seedSource ? { seedSource: value.seedSource } : {}),
     ...(cleanText(value.intent ?? value.purpose) ? { intent: cleanText(value.intent ?? value.purpose) } : {}),
     provider: typeof value.provider === 'string' && value.provider ? value.provider : '',
+    runId: typeof value.runId === 'string' && value.runId ? value.runId : null,
+    phase: ['pending', 'dispatched', 'active'].includes(value.phase) ? value.phase : 'active',
+    reserved: value.reserved === true,
     startedAt: typeof value.startedAt === 'string' && value.startedAt ? value.startedAt : new Date().toISOString(),
     date: typeof value.date === 'string' && value.date ? value.date : '',
     ...(typeof value.sessionId === 'string' && value.sessionId ? { sessionId: value.sessionId } : {}),
@@ -71,12 +74,12 @@ export function readOutingState(config) {
   const today = todayText(config)
   try {
     const state = JSON.parse(readFileSync(outingStatePath(config), 'utf8'))
-    if (!state || typeof state !== 'object' || state.day !== today) {
-      return { day: today, count: 0, active: null }
-    }
+    if (!state || typeof state !== 'object') return { day: today, count: 0, active: null }
+    // 每日次数按日期重置，但进行中的 active 不因跨午夜消失；是否陈旧由
+    // startedAt + outingStaleMinutes 判断，而不是由 state.day 判断。
     return {
       day: today,
-      count: finiteCount(state.count),
+      count: state.day === today ? finiteCount(state.count) : 0,
       active: normalizeActive(state.active),
     }
   } catch {
@@ -115,6 +118,27 @@ export function startOuting(config, args = {}, { nowMs = Date.now(), sessionId, 
   const state = readOutingState(config)
   if (state.active) {
     if (isActiveFresh(state.active, nowMs, config)) {
+      // 宿主已为这次运行创建占位并绑定会话；旧会话再次调用 start 只返回
+      // 同一个 trip，不重复计次、不重复消费一次性输入。
+      if (sessionId && state.active.sessionId === String(sessionId)) {
+        const chosen = cleanText(args.keyword ?? args.destination)
+        if (
+          chosen
+          && state.active.reserved === true
+          && !['given', 'jurisdiction'].includes(state.active.source)
+          && ['随机探索', '深入探索'].includes(state.active.keyword)
+        ) {
+          state.active.keyword = chosen
+          if (OUTING_MODES.includes(args.mode)) state.active.mode = args.mode
+          writeOutingState(config, state)
+        }
+        return {
+          started: false,
+          adopted: true,
+          trip: state.active,
+          message: `这次出门已由宿主开始：${state.active.keyword}`,
+        }
+      }
       return {
         started: false,
         trip: state.active,
@@ -154,6 +178,93 @@ export function startOuting(config, args = {}, { nowMs = Date.now(), sessionId, 
   state.count += 1
   writeOutingState(config, state)
   return { started: true, trip, message: `出门开始：${keyword}` }
+}
+
+function outingStateError(code, message) {
+  const error = new Error(message)
+  error.code = code
+  return error
+}
+
+/**
+ * 创建会话前先持久化占位：runId、输入版本、主题、预算和日期。
+ * 这一步是同步的，用来关闭“followup 已发出、模型尚未 start”的并发窗口。
+ */
+export function reserveOuting(config, args = {}, { nowMs = Date.now(), runId = null } = {}) {
+  const state = readOutingState(config)
+  if (state.active) {
+    if (isActiveFresh(state.active, nowMs, config)) {
+      if (runId && state.active.runId === runId) {
+        return { reserved: false, reused: true, trip: state.active }
+      }
+      throw outingStateError('OUTING_ACTIVE', `已有出门进行中：${state.active.keyword}`)
+    }
+    state.active = null
+  }
+  const limit = Number.isSafeInteger(config.outingMaxPerDay) ? config.outingMaxPerDay : OUTING_LIMIT_PER_DAY
+  if (state.count >= limit) throw outingStateError('OUTING_LIMIT', '今天的出门次数已用完')
+  const source = OUTING_SOURCES.includes(args.source)
+    ? args.source
+    : (args.mode === 'deepen' ? 'memory' : 'given')
+  const fallback = source === 'jurisdiction' ? '辖区' : (args.mode === 'deepen' ? '深入探索' : '随机探索')
+  const keyword = cleanText(args.keyword ?? args.destination) || fallback
+  const mode = OUTING_MODES.includes(args.mode) ? args.mode : 'explore'
+  const trip = {
+    id: randomUUID(),
+    runId: runId ?? randomUUID(),
+    phase: 'pending',
+    reserved: true,
+    keyword,
+    mode,
+    source,
+    ...(typeof args.seedSource === 'string' && args.seedSource ? { seedSource: args.seedSource } : {}),
+    ...(cleanText(args.intent) ? { intent: cleanText(args.intent) } : {}),
+    provider: typeof config.outingSearchProvider === 'string' ? config.outingSearchProvider : 'web',
+    startedAt: new Date(nowMs).toISOString(),
+    date: state.day,
+    inputVersion: Number.isSafeInteger(args.inputVersion) && args.inputVersion >= 0 ? args.inputVersion : null,
+    budgetLimitCny: args.budgetLimitCny === null || args.budgetLimitCny === undefined
+      ? null
+      : finiteMoney(args.budgetLimitCny),
+    spentCny: 0,
+    totalCostCny: 0,
+  }
+  state.active = trip
+  state.count += 1
+  writeOutingState(config, state)
+  return { reserved: true, trip }
+}
+
+export function updateOutingReservation(config, tripId, patch = {}) {
+  const state = readOutingState(config)
+  if (!state.active || state.active.id !== tripId) return null
+  const allowed = ['keyword', 'mode', 'source', 'seedSource', 'intent', 'budgetLimitCny', 'inputVersion', 'phase']
+  for (const key of allowed) {
+    if (patch[key] === undefined) continue
+    state.active[key] = patch[key]
+  }
+  writeOutingState(config, state)
+  return state.active
+}
+
+export function bindOutingSession(config, tripId, sessionId) {
+  const state = readOutingState(config)
+  if (!state.active || state.active.id !== tripId) return null
+  state.active.sessionId = String(sessionId)
+  state.active.phase = 'dispatched'
+  writeOutingState(config, state)
+  return state.active
+}
+
+/** 创建会话/发送场景失败时释放占位，并归还这次预占的每日次数。 */
+export function releaseOutingReservation(config, tripId) {
+  const state = readOutingState(config)
+  if (!state.active || state.active.id !== tripId) return false
+  if (state.active.reserved !== true) return false
+  state.active = null
+  state.count = Math.max(0, state.count - 1)
+  writeOutingState(config, state)
+  return true
 }
 
 /**

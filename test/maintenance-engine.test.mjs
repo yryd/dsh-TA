@@ -464,7 +464,7 @@ test('按目标运行日记只写 diary', async () => {
   assert.equal(existsSync(join(home, 'self/ME.md')), false)
 })
 
-test('回顾输入块配方实际决定判断/写作输入', async () => {
+test('回顾输入内容项实际决定判断/写作输入', async () => {
   const { home, config, engine, calls } = fixture()
   ensureHome(home)
   const composition = readTaskComposition(config, 'review')
@@ -482,7 +482,7 @@ test('回顾输入块配方实际决定判断/写作输入', async () => {
   assert.match(judgment.inputFull, /候选素材/)
 })
 
-test('日记输入块配方实际决定日记输入', async () => {
+test('日记输入内容项实际决定日记输入', async () => {
   const { home, config, engine, calls } = fixture()
   ensureHome(home)
   const composition = readTaskComposition(config, 'diary')
@@ -495,4 +495,156 @@ test('日记输入块配方实际决定日记输入', async () => {
   assert.equal(result.status, 'ok')
   const diary = calls.find(call => call.stage === 'diary')
   assert.doesNotMatch(diary.inputFull, /今天是 2026-12-04/)
+})
+
+test('关闭日记素材块：模型看不到素材，日记跳过且账本不记消费', async () => {
+  const { home, config, engine } = fixture()
+  ensureHome(home)
+  const composition = readTaskComposition(config, 'diary')
+  const paths = Object.fromEntries(composition.paths.map(path => [path.id, path.blocks]))
+  paths.diary = paths.diary.map(block => (
+    block.id === 'materials' ? { ...block, enabled: false } : block
+  ))
+  writeTaskComposition(config, 'diary', { paths }, { revision: composition.revision })
+
+  engine.runNow({ nowMs: NOW, targets: ['diary'] })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  assert.equal(existsSync(join(home, 'diary/2026-12-04.md')), false)
+  const stage = result.stages.find(item => item.stage === 'diary')
+  assert.equal(stage.status, 'skipped')
+  assert.equal(stage.reason, 'no-evidence')
+
+  const consumption = readConsumption(config)
+  assert.equal(consumption.materials['chat:s1:2026-12-04'], undefined)
+})
+
+test('关闭判断素材块：回顾跳过且不消费；只关闭写作素材块仍保留判断证据', async () => {
+  {
+    const { home, config, engine } = fixture()
+    ensureHome(home)
+    const composition = readTaskComposition(config, 'review')
+    const paths = Object.fromEntries(composition.paths.map(path => [path.id, path.blocks]))
+    paths['review.recent.judgment'] = paths['review.recent.judgment'].map(block => (
+      block.id === 'materials' ? { ...block, enabled: false } : block
+    ))
+    writeTaskComposition(config, 'review', { paths }, { revision: composition.revision })
+
+    engine.runNow({ nowMs: NOW, targets: ['recent'] })
+    const result = await engine.whenIdle()
+    assert.equal(result.status, 'ok')
+    assert.equal(existsSync(join(home, 'RECENT-MEMORY.md')), false)
+    const stage = result.stages.find(item => item.stage === 'recent')
+    assert.equal(stage.status, 'skipped')
+    assert.equal(stage.reason, 'no-evidence')
+    assert.equal(readConsumption(config).materials['chat:s1:2026-12-04'], undefined)
+  }
+  {
+    const { home, config, engine, calls } = fixture()
+    ensureHome(home)
+    const composition = readTaskComposition(config, 'review')
+    const paths = Object.fromEntries(composition.paths.map(path => [path.id, path.blocks]))
+    paths['review.recent.writing'] = paths['review.recent.writing'].map(block => (
+      block.id === 'materials' ? { ...block, enabled: false } : block
+    ))
+    writeTaskComposition(config, 'review', { paths }, { revision: composition.revision })
+
+    engine.runNow({ nowMs: NOW, targets: ['recent'] })
+    const result = await engine.whenIdle()
+    assert.equal(result.status, 'ok')
+    assert.ok(existsSync(join(home, 'RECENT-MEMORY.md')))
+    const judgment = calls.find(call => call.stage === 'recent:judgment')
+    const writing = calls.find(call => call.stage === 'recent:writing')
+    assert.match(judgment.inputFull, /今天想整理旧书/)
+    assert.doesNotMatch(writing.inputFull, /今天想整理旧书/)
+
+    const entry = readConsumption(config).materials['chat:s1:2026-12-04']
+    assert.equal(entry.artifacts['RECENT-MEMORY.md'].verified, true)
+    assert.equal(entry.artifacts['RECENT-MEMORY.md'].step, 'recent')
+  }
+})
+
+test('日记素材类型与 sourceIds 解耦：扩展到 appraisal 后账本记实际素材', async () => {
+  const { home, config, engine, calls } = fixture()
+  ensureHome(home)
+  writeFileSync(join(home, 'state/appraisals.jsonl'), [
+    JSON.stringify({
+      id: 'appraisal:diary-evidence',
+      at: '2026-12-04T10:00:00+08:00',
+      event: '今天留意到窗外的海风',
+      why: '想把这种感觉写下来',
+      label: '安静',
+      valence: 0.2,
+      energy: 0.5,
+      attention: 0.7,
+    }),
+  ].join('\n') + '\n')
+  const before = readTaskProfile(config, 'diary')
+  writeTaskProfile(config, 'diary', { types: ['appraisal'] }, { revision: before.revision })
+
+  engine.runNow({ nowMs: NOW, targets: ['diary'] })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  const diary = calls.find(call => call.stage === 'diary')
+  assert.match(diary.inputFull, /今天留意到窗外的海风/)
+  const entry = readConsumption(config).materials['appraisal:diary-evidence']
+  assert.equal(entry.artifacts['diary/2026-12-04.md'].verified, true)
+})
+
+test('公共候选不再按 12k 提前裁剪：大出门原文不会挤掉用户选中的便笺', async () => {
+  const { home, config, engine, calls } = fixture()
+  ensureHome(home)
+  writeFileSync(join(home, 'outings/2026-12-04-big.md'), [
+    '---',
+    'id: outing:big',
+    'date: 2026-12-04',
+    'keyword: 大材料',
+    '---',
+    '',
+    '出'.repeat(11900),
+    '',
+  ].join('\n'))
+  writeFileSync(join(home, 'notes/note.md'), `${'用户选中的便笺：海边植物。'.repeat(15)}\n`)
+  const before = readTaskProfile(config, 'diary')
+  writeTaskProfile(config, 'diary', {
+    types: ['note'],
+    maxChars: 12000,
+  }, { revision: before.revision })
+
+  engine.runNow({ nowMs: NOW, targets: ['diary'] })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  const diary = calls.find(call => call.stage === 'diary')
+  assert.match(diary.inputFull, /用户选中的便笺：海边植物/)
+  assert.doesNotMatch(diary.inputFull, /出出出出/)
+})
+
+test('情绪更新只消费真正进入请求的 appraisal，并关联 mood.json', async () => {
+  const { home, config, engine } = fixture({
+    scripts: {
+      emotion: () => ({
+        ok: true,
+        text: '{"update":true,"label":"安静","valence":0.2,"energy":0.5,"attention":0.7,"reason":"有变化"}',
+        usage: null,
+      }),
+    },
+  })
+  writeFileSync(join(home, 'state/appraisals.jsonl'), [
+    JSON.stringify({
+      id: 'appraisal:emotion-1',
+      at: '2026-12-04T10:00:00+08:00',
+      event: '窗外的海风',
+      why: '让人安静',
+      label: '安静',
+      valence: 0.2,
+      energy: 0.5,
+      attention: 0.7,
+    }),
+  ].join('\n') + '\n')
+  engine.runNow({ nowMs: NOW, targets: ['emotion'] })
+  const result = await engine.whenIdle()
+  assert.equal(result.status, 'ok')
+  const entry = readConsumption(config).materials['appraisal:emotion-1']
+  assert.equal(entry.artifacts['state/mood.json'].verified, true)
+  assert.equal(entry.artifacts['state/mood.json'].step, 'emotion')
 })

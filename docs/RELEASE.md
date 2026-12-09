@@ -51,8 +51,8 @@ npm test && npm run check && npm pack --dry-run
 ## 3. 打 tag 与发布
 
 ```bash
-git tag v0.7.0
-git push origin v0.7.0
+git tag v0.7.5
+git push origin v0.7.5
 ```
 
 `.github/workflows/publish.yml` 在 `v*` tag 上运行：
@@ -76,7 +76,7 @@ npm trusted publishing 只能为已经存在的包配置，所以首次发布通
 验证：
 
 ```bash
-npm view dsh-ta@0.7.0 version
+npm view dsh-ta@0.7.5 version
 ```
 
 在干净的 DSH profile 里安装发布版本：
@@ -99,7 +99,7 @@ dsh plugin --profile <profile> add dsh-ta
 不要重复发布同一个版本。发布坏了：
 
 ```bash
-npm deprecate dsh-ta@<bad-version> "use 0.7.0"
+npm deprecate dsh-ta@<bad-version> "use 0.7.5"
 ```
 
 然后发布修复后的 patch 版本。

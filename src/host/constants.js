@@ -1,4 +1,4 @@
-/** 四件套文件、标题与注入上限的唯一来源。 */
+/** 人格与记忆文件、标题与注入上限的唯一来源。 */
 export const CORE_FILES = {
   soul: { path: 'SOUL.md', title: '# 我的人格', cap: 2500 },
   self: { path: 'self/ME.md', title: '# 我对自己的理解', cap: 2500 },

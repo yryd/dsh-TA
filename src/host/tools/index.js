@@ -17,26 +17,6 @@ const SAFE_INHERITED_TOOLS = [
 
 const toolSets = new Map()
 
-/**
- * 当前会话实际注册的 ta_* 工具名，供能力段生成使用。
- * 只读注册表，不创建工具，也不依赖具体工具实现。
- */
-export function registeredTaToolNames(ctx, session) {
-  const id = session?.id ?? session?.header?.id
-  if (typeof id !== 'string' || id.length === 0) return []
-  try {
-    const agent = ctx?.agents?.get?.(id)
-    const tools = agent?.ctx?.tools?.getAll?.(agent)
-    if (!Array.isArray(tools)) return []
-    return [...new Set(tools
-      .map(tool => tool?.name)
-      .filter(name => typeof name === 'string' && name.startsWith('ta_')))]
-      .sort()
-  } catch {
-    return []
-  }
-}
-
 function buildTools(ctx, config) {
   const tools = [
     ...createReadTools(ctx, config),
@@ -48,11 +28,31 @@ function buildTools(ctx, config) {
   return tools
 }
 
+/**
+ * 只读工具目录：给任务完整提示词显示当前真正注册的 ta_* 工具名称、描述与参数。
+ * 不注册工具、不挂监听、不执行任何工具。
+ */
+export function describeTaTools(config) {
+  const tools = [
+    ...createReadTools({}, config),
+    ...createWriteTools({}, config),
+    ...createOutingTools({}, config),
+  ]
+  // 不传真实 ctx，只读 activePack；不会挂 tools/result 监听。
+  const sticker = stickerTool({}, config)
+  if (sticker) tools.push(sticker)
+  return tools.map(tool => ({
+    name: tool.name,
+    description: tool.description,
+    parameters: tool.parameters,
+  }))
+}
+
 
 function maintenanceTool(runtime) {
   return stringTool(
     'ta_maintenance_run',
-    'Run the deterministic TA maintenance pipeline once (collect, emotion, diary, RECENT, weekly self/认识 when due). This is the only allowed action in a maintenance trigger session.',
+    'Run the deterministic TA maintenance pipeline once (collect, emotion, diary, RECENT, weekly self/认识 when due). This is the only allowed action in a maintenance trigger session; do not read/write files or create sessions, and return a compact result.',
     { type: 'object', additionalProperties: false, properties: {} },
     async (_args, exec) => {
       if (!runtime) return '回顾运行时不可用。'

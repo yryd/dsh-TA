@@ -64,3 +64,15 @@ test('自动/现在出门的内部 monitor 会话不再被 tracker 重复累加'
   tracker.handle({ id: 'auto-1' }, usageEvent())
   assert.equal(readOutingActive(config).totalCostCny, 0)
 })
+
+test('账本尚有 pending 时不清零 active 实时花费', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-ta-usage-pending-'))
+  const config = configFor(dir)
+  startOuting(config, { keyword: '聊天出门', mode: 'explore', source: 'given' }, { sessionId: 'chat-pending' })
+  const tracker = createOutingUsageTracker(config, { usageLedger: { isPending: () => true } })
+  tracker.handle({ id: 'chat-pending' }, usageEvent())
+  const active = readOutingActive(config)
+  assert.ok(active.spentCny > 0)
+  tracker.handle({ id: 'chat-pending' }, { type: 'turn/end', data: { turn: 1 } })
+  assert.equal(readOutingActive(config).spentCny, active.spentCny)
+})

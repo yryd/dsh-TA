@@ -14,7 +14,7 @@ import { addLocalDays, sha256Revision, todayText, writeAtomic } from '../storage
 
 export const TASK_PROFILE_FILE = 'state/task-profiles.json'
 
-export const MATERIAL_TYPES = ['chat', 'outing', 'note', 'diary', 'appraisal', 'correction']
+export const MATERIAL_TYPES = ['chat', 'outing', 'note', 'diary', 'appraisal']
 export const TIME_RANGES = ['day', 'days7', 'all']
 
 export const DEFAULT_TASK_PROFILES = {
@@ -26,19 +26,19 @@ export const DEFAULT_TASK_PROFILES = {
   },
   'review.recent': {
     timeRange: 'day',
-    types: ['chat', 'outing', 'note', 'appraisal', 'correction'],
+    types: ['chat', 'outing', 'note', 'appraisal'],
     includeConsumed: true,
     maxChars: 12000,
   },
   'review.self': {
     timeRange: 'days7',
-    types: ['chat', 'outing', 'note', 'diary', 'appraisal', 'correction'],
+    types: ['chat', 'outing', 'note', 'diary', 'appraisal'],
     includeConsumed: true,
     maxChars: 12000,
   },
   'review.user': {
     timeRange: 'days7',
-    types: ['chat', 'outing', 'note', 'diary', 'appraisal', 'correction'],
+    types: ['chat', 'outing', 'note', 'diary', 'appraisal'],
     includeConsumed: true,
     maxChars: 12000,
   },
@@ -266,11 +266,13 @@ export function resetTaskProfile(config, key, { revision } = {}) {
 
 /** 按任务方案过滤已收集素材；具体阶段由调用方决定。 */
 export function selectTaskMaterials(config, key, materials, {
-  runDate = todayText(config),
+  runDate = todayText(config), profile: profileOverride = null,
 } = {}) {
   const record = readTaskProfile(config, key)
   if (!record) throw new Error(`unknown task profile: ${key}`)
-  const profile = record.profile
+  const profile = plainObject(profileOverride)
+    ? normalizeProfile(key, profileOverride)
+    : record.profile
   const cutoff = profile.timeRange === 'days7'
     ? addLocalDays(runDate, -6)
     : null
@@ -278,9 +280,8 @@ export function selectTaskMaterials(config, key, materials, {
   const selected = materials.filter(material => {
     if (!material || !allowed.has(material.kind)) return false
     if (material.consumedFor?.length && profile.includeConsumed === false) return false
-    // pending correction 是“尚未 integrated”的待办，不按回顾窗口丢弃。
-    if (material.kind !== 'correction' && profile.timeRange === 'day' && material.date && material.date !== runDate) return false
-    if (material.kind !== 'correction' && cutoff && material.date && material.date < cutoff) return false
+    if (profile.timeRange === 'day' && material.date && material.date !== runDate) return false
+    if (cutoff && material.date && material.date < cutoff) return false
     return true
   })
   const limit = intInRange(profile.maxChars, 1000, 12000, 12000)

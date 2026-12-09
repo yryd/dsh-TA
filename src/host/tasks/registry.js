@@ -2,7 +2,7 @@
  * 5 个任务的注册表：只描述任务是什么，不读取提示词/素材文件。
  *
  * 任务 = 触发 + 执行者 + 阶段 + 素材选择键 + 工具 + 提示词来源 + 输出。
- * 视图/素材选择/预览都以这里的定义为准，避免每个任务再长一套管道。
+ * 视图/素材选择/完整提示词都以这里的定义为准，避免每个任务再长一套管道。
  */
 
 export const TASK_GROUPS = [
@@ -17,13 +17,9 @@ const PROMPT = {
     id: 'persona', title: '人格与记忆文件', type: 'core', editable: true, editor: 'persona',
     hint: 'SOUL、自我、RECENT、认识；称呼在人格段最后一行。',
   },
-  capability: {
-    id: 'capability', title: '能力边界', type: 'policy', editable: false,
-    hint: '固定边界 + 当前注册的工具清单。',
-  },
-  memory: {
-    id: 'memory', title: '记忆规则', type: 'policy', editable: false,
-    hint: '固定规则 + 最近纠正。',
+  rules: {
+    id: 'rules', title: '任务规则', type: 'policy', editable: false,
+    hint: '能力与权限、记忆规则与完整性；按当前调用路径生成。',
   },
   mood: {
     id: 'mood', title: '心情', type: 'data', editable: false,
@@ -77,7 +73,7 @@ export const TASK_DEFINITIONS = [
       { id: 'chat', title: '会话', kind: 'session', optional: false, profileKey: null },
     ],
     tools: ['ta-session'],
-    prompts: [PROMPT.persona, PROMPT.capability, PROMPT.memory, PROMPT.mood,
+    prompts: [PROMPT.persona, PROMPT.rules, PROMPT.mood,
       PROMPT.heartbeatScene, PROMPT.sayScene],
     outputs: ['回复', 'NO_REPLY', '一句主动消息'],
     materials: { mode: 'none', hint: '不预注入素材；人格文件与工具由会话常驻提供。' },
@@ -131,8 +127,8 @@ export const TASK_DEFINITIONS = [
     stages: [
       { id: 'jurisdiction', title: '辖区查看', kind: 'session', optional: false, profileKey: null },
     ],
-    tools: ['ta_recent', 'ta_visit', 'ta_read_session', 'ta_outing_start', 'ta_outing_finish'],
-    prompts: [PROMPT.persona, PROMPT.capability, PROMPT.memory, PROMPT.mood,
+    tools: ['ta_recent', 'ta_visit', 'ta_read_session', 'ta_outing_finish'],
+    prompts: [PROMPT.persona, PROMPT.rules, PROMPT.mood,
       PROMPT.outingScene, PROMPT.outingRecord],
     outputs: ['outings/*.md', 'inbox followup'],
     materials: {
@@ -158,8 +154,8 @@ export const TASK_DEFINITIONS = [
       { id: 'given', title: '给定关键词', kind: 'session', optional: false, profileKey: 'outing' },
       { id: 'random', title: '随机候选', kind: 'session', optional: false, profileKey: 'outing' },
     ],
-    tools: ['ta_outing_start', 'ta_outing_search', 'ta_outing_read', 'ta_outing_finish'],
-    prompts: [PROMPT.persona, PROMPT.capability, PROMPT.memory, PROMPT.mood,
+    tools: ['ta_outing_search', 'ta_outing_read', 'ta_outing_finish'],
+    prompts: [PROMPT.persona, PROMPT.rules, PROMPT.mood,
       PROMPT.outingScene, PROMPT.outingRecord],
     outputs: ['outings/*.md', 'inbox followup'],
     materials: { mode: 'selectable', keys: ['outing'] },

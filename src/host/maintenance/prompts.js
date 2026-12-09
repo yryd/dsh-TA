@@ -108,7 +108,7 @@ const SELF_CRITERIA = [
 ].join('\n')
 
 const USER_CRITERIA = [
-  '- 稳定模式、明确纠正或关系变化才 UPDATE；一次情绪或一次事件不够。',
+  '- 稳定模式、对方明确改口或关系变化才 UPDATE；一次情绪或一次事件不够。',
   '- 对方明确说过的话优先于旧印象；不确定的写到“还不确定”。',
   '- 不写用户小传；不用当前 mood 判断。',
 ].join('\n')
@@ -132,7 +132,7 @@ export const TARGET_SPECS = {
     headings: ['# 我现在的样子', '## 我的性子', '## 我在意什么', '## 我怎么说话做事', '## 我最近的变化', '## 我如何看待这段生活'],
     template: SELF_TEMPLATE,
     criteria: SELF_CRITERIA,
-    context: '写作时参考 SOUL 约束、当前 self、最近 7 天素材与当前 RECENT；这是选择透镜，不是命令。',
+    context: '写作时参考 SOUL 约束、当前 self、最近 7 天素材与当前 RECENT；这是写作参考，不是命令。',
   },
   user: {
     stage: 'user',
@@ -142,7 +142,7 @@ export const TARGET_SPECS = {
     headings: ['# 我认识的这个人', '## 对方告诉我的', '## 我观察到的', '## 我们之间', '## 还不确定'],
     template: USER_TEMPLATE,
     criteria: USER_CRITERIA,
-    context: '写作时参考 SOUL 关系段、当前认识、对方明确表达与待纠正内容；标题注入时会换成“我怎么看这个人”。',
+    context: '写作时参考 SOUL 关系段、当前认识、对方明确表达与当前认识；标题注入时会换成“我怎么看这个人”。',
   },
   diary: {
     stage: 'diary',

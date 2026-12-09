@@ -9,7 +9,8 @@ import { todayText } from '../storage/index.js'
 import { isTaHome } from '../settings/home.js'
 import {
   OUTING_LIMIT_PER_DAY, OUTING_MAX_CHARS, OUTING_MODES, OUTING_SOURCES, OUTING_TIMEOUT_MS,
-  activeForSession, clearActive, isActiveFresh, markActiveCost, markActiveSpent, normalizeActive,
+  activeForSession, bindOutingSession, clearActive, isActiveFresh, markActiveCost, markActiveSpent, normalizeActive,
+  releaseOutingReservation, reserveOuting, updateOutingReservation,
   outingStatePath, readOutingActive, readOutingState, resetActiveSpent, startOuting as startOutingState,
   writeOutingState,
 } from './state.js'
@@ -30,7 +31,8 @@ import {
 
 export {
   HISTORY_LIMIT, OUTING_LIMIT_PER_DAY, OUTING_MAX_CHARS, OUTING_MODES, OUTING_SOURCES, OUTING_TIMEOUT_MS,
-  activeForSession, clearActive, markActiveCost, markActiveSpent, resetActiveSpent,
+  activeForSession, bindOutingSession, clearActive, markActiveCost, markActiveSpent, releaseOutingReservation,
+  reserveOuting, resetActiveSpent, updateOutingReservation,
   OutingBudgetMonitor, abortActiveOuting, budgetCurrency, cleanupOutings, clearHiddenSeeds, ensurePlan,
   consumePlanKeyword, isActiveFresh, markPlanFinished, markPlanRunning, normalizeActive, outingBudgetStatus,
   outingHistoryPath, outingPlanPath, outingStatePath, planAtReached, planSummary, planWindowEnded,

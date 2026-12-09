@@ -1,18 +1,33 @@
 /**
  * 回顾/日记/情绪的输入块拼装。
  *
- * 系统提示仍由回顾提示词包提供（含只读契约）；这里只按配方拼输入块。
- * 预览与运行时共用本模块。
+ * 系统提示仍由回顾提示词包提供（含只读契约）；这里只按提示词组成拼输入块。
+ * 完整提示词与运行时共用本模块。
  */
 
 import { readCompositionPath } from './composition.js'
 
-function enabledBlocks(config, pathId) {
-  return (readCompositionPath(config, pathId) ?? []).filter(block => block.enabled)
+function enabledBlocks(config, pathId, pathOverrides = null) {
+  const override = pathOverrides?.[pathId]
+  const blocks = Array.isArray(override) ? override : (readCompositionPath(config, pathId) ?? [])
+  return blocks.filter(block => block.enabled)
 }
 
 function joinBlocks(blocks, render) {
   return blocks.map(block => render(block)).filter(Boolean).join('\n\n')
+}
+
+function uniqueIds(ids) {
+  return [...new Set((Array.isArray(ids) ? ids : []).filter(id => typeof id === 'string' && id))]
+}
+
+/**
+ * 只有素材块实际渲染出内容时，这些素材才算进入本次请求。
+ * 调用方必须传入当前选择器真正交给拼装的素材 ID，而不是整个候选池。
+ */
+function usedMaterialIds(blocks, materialIds, hasContent) {
+  const materialBlock = blocks.find(block => block.id === 'materials')
+  return materialBlock && hasContent ? uniqueIds(materialIds) : []
 }
 
 function currentBlock(spec, current) {
@@ -54,10 +69,10 @@ function structureBlock(spec) {
 }
 
 export function composeJudgmentInput(config, pathId, {
-  spec, current, materialsText, soulValue,
+  spec, current, materialsText, soulValue, materialIds = [], pathOverrides = null,
 }) {
-  const blocks = enabledBlocks(config, pathId)
-  return joinBlocks(blocks, block => {
+  const blocks = enabledBlocks(config, pathId, pathOverrides)
+  const text = joinBlocks(blocks, block => {
     if (block.id === 'current') return currentBlock(spec, current)
     if (block.id === 'materials') {
       return [
@@ -70,13 +85,14 @@ export function composeJudgmentInput(config, pathId, {
     if (block.id === 'contract') return judgmentContract()
     return ''
   })
+  return { text, usedMaterialIds: usedMaterialIds(blocks, materialIds, Boolean(materialsText?.trim())) }
 }
 
 export function composeWritingInput(config, pathId, {
-  spec, current, decision, context, materialsContext,
+  spec, current, decision, context, materialsContext, materialIds = [], pathOverrides = null,
 }) {
-  const blocks = enabledBlocks(config, pathId)
-  return joinBlocks(blocks, block => {
+  const blocks = enabledBlocks(config, pathId, pathOverrides)
+  const text = joinBlocks(blocks, block => {
     if (block.id === 'current') return currentBlock(spec, current)
     if (block.id === 'decision') {
       return `本次已确认的变化：\n${JSON.stringify(decision, null, 2)}`
@@ -91,13 +107,14 @@ export function composeWritingInput(config, pathId, {
     if (block.id === 'contract') return writingContract()
     return ''
   })
+  return { text, usedMaterialIds: usedMaterialIds(blocks, materialIds, Boolean(materialsContext?.trim())) }
 }
 
 export function composeEmotionInput(config, {
-  currentMood, appraisals,
+  currentMood, appraisals, materialIds = [], pathOverrides = null,
 }) {
-  const blocks = enabledBlocks(config, 'review.emotion')
-  return joinBlocks(blocks, block => {
+  const blocks = enabledBlocks(config, 'review.emotion', pathOverrides)
+  const text = joinBlocks(blocks, block => {
     if (block.id === 'intro') {
       return [
         '下面是当前情绪状态和今天的情绪评价记录。',
@@ -126,13 +143,14 @@ export function composeEmotionInput(config, {
     }
     return ''
   })
+  return { text, usedMaterialIds: usedMaterialIds(blocks, materialIds, Boolean(appraisals?.trim())) }
 }
 
 export function composeDiaryInput(config, {
-  soul, mood, materialsText, recent, date, criteria, context,
+  soul, mood, materialsText, recent, date, criteria, context, materialIds = [], pathOverrides = null,
 }) {
-  const blocks = enabledBlocks(config, 'diary')
-  return joinBlocks(blocks, block => {
+  const blocks = enabledBlocks(config, 'diary', pathOverrides)
+  const text = joinBlocks(blocks, block => {
     if (block.id === 'date') return `今天是 ${date}。`
     if (block.id === 'soul') {
       return `我的人格与规则：\n${soul?.trim() ? soul : '（SOUL 为空）'}`
@@ -163,6 +181,7 @@ export function composeDiaryInput(config, {
     }
     return ''
   })
+  return { text, usedMaterialIds: usedMaterialIds(blocks, materialIds, Boolean(materialsText?.trim())) }
 }
 
 export function reviewSystem(pack, phase) {

@@ -92,7 +92,7 @@ test('runs.jsonl 损坏行被跳过', () => {
   assert.deepEqual(readRuns(config).map(run => run.runId), ['a', 'b'])
 })
 
-test('消费账本按 (素材, 目标文件) 记账', () => {
+test('素材使用记录按 (素材, 目标文件) 记账', () => {
   const ledger = emptyConsumption()
   markConsumed(ledger, 'chat:s1:2026-12-04', 'diary/2026-12-04.md', { runId: 'run-1' })
   assert.deepEqual(consumedTargets(ledger, 'chat:s1:2026-12-04'), ['diary/2026-12-04.md'])
@@ -102,7 +102,7 @@ test('消费账本按 (素材, 目标文件) 记账', () => {
   assert.equal(ledger.materials['chat:s1:2026-12-04'].firstRun, 'run-1')
 })
 
-test('消费账本读写', () => {
+test('素材使用记录读写', () => {
   const { config, home } = fixture()
   const ledger = emptyConsumption()
   markConsumed(ledger, 'old', 'diary/old.md', { at: new Date(Date.now() - 200 * 86_400_000).toISOString() })

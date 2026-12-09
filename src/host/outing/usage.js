@@ -21,7 +21,7 @@ function internalPurpose(config, sessionId) {
   }
 }
 
-export function createOutingUsageTracker(config) {
+export function createOutingUsageTracker(config, { usageLedger = null } = {}) {
   const pricing = loadPricing(config)
   const turns = new Map()
   return {
@@ -30,8 +30,11 @@ export function createOutingUsageTracker(config) {
         const sessionId = String(session?.id ?? '')
         if (!sessionId || !event?.type) return
         if (event.type === 'turn/end') {
+          const turn = event.data?.turn
+          // 账本 handler 先处理同一事件；只有它确认写入成功，才允许清零实时花费。
+          const pending = usageLedger?.isPending?.(sessionId, turn) === true
           turns.delete(sessionId)
-          resetActiveSpent(config, sessionId)
+          if (!pending) resetActiveSpent(config, sessionId)
           return
         }
         if (event.type !== 'assistant/message') return

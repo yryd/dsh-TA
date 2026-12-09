@@ -16,6 +16,7 @@ test('五类场景都有明确的动作契约与输出形态', () => {
   assert.deepEqual(SCENE_CONTRACTS.heartbeat.optionalTools, ['ta_say'])
   assert.equal(SCENE_CONTRACTS.review.requiredTools[0], 'ta_maintenance_run')
   assert.equal(SCENE_CONTRACTS.jurisdiction.requiredTools.includes('ta_outing_finish'), true)
+  assert.equal(SCENE_CONTRACTS.jurisdiction.requiredTools.includes('ta_outing_start'), false)
   assert.equal(SCENE_CONTRACTS.say.output, 'plain text message')
 })
 
@@ -29,7 +30,7 @@ test('心跳场景保持既有文本与 NO_REPLY 契约', () => {
 
 test('辖区场景保持工具顺序，语气仍由 SOUL 提供', () => {
   const text = jurisdictionScene()
-  const order = ['ta_recent', 'ta_outing_start', 'ta_visit', 'ta_read_session', 'ta_outing_finish']
+  const order = ['ta_recent', 'ta_visit', 'ta_read_session', 'ta_outing_finish']
   let previous = -1
   for (const tool of order) {
     const index = text.indexOf(tool)
@@ -37,6 +38,7 @@ test('辖区场景保持工具顺序，语气仍由 SOUL 提供', () => {
     previous = index
   }
   assert.match(text, /带着自己的人格/)
+  assert.doesNotMatch(text, /ta_outing_start/)
 })
 
 test('主动消息与回顾触发场景保持直接输出契约', () => {
@@ -57,7 +59,7 @@ test('未知场景直接报错，不静默返回空提示词', () => {
 })
 
 
-test('心跳/主动消息场景从任务配方读取，默认仍等于静态文案', () => {
+test('心跳/主动消息场景从提示词组成读取，默认仍等于静态文案', () => {
   const config = { taHome: '' }
   assert.equal(composeChatScene(config, 'heartbeat'), heartbeatScene())
   assert.equal(composeChatScene(config, 'say', '想说的话'), sayScene('想说的话'))

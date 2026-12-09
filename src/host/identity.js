@@ -1,5 +1,5 @@
 /**
- * 四件套身份注入：SOUL → self/ME → RECENT-MEMORY → 认识/USER → 称呼。
+ * 人格与记忆文件注入：SOUL → self/ME → RECENT-MEMORY → 认识/USER → 称呼。
  *
  * - 空文件不输出标题；超限截断并标“已截断”；
  * - 读取一律经 withinHome，阻止 symlink 越界；
@@ -12,7 +12,6 @@ import { CORE_FILES } from './constants.js'
 import { isTaSession } from './gates.js'
 import { imModeFor } from './settings/im.js'
 import { withinHome } from './storage/index.js'
-import { registeredTaToolNames } from './tools/index.js'
 
 export { CORE_FILES }
 
@@ -116,7 +115,7 @@ export function addressText(config) {
   return address ? `对方希望你称呼 TA 为「${address}」` : ''
 }
 
-/** 人格段：四件套 + 称呼；IM reduced 只给 SOUL。 */
+/** 人格段：人格与记忆文件 + 称呼；IM reduced 只给 SOUL。 */
 export function personaText(ctx, session, config = {}) {
   if (!isTaSession(ctx, session, config)) return ''
   const im = isImSession(config, session)
@@ -131,38 +130,7 @@ export function personaText(ctx, session, config = {}) {
   return parts.filter(Boolean).join('\n\n')
 }
 
-/**
- * 能力段：固定策略只留边界与禁止项；具体工具清单由当前会话的
- * 工具注册表生成，避免与工具定义重复维护。
- */
-const CAPABILITY_BASE = [
-  '# 我的能力边界',
-  '',
-  '我可以读取 $TA_HOME、网页，以及当前只读工具允许的其他路径。',
-  '只读权限不是目录隔离；不要声称自己只能读 $TA_HOME。',
-  '',
-  '我不能：',
-  '- 使用 shell、terminal、通用写文件、Office、MCP 或 subagent',
-  '- 修改 SOUL',
-  '- 修改旧日记',
-  '- 写 $TA_HOME 之外的文件',
-  '- 伪造记忆、经历或工具结果',
-].join('\n')
-
-export function capabilityText(ctx, session, config = {}) {
-  if (!isTaSession(ctx, session, config)) return ''
-  const tools = registeredTaToolNames(ctx, session)
-  const lines = [CAPABILITY_BASE]
-  if (tools.length > 0) {
-    lines.push('', '当前可用的 ta_* 工具：', ...tools.map(name => `- ${name}`))
-  } else {
-    lines.push('', '具体工具清单以当前会话实际注册为准。')
-  }
-  lines.push('', '需要确认当前能力时，调用 ta_capabilities，不要猜。')
-  return lines.join('\n')
-}
-
-/** 设置页/状态用的四件套摘要。 */
+/** 设置页/状态用的人格与记忆文件摘要。 */
 export function coreFileSummary(config) {
   const records = {}
   for (const [key, spec] of Object.entries(CORE_FILES)) {

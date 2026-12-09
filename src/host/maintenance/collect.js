@@ -1,9 +1,9 @@
 /**
- * 维护素材收集：聊天、出门、日记、笔记、ReMe、纠正、情绪。
+ * 维护素材收集：聊天、出门、日记、笔记、ReMe、情绪。
  *
  * 约束（见修复方案 §3.2）：
  * - 聊天只取 cwd=TA_HOME 的普通 ta 会话，按 session × 本地日切片；
- * - 每片 ≤ 4,000 字、总素材 ≤ 12,000 字，超出按时间倒序截断；
+ * - 每片 ≤ 4,000 字；公共候选索引有界（100,000 字），单任务再按 maxChars 裁剪；
  * - 只用 captureMessage（已过滤非 user/plugin/runtime-context）；
  * - 每个素材有稳定 id，已消费素材仍进候选，但带 consumedFor 标明。
  */
@@ -20,6 +20,9 @@ import { consumedTargets } from './consumption.js'
 
 export const CHAT_BUCKET_LIMIT = 4000
 export const MATERIAL_TOTAL_LIMIT = 12000
+// 公共采集只保留有界候选索引；真正的模型上下文预算由每个任务按类型/窗口再裁剪。
+// 这个上限必须显著高于单任务 maxChars，否则一个很大的出门原文会把用户选中的便笺提前挤掉。
+export const MATERIAL_CANDIDATE_LIMIT = 100_000
 export const MAX_SESSIONS_PER_RUN = 20
 export const MAX_MESSAGES_PER_BUCKET = 400
 
@@ -254,31 +257,6 @@ export function collectNoteMaterials(config, { consumption } = {}) {
   return [material]
 }
 
-export function collectCorrectionMaterials(config, { consumption } = {}) {
-  let value
-  try {
-    value = JSON.parse(readTextIfFile(resolve(config.taHome, 'state/pending-corrections.json')) ?? '{}')
-  } catch {
-    return []
-  }
-  const items = Array.isArray(value?.items) ? value.items : []
-  return items
-    .filter(item => item && item.integrated !== true && typeof item.text === 'string' && item.text.trim())
-    .map(item => {
-      const id = typeof item.id === 'string' && item.id ? item.id : `correction:${hashOf(item.text).slice(0, 12)}`
-      const text = item.text.trim()
-      const at = Date.parse(item.createdAt ?? '')
-      return {
-        id,
-        kind: 'correction',
-        chars: text.length,
-        text: `${item.kind ? `[${item.kind}] ` : ''}${text}`,
-        date: Number.isFinite(at) ? localDateText(config, at) : null,
-        consumedFor: consumedTargets(consumption, id),
-      }
-    })
-}
-
 export function collectAppraisalMaterials(config, { runDate, since, consumption } = {}) {
   const text = readTextIfFile(resolve(config.taHome, 'state/appraisals.jsonl'))
   if (!text) return []
@@ -375,7 +353,6 @@ export async function collectAllMaterials({
   const materials = [
     ...chat.materials,
     ...collectAppraisalMaterials(config, { runDate, since, consumption }),
-    ...collectCorrectionMaterials(config, { consumption }),
     ...collectOutingMaterials(config, { runDate, since, consumption }),
     ...collectNoteMaterials(config, { consumption }),
   ]
@@ -387,11 +364,15 @@ export async function collectAllMaterials({
     }
     materials.push(...collectDiaryMaterials(config, { dates, exclude: new Set([runDate]), consumption }))
   }
-  const trimmed = trimMaterialsToBudget(materials)
+  const trimmed = trimMaterialsToBudget(materials, { limit: MATERIAL_CANDIDATE_LIMIT })
+  const warnings = [...chat.warnings]
+  if (trimmed.dropped.length > 0) {
+    warnings.push(`公共候选超过 ${MATERIAL_CANDIDATE_LIMIT} 字，已丢弃 ${trimmed.dropped.length} 项；单任务上下文预算仍按任务 maxChars 另算`)
+  }
   return {
     materials: trimmed.materials,
     dropped: trimmed.dropped,
     cursors: chat.cursors,
-    warnings: chat.warnings,
+    warnings,
   }
 }

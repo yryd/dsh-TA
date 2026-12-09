@@ -4,37 +4,17 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalizeConfig } from '../src/host/config.js'
-import { memoryGuidanceText } from '../src/host/prompts.js'
 import {
-  addCorrection, addSoulProposal, clearSoulProposals, currentSoulRevision,
-  readCorrections, readProposals,
+  addSoulProposal, clearSoulProposals, currentSoulRevision, readProposals,
 } from '../src/host/records.js'
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'dsh-ta-records-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   mkdirSync(join(root, 'state'), { recursive: true })
-  writeFileSync(join(root, 'SOUL.md'), '# 我是谁\n\n## 我遵守的规则\n- 不编造\n')
+  writeFileSync(join(root, 'SOUL.md'), '# 我是谁\n\n## 我对自己的要求\n- 不编造\n')
   return { root, config: normalizeConfig({ taHome: root, timezone: 'Asia/Shanghai' }) }
 }
-
-test('纠正写入 pending 并在记忆段注入，同文本去重', t => {
-  const { config } = fixture(t)
-  const first = addCorrection(config, { text: '我不喝咖啡' })
-  const duplicate = addCorrection(config, { text: '我不喝咖啡', kind: 'fact' })
-  assert.equal(first.id, duplicate.id)
-  assert.equal(readCorrections(config).items.length, 1)
-  assert.match(memoryGuidanceText(config), /我不喝咖啡/)
-})
-
-test('多条纠正都注入，最多取最近三条', t => {
-  const { config } = fixture(t)
-  addCorrection(config, { text: '第一件事' })
-  addCorrection(config, { text: '第二件事' })
-  const text = memoryGuidanceText(config)
-  assert.match(text, /第一件事/)
-  assert.match(text, /第二件事/)
-})
 
 test('SOUL 建议只入队，带 baseRevision，不写 SOUL', t => {
   const { root, config } = fixture(t)

@@ -23,7 +23,7 @@ const required = [
   'docs/presets.example.yml', 'docs/RELEASE.md', 'docs/ATTRIBUTION.md',
   'src/host/index.js', 'src/host/config.js', 'src/host/constants.js', 'src/host/storage/index.js', 'src/host/identity.js',
   'src/host/gates.js', 'src/host/jurisdiction.js', 'src/host/tools/index.js', 'src/host/state/index.js',
-  'src/host/runtime.js', 'src/host/runtime-manager.js', 'src/host/reme.js', 'src/host/prompts.js',
+  'src/host/runtime.js', 'src/host/runtime-manager.js', 'src/host/reme.js',
   'src/host/records.js', 'src/host/im/bindings.js', 'src/host/im/say.js',
   'src/host/state/index.js', 'src/host/state/mood.js', 'src/host/state/appraisals.js', 'src/host/state/feel.js', 'src/host/state/notes.js',
   'src/host/tools/index.js', 'src/host/tools/read.js', 'src/host/tools/write.js', 'src/host/tools/outing.js', 'src/host/tools/shared.js', 'src/host/tools/wiki.js',
@@ -42,7 +42,7 @@ const required = [
   'src/host/maintenance/prompts.js', 'src/host/maintenance/review-prompts.js',
   'src/host/maintenance/completions.js', 'src/host/maintenance/schedule.js',
   'src/host/maintenance/session-cleanup.js', 'src/host/maintenance/session-watcher.js',
-  'src/host/tasks/registry.js', 'src/host/tasks/profiles.js', 'src/host/tasks/view.js', 'src/host/tasks/preview.js',
+  'src/host/tasks/registry.js', 'src/host/tasks/profiles.js', 'src/host/tasks/view.js', 'src/host/tasks/preview.js', 'src/host/tasks/rules.js',
   'src/host/tasks/composition.js', 'src/host/tasks/context.js', 'src/host/tasks/review-compose.js',
   'src/host/scenes.js',
 ]

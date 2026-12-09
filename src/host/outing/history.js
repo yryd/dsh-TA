@@ -147,6 +147,16 @@ export function appendHistory(config, entry) {
   return writeHistory(config, next)
 }
 
-export function recentOutings(config, limit = 3) {
-  return readHistory(config).slice(0, Math.max(1, limit))
+/**
+ * 最近的出门摘要。生成完整提示词必须传 { initialize: false }，避免读取时初始化历史索引。
+ */
+export function recentOutings(config, limit = 3, { initialize = true } = {}) {
+  let entries
+  if (initialize) {
+    entries = readHistory(config)
+  } else {
+    const stored = readHistory(config, { initialize: false })
+    entries = stored.length > 0 ? stored : scanHistory(config)
+  }
+  return entries.slice(0, Math.max(1, limit))
 }

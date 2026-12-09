@@ -33,8 +33,10 @@ test('出门提示词包默认 5 个条目与固定契约', () => {
       assert.equal(item.isCustom, false)
     }
     const scene = composeOutingScene(world.config, 'given', { keyword: '城市菜市场' })
-    assert.match(scene, /本次关键词：城市菜市场/)
-    assert.match(scene, /ta_outing_start/)
+    assert.match(scene, /本次主题：城市菜市场/)
+    assert.equal((scene.match(/城市菜市场/g) ?? []).length, 1)
+    assert.doesNotMatch(scene, /ta_outing_start/)
+    assert.doesNotMatch(scene, /调用工具获取关键词/)
     assert.match(scene, /ta_outing_finish/)
     assert.match(scene, /记录契约/)
   } finally {
@@ -54,7 +56,7 @@ test('保存覆盖后场景使用新文本，但固定契约仍保留', () => {
     const scene = jurisdictionScene(world.config)
     assert.match(scene, /用更简短的方式看今天的工作/)
     assert.match(scene, /ta_recent/)
-    assert.match(scene, /ta_outing_start/)
+    assert.doesNotMatch(scene, /ta_outing_start/)
     assert.match(scene, /ta_outing_finish/)
     assert.match(scene, /记录契约/)
     const pack = readOutingPromptPack(world.config)

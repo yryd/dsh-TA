@@ -7,6 +7,9 @@
 
 import { composeOutingScene } from './outing/prompts.js'
 import { readCompositionPath } from './tasks/composition.js'
+import {
+  HEARTBEAT_RULE, MAINTENANCE_TRIGGER_RULE, SAY_RULE_PREFIX,
+} from './tasks/rules.js'
 
 export const SCENE_CONTRACTS = {
   heartbeat: {
@@ -17,13 +20,13 @@ export const SCENE_CONTRACTS = {
   },
   jurisdiction: {
     kind: 'jurisdiction',
-    requiredTools: ['ta_recent', 'ta_outing_start', 'ta_visit', 'ta_read_session', 'ta_outing_finish'],
+    requiredTools: ['ta_recent', 'ta_visit', 'ta_read_session', 'ta_outing_finish'],
     optionalTools: [],
     output: 'outing note',
   },
   outing: {
     kind: 'outing',
-    requiredTools: ['ta_outing_start', 'ta_outing_search', 'ta_outing_read', 'ta_outing_finish'],
+    requiredTools: ['ta_outing_search', 'ta_outing_read', 'ta_outing_finish'],
     optionalTools: [],
     output: 'outing note',
   },
@@ -42,7 +45,7 @@ export const SCENE_CONTRACTS = {
 }
 
 export function heartbeatScene() {
-  return '这是 Ta 的心跳。先读 inbox/；如果不需要行动，输出 NO_REPLY；如果有需要，处理并最多用 ta_say 对博士说一句。不要汇报系统状态。'
+  return `这是 Ta 的心跳。${HEARTBEAT_RULE}`
 }
 
 export function jurisdictionScene(config) {
@@ -60,23 +63,18 @@ export function outingScene(data = {}, config) {
 }
 
 export function sayScene(text) {
-  return `这是你主动想对博士说的一句话。不要调用 ta_say、不要调用任何工具，也不要解释；直接输出这句要发给博士的文本，im-connect 会负责投递：\n${text}`
+  return `这是你主动想对博士说的一句话。不要调用 ta_say。${SAY_RULE_PREFIX}\n${text}`
 }
 
 export function reviewScene() {
-  return [
-    '[DSH-TA 回顾触发]',
-    '只做一件事：调用 ta_maintenance_run 工具执行今天的回顾。',
-    '不要使用其他工具，不要读写文件，不要创建子任务或会话。',
-    '工具返回后，用一句话说明结果并结束本轮。',
-  ].join('\n')
+  return `[DSH-TA 回顾触发]\n${MAINTENANCE_TRIGGER_RULE}`
 }
 
-/** 日常会话的固定场景也从配方读取，避免设置页出现“死配置”。 */
-export function composeChatScene(config, mode, text = '') {
+/** 日常会话的固定场景也从提示词组成读取，避免设置页出现“死配置”。 */
+export function composeChatScene(config, mode, text = '', { pathOverrides = null } = {}) {
   const pathId = mode === 'heartbeat' ? 'chat.heartbeat' : (mode === 'say' ? 'chat.say' : '')
   if (!pathId) return ''
-  const blocks = readCompositionPath(config, pathId) ?? []
+  const blocks = pathOverrides?.[pathId] ?? readCompositionPath(config, pathId) ?? []
   return blocks
     .filter(block => block.enabled)
     .map(block => {

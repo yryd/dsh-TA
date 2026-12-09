@@ -1,7 +1,7 @@
 import { withinHome, writeAtomic } from '../storage/index.js'
 import { addNote, recordFeel } from '../state/index.js'
 import { sayToFeishu } from '../im/say.js'
-import { addCorrection, addSoulProposal, CORRECTION_KINDS } from '../records.js'
+import { addSoulProposal } from '../records.js'
 import { executeContext, stringTool } from './shared.js'
 import { wikiRelative } from './wiki.js'
 
@@ -22,7 +22,7 @@ export function createWriteTools(ctx, config) {
     ),
     stringTool(
       'ta_say',
-      'Ask Ta to say one short proactive message in the bound Feishu private chat. Does nothing while the target is running.',
+      'Ask Ta to say one short proactive message in the bound Feishu private chat. Use only when a proactive message is appropriate; do nothing while the target is running.',
       {
         type: 'object',
         additionalProperties: false,
@@ -88,27 +88,6 @@ export function createWriteTools(ctx, config) {
           sources: context.sessionId ? [`chat:${context.sessionId}:${context.turn ?? 'turn'}`] : [],
         })
         return `记下了：${result.appraisal.label}（强度 ${result.intensity.toFixed(2)}）`
-      },
-    ),
-    stringTool(
-      'ta_correction_record',
-      'Record a correction the user made about their own preferences, facts, or rules. It is injected into later conversations.',
-      {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          text: { type: 'string', description: 'What the user corrected, in their own words.' },
-          kind: { type: 'string', description: 'preference | fact | rule. Defaults to preference.' },
-        },
-        required: ['text'],
-      },
-      (args, exec) => {
-        const context = executeContext(exec)
-        const kind = CORRECTION_KINDS.includes(args.kind) ? args.kind : 'preference'
-        const item = addCorrection(config, {
-          text: args.text, kind, sessionId: context.sessionId, turn: context.turn,
-        })
-        return `记下了这条纠正：${item.text}`
       },
     ),
     stringTool(

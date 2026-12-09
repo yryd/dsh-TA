@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../src/host/index.js'
-import { capabilityText, personaText } from '../src/host/identity.js'
+import { personaText } from '../src/host/identity.js'
+import { commonRulesText } from '../src/host/tasks/rules.js'
 import { isTaSession } from '../src/host/gates.js'
 
 function fixture() {
@@ -37,7 +38,7 @@ test('isTaSession rejects another preset and another cwd', () => {
   assert.equal(isTaSession(ctx, { header: { cwd: '/tmp' } }, config), false)
 })
 
-test('身份注入按四件套顺序，空文件不输出标题', () => {
+test('身份注入按人格与记忆文件顺序，空文件不输出标题', () => {
   const { ctx, session, config } = fixture()
   const text = personaText(ctx, session, config)
   const soulIndex = text.indexOf('# 我的人格')
@@ -53,38 +54,19 @@ test('身份注入按四件套顺序，空文件不输出标题', () => {
   assert.equal(personaText({ agentPresets: { presetForSession: () => 'standard' } }, session, config), '')
 })
 
-test('能力段写事实，不声称目录隔离', () => {
-  const { ctx, session, config } = fixture()
-  const text = capabilityText(ctx, session, config)
-  assert.match(text, /# 我的能力边界/)
+test('任务规则写事实，不声称目录隔离', () => {
+  const text = commonRulesText('session')
+  assert.match(text, /## 能力与权限/)
   assert.match(text, /只读权限不是目录隔离/)
-  assert.match(text, /不能/)
+  assert.match(text, /ta_capabilities/)
   assert.doesNotMatch(text, /只能读取 \$TA_HOME/)
-  assert.match(text, /以当前会话实际注册为准/)
 })
 
-test('能力段的工具清单来自当前会话注册表，不再手写重复清单', () => {
-  const { ctx, session, config } = fixture()
-  const agent = {
-    ctx: {
-      tools: {
-        getAll: () => [
-          { name: 'read' },
-          { name: 'ta_say' },
-          { name: 'ta_search' },
-          { name: 'ta_sticker' },
-        ],
-      },
-    },
-  }
-  const withId = { ...session, id: 'session-1' }
-  const text = capabilityText({ ...ctx, agents: { get: () => agent } }, withId, config)
-  assert.match(text, /当前可用的 ta_\* 工具：/)
-  assert.match(text, /- ta_say/)
-  assert.match(text, /- ta_search/)
-  assert.match(text, /- ta_sticker/)
-  assert.doesNotMatch(text, /- read/)
-  assert.match(text, /调用 ta_capabilities，不要猜/)
+test('任务规则不再手写工具名清单', () => {
+  const text = commonRulesText('session')
+  assert.doesNotMatch(text, /当前可用的 ta_\* 工具/)
+  assert.doesNotMatch(text, /- ta_say/)
+  assert.doesNotMatch(text, /- ta_search/)
 })
 
 test('称呼在人格段末尾注入，单行清洗', () => {
@@ -136,7 +118,6 @@ test('apply 为 ta 会话注册 0.4 工具并限制继承工具', () => {
   }
   apply(ctx, { taHome: dir, presets: ['ta'], captureEnabled: false })
   assert.ok(registered.includes('ta_feel'))
-  assert.ok(registered.includes('ta_correction_record'))
   assert.ok(registered.includes('ta_soul_propose'))
   assert.ok(registered.includes('ta_wiki_list'))
   assert.ok(registered.includes('ta_wiki_read'))
