@@ -20,7 +20,6 @@ npm test && npm run check && npm pack --dry-run
 ```
 
 测试数量以 `npm test` 输出为准（2026-12-05 本机为 287 项通过）。不要直接把本文档里的数字抄进发布说明。
-
 发布前还要确认 CI 工作流的语法检查路径已指向当前文件布局（`index.js`、`src/client/client.js`），不要继续检查已删除的根 `client.js`。
 
 `npm run check` 验证：
@@ -52,8 +51,7 @@ npm test && npm run check && npm pack --dry-run
 
 ```bash
 git tag v0.7.5
-git push origin v0.7.5
-```
+git push origin v0.7.5```
 
 `.github/workflows/publish.yml` 在 `v*` tag 上运行：
 
@@ -63,7 +61,6 @@ git push origin v0.7.5
 4. 通过 npm trusted publishing（OIDC）发布
 
 预发布版本（如 `0.5.0-beta.1`）发布到 `next` dist-tag，正式版本发布到 `latest`。
-
 仓库默认不保存长期 `NPM_TOKEN`。工作流支持两种认证方式：
 
 - **Trusted publishing（首次发布后推荐）**：在 npm 包上配置本 GitHub 仓库与 workflow 的 trusted publisher，工作流使用 OIDC，不需要长期 token。
@@ -76,8 +73,7 @@ npm trusted publishing 只能为已经存在的包配置，所以首次发布通
 验证：
 
 ```bash
-npm view dsh-ta@0.7.5 version
-```
+npm view dsh-ta@0.7.5 version```
 
 在干净的 DSH profile 里安装发布版本：
 

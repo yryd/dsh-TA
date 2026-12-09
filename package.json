@@ -1,7 +1,6 @@
 {
   "name": "dsh-ta",
-  "version": "0.7.5",
-  "type": "module",
+  "version": "0.7.5",  "type": "module",
   "description": "A persistent personal assistant with its own home, memory, lifecycle and settings page for DeepSeek Harness.",
   "repository": {
     "type": "git",
