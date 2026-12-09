@@ -1,9 +1,9 @@
 /**
- * 维护素材收集：聊天、出门、日记、笔记、ReMe、纠正、情绪。
+ * 维护素材收集：聊天、出门、日记、笔记、ReMe、情绪。
  *
  * 约束（见修复方案 §3.2）：
  * - 聊天只取 cwd=TA_HOME 的普通 ta 会话，按 session × 本地日切片；
- * - 每片 ≤ 4,000 字、总素材 ≤ 12,000 字，超出按时间倒序截断；
+ * - 每片 ≤ 4,000 字；公共候选索引有界（100,000 字），单任务再按 maxChars 裁剪；
  * - 只用 captureMessage（已过滤非 user/plugin/runtime-context）；
  * - 每个素材有稳定 id，已消费素材仍进候选，但带 consumedFor 标明。
  */
@@ -20,6 +20,9 @@ import { consumedTargets } from './consumption.js'
 
 export const CHAT_BUCKET_LIMIT = 4000
 export const MATERIAL_TOTAL_LIMIT = 12000
+// 公共采集只保留有界候选索引；真正的模型上下文预算由每个任务按类型/窗口再裁剪。
+// 这个上限必须显著高于单任务 maxChars，否则一个很大的出门原文会把用户选中的便笺提前挤掉。
+export const MATERIAL_CANDIDATE_LIMIT = 100_000
 export const MAX_SESSIONS_PER_RUN = 20
 export const MAX_MESSAGES_PER_BUCKET = 400
 
@@ -66,6 +69,7 @@ function headerOf(record) {
  */
 export async function collectChatMaterials({
   config, query, cursors, consumption, nowMs = Date.now(), runDate, imMode = 'owner',
+  windowDays = 1, useCursors = true, advanceCursors = true,
 }) {
   const warnings = []
   const nextCursors = { version: 1, sessions: { ...(cursors?.sessions ?? {}) } }
@@ -73,7 +77,7 @@ export async function collectChatMaterials({
   if (!query || typeof query.filterSessions !== 'function' || typeof query.listEvents !== 'function') {
     return { materials, cursors: nextCursors, warnings: ['sessionQuery 不可用，聊天素材被跳过'] }
   }
-  const windowStart = startOfLocalDay(config, runDate)
+  const windowStart = startOfLocalDay(config, addLocalDays(runDate, -(Math.max(1, Number(windowDays) || 1) - 1)))
   let records = []
   try {
     records = await query.filterSessions([{ kind: 'cwd', values: [config.taHome] }])
@@ -108,7 +112,7 @@ export async function collectChatMaterials({
       continue
     }
     if (!Array.isArray(events) || events.length === 0) continue
-    const lastSeq = lastSeqOf(cursors, sessionId)
+    const lastSeq = useCursors ? lastSeqOf(cursors, sessionId) : 0
     const candidates = events.filter(event => (
       event
       && ['user/message', 'assistant/message'].includes(event.type)
@@ -121,6 +125,7 @@ export async function collectChatMaterials({
     const capped = candidates.slice(-MAX_MESSAGES_PER_BUCKET)
     const truncatedMessages = capped.length < candidates.length
     const messages = []
+    let firstFailedSeq = null
     for (const event of capped) {
       try {
         const window = await query.readEvent({ sessionId, seq: event.seq })
@@ -135,11 +140,15 @@ export async function collectChatMaterials({
           text,
         })
       } catch (error) {
+        if (firstFailedSeq === null) firstFailedSeq = event.seq
         warnings.push(`会话 ${sessionId} #${event.seq} 读取失败：${error?.message ?? error}`)
       }
     }
     const maxSeq = Math.max(...events.map(event => (Number.isSafeInteger(event.seq) ? event.seq : -1)))
-    advanceCursor(nextCursors, sessionId, { lastSeq: maxSeq, at: new Date(nowMs).toISOString() })
+    const cursorSeq = firstFailedSeq === null ? maxSeq : Math.min(maxSeq, firstFailedSeq - 1)
+    if (advanceCursors) {
+      advanceCursor(nextCursors, sessionId, { lastSeq: cursorSeq, at: new Date(nowMs).toISOString() })
+    }
     if (messages.length === 0) continue
 
     const byDate = new Map()
@@ -181,7 +190,7 @@ export async function collectChatMaterials({
   return { materials, cursors: nextCursors, warnings }
 }
 
-export function collectOutingMaterials(config, { runDate } = {}) {
+export function collectOutingMaterials(config, { runDate, since, consumption } = {}) {
   const materials = []
   let names = []
   try {
@@ -196,7 +205,8 @@ export function collectOutingMaterials(config, { runDate } = {}) {
     if (!text) continue
     const frontmatter = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? ''
     const date = /^date:\s*(.+)$/m.exec(frontmatter)?.[1]?.trim() ?? name.slice(0, 10)
-    if (runDate && date !== runDate && name.slice(0, 10) !== runDate) continue
+    if (since && date < since) continue
+    if (!since && runDate && date !== runDate && name.slice(0, 10) !== runDate) continue
     const id = /^id:\s*(.+)$/m.exec(frontmatter)?.[1]?.trim()
     const untrusted = /^untrusted:\s*true$/m.test(frontmatter)
     const material = fileMaterial(config, relative, text, {
@@ -205,7 +215,11 @@ export function collectOutingMaterials(config, { runDate } = {}) {
       extra: { date },
     })
     if (material) {
-      if (id) material.id = `outing:${id}`
+      if (id) {
+        const cleanId = id.replace(/^["']|["']$/g, '')
+        material.id = cleanId.startsWith('outing:') ? cleanId : `outing:${cleanId}`
+      }
+      material.consumedFor = consumedTargets(consumption, material.id)
       materials.push(material)
     }
   }
@@ -213,7 +227,7 @@ export function collectOutingMaterials(config, { runDate } = {}) {
 }
 
 /** 周更素材：最近 7 天的日记，按文件 hash 生成稳定 id。 */
-export function collectDiaryMaterials(config, { dates = [], exclude = new Set() } = {}) {
+export function collectDiaryMaterials(config, { dates = [], exclude = new Set(), consumption } = {}) {
   const materials = []
   for (const date of dates) {
     if (exclude.has(date)) continue
@@ -221,46 +235,29 @@ export function collectDiaryMaterials(config, { dates = [], exclude = new Set() 
     const text = readTextIfFile(resolve(config.taHome, relative))
     if (!text) continue
     const material = fileMaterial(config, relative, text, { kind: 'diary', extra: { date } })
-    if (material) materials.push(material)
+    if (material) {
+      material.consumedFor = consumedTargets(consumption, material.id)
+      materials.push(material)
+    }
   }
   return materials
 }
 
-export function collectNoteMaterials(config) {
+export function collectNoteMaterials(config, { consumption } = {}) {
   const relative = 'notes/note.md'
-  const text = readTextIfFile(resolve(config.taHome, relative))
+  const target = resolve(config.taHome, relative)
+  const text = readTextIfFile(target)
   if (!text) return []
   const lines = text.split(/\r?\n/).filter(Boolean).slice(-80)
   const trimmed = lines.join('\n').trim()
   if (!trimmed) return []
   const material = fileMaterial(config, relative, trimmed, { kind: 'note' })
-  return material ? [material] : []
+  if (!material) return []
+  material.consumedFor = consumedTargets(consumption, material.id)
+  return [material]
 }
 
-export function collectCorrectionMaterials(config, { consumption } = {}) {
-  let value
-  try {
-    value = JSON.parse(readTextIfFile(resolve(config.taHome, 'state/pending-corrections.json')) ?? '{}')
-  } catch {
-    return []
-  }
-  const items = Array.isArray(value?.items) ? value.items : []
-  return items
-    .filter(item => item && item.integrated !== true && typeof item.text === 'string' && item.text.trim())
-    .map(item => {
-      const id = typeof item.id === 'string' && item.id ? item.id : `correction:${hashOf(item.text).slice(0, 12)}`
-      const text = item.text.trim()
-      return {
-        id,
-        kind: 'correction',
-        chars: text.length,
-        text: `${item.kind ? `[${item.kind}] ` : ''}${text}`,
-        consumedFor: consumedTargets(consumption, id),
-      }
-    })
-}
-
-export function collectAppraisalMaterials(config, { runDate, consumption } = {}) {
+export function collectAppraisalMaterials(config, { runDate, since, consumption } = {}) {
   const text = readTextIfFile(resolve(config.taHome, 'state/appraisals.jsonl'))
   if (!text) return []
   const materials = []
@@ -271,15 +268,24 @@ export function collectAppraisalMaterials(config, { runDate, consumption } = {})
       if (!value || typeof value !== 'object') continue
       const at = Date.parse(value.at ?? '')
       if (!Number.isFinite(at)) continue
-      if (runDate && localDateText(config, at) !== runDate) continue
+      const date = localDateText(config, at)
+      if (since && date < since) continue
+      if (!since && runDate && date !== runDate) continue
       const id = typeof value.id === 'string' && value.id ? value.id : `appraisal:${hashOf(line).slice(0, 12)}`
       const summary = [value.event, value.why].filter(part => typeof part === 'string' && part.trim()).join('；')
       if (!summary) continue
+      const dimensions = [
+        value.label,
+        Number.isFinite(value.valence) ? `valence ${value.valence}` : '',
+        Number.isFinite(value.energy) ? `能量 ${value.energy}` : '',
+        Number.isFinite(value.attention) ? `注意力 ${value.attention}` : '',
+      ].filter(Boolean)
       materials.push({
         id,
         kind: 'appraisal',
         chars: summary.length,
-        text: `${summary}（${value.label ?? ''}${Number.isFinite(value.valence) ? `，valence ${value.valence}` : ''}）`.trim(),
+        text: `${summary}${dimensions.length > 0 ? `（${dimensions.join('，')}）` : ''}`.trim(),
+        date,
         consumedFor: consumedTargets(consumption, id),
       })
     } catch {
@@ -336,27 +342,37 @@ export function formatMaterialsForPrompt(materials) {
  */
 export async function collectAllMaterials({
   config, query, cursors, consumption, nowMs = Date.now(), runDate, imMode = 'owner', weekly = false,
+  windowDays = 1, useCursors = true, advanceCursors = true,
 }) {
+  const since = windowDays > 1
+    ? addLocalDays(runDate, -(Math.max(1, Number(windowDays) || 1) - 1))
+    : undefined
   const chat = await collectChatMaterials({
-    config, query, cursors, consumption, nowMs, runDate, imMode,
+    config, query, cursors, consumption, nowMs, runDate, imMode, windowDays, useCursors, advanceCursors,
   })
   const materials = [
     ...chat.materials,
-    ...collectAppraisalMaterials(config, { runDate, consumption }),
-    ...collectCorrectionMaterials(config, { consumption }),
-    ...collectOutingMaterials(config, { runDate }),
-    ...collectNoteMaterials(config),
+    ...collectAppraisalMaterials(config, { runDate, since, consumption }),
+    ...collectOutingMaterials(config, { runDate, since, consumption }),
+    ...collectNoteMaterials(config, { consumption }),
   ]
-  if (weekly) {
+  const diaryDays = weekly ? 7 : (windowDays > 1 ? windowDays : 0)
+  if (diaryDays > 0) {
     const dates = []
-    for (let offset = 1; offset <= 7; offset += 1) dates.push(addLocalDays(runDate, -offset))
-    materials.push(...collectDiaryMaterials(config, { dates, exclude: new Set([runDate]) }))
+    for (let offset = 1; offset <= diaryDays; offset += 1) {
+      dates.push(addLocalDays(runDate, -offset))
+    }
+    materials.push(...collectDiaryMaterials(config, { dates, exclude: new Set([runDate]), consumption }))
   }
-  const trimmed = trimMaterialsToBudget(materials)
+  const trimmed = trimMaterialsToBudget(materials, { limit: MATERIAL_CANDIDATE_LIMIT })
+  const warnings = [...chat.warnings]
+  if (trimmed.dropped.length > 0) {
+    warnings.push(`公共候选超过 ${MATERIAL_CANDIDATE_LIMIT} 字，已丢弃 ${trimmed.dropped.length} 项；单任务上下文预算仍按任务 maxChars 另算`)
+  }
   return {
     materials: trimmed.materials,
     dropped: trimmed.dropped,
     cursors: chat.cursors,
-    warnings: chat.warnings,
+    warnings,
   }
 }

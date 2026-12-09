@@ -73,7 +73,7 @@ export function classifyFinish(finish) {
   }
 }
 
-/** 去掉 markdown 围栏后再解析 JSON；失败时返回可读错误与预览。 */
+/** 去掉 markdown 围栏后再解析 JSON；失败时返回可读错误与截断内容。 */
 export function parseJsonOutput(text) {
   const raw = String(text ?? '').trim()
   if (!raw) return { ok: false, error: '输出为空', raw }
@@ -201,6 +201,7 @@ export class MaintenanceLlm {
     this.config = config
     this.logger = logger
     this.selection = null
+    this.usageQueue = []
   }
 
   /** 当前默认模型；服务缺失时返回 null，维护整体跳过。 */
@@ -224,21 +225,32 @@ export class MaintenanceLlm {
   recordUsage({ runId, stage, attempt, model, tokens }) {
     if (!tokens) return null
     const dateText = localDateText(this.config)
-    try {
-      return appendUsageRecord(this.config, {
-        sessionId: 'maintenance',
-        turn: runId,
-        callId: `${runId}:${stage}:${attempt}`,
-        category: 'maintenance',
-        model,
-        tokens,
-        ts: zonedIso(this.config),
-        dateText,
-      })
-    } catch (error) {
-      this.logger?.warn?.(`[dsh-ta] usage 记录失败：${error?.message ?? error}`)
-      return null
+    this.usageQueue.push({
+      sessionId: 'maintenance',
+      turn: runId,
+      callId: `${runId}:${stage}:${attempt}`,
+      category: 'maintenance',
+      model,
+      tokens,
+      ts: zonedIso(this.config),
+      dateText,
+    })
+    return this.flushUsage()
+  }
+
+  /** 维护调用没有 turn/end；失败记录留在队列里，下一次调用或 run 结束时重试。 */
+  flushUsage() {
+    let last = null
+    for (let index = 0; index < this.usageQueue.length;) {
+      try {
+        last = appendUsageRecord(this.config, this.usageQueue[index])
+        this.usageQueue.splice(index, 1)
+      } catch (error) {
+        this.logger?.warn?.(`[dsh-ta] usage 记录失败，保留待重试：${error?.message ?? error}`)
+        index += 1
+      }
     }
+    return last
   }
 
   /**
@@ -249,6 +261,7 @@ export class MaintenanceLlm {
     runId, stage, system, input, maxTokens = 1000, timeoutMs = 60_000,
     reasoningEffort, signal, purpose = 'ta-maintenance', attemptLimit = MAX_ATTEMPTS,
   } = {}) {
+    this.flushUsage()
     const llm = this.ctx?.get?.('llm')
     const selection = this.selection ?? this.available()
     if (!llm || typeof llm.prepareCall !== 'function') {

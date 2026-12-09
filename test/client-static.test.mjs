@@ -1,5 +1,5 @@
 /**
- * 静态审计 src/client/client.js（0.4 四件套设置页，单文件）。
+ * 静态审计 src/client/client.js（0.4 人格与记忆文件设置页，单文件）。
  *
  * 没有浏览器控制时，只做源码层断言：单文件约束与 10 个分区顺序、请求契约、
  * 生命周期超时、SOUL 单字段编辑、称呼 / 建议 / 维护轮询、主题 token，
@@ -85,8 +85,8 @@ test('四个页签与配置页信息架构', () => {
     previous = index
   }
 
-  // 配置页内部顺序：家置顶 → 维护 → ReMe/IM 两列 → 服务就绪条置底。
-  const order = ['h(HomeCard', 'h(MaintenanceSettingsCard', 'h(RemeCard', 'h(ImCard', 'h(ReadyStrip']
+  // 配置页只做配置：家置顶 → ReMe/IM 两列；全局状态和回顾在状态页。
+  const order = ['h(HomeCard', 'h(RemeCard', 'h(ImCard']
   previous = -1
   for (const needle of order) {
     const index = indexOfOrFail(needle)
@@ -102,7 +102,10 @@ test('四个页签与配置页信息架构', () => {
   assert.match(source, /h\(Panel, \{ id: 'ta-panel-status'/)
   assert.match(source, /h\(Panel, \{ id: 'ta-panel-advanced'/)
   assert.equal(source.includes('CompletionCard'), false)
+  assert.equal(source.includes('h(ReadyStrip'), false)
   assert.equal(source.includes('完成设置'), false)
+  assert.match(source, /h\(ReviewCard, \{/)
+  assert.match(source, /h\(SoulProposalsCard, \{/)
 
   // 状态页花销卡在状态信息之前。
   const usage = indexOfOrFail('h(UsageCard, null)')
@@ -175,44 +178,44 @@ test('称呼走 /settings/address 读写，空字符串表示不注入', () => {
   assert.match(source, /称呼已保存/)
 })
 
-test('SOUL 建议队列：列表、接受带当前 revision、409 提示刷新', () => {
-  assert.match(source, /useResource\('\/soul-proposals'/)
-  assert.match(source, /await call\(`\/soul-proposals\/\$\{encodeURIComponent\(proposal\.id\)\}\/\$\{action\}`/)
-  assert.match(source, /const body = action === 'accept' \? \{ revision \} : \{\}/)
-  assert.match(source, /PROPOSAL_STALE/)
-  assert.match(source, /SOUL 已变化，请刷新后重新生成/)
-  assert.match(source, /PROPOSAL_CLOSED/)
-  assert.match(source, /'接受'/)
-  assert.match(source, /'拒绝'/)
-  assert.match(source, /revision: soulRevision/)
-  assert.match(source, /proposal\.reason/)
+test('SOUL 建议只读：不提供接受/拒绝，只可清空', () => {
+  assert.match(source, /function SoulProposalsCard\(/)
+  assert.match(source, /soul-proposals\/clear/)
+  assert.match(source, /清空建议/)
+  assert.match(source, /不会写 SOUL/)
+  assert.match(source, /ta_soul_propose/)
+  assert.equal(source.includes('/soul-proposals/${encodeURIComponent'), false)
+  assert.equal(source.includes('revision: soulRevision'), false)
+  assert.equal(source.includes('onAccepted'), false)
+  assert.equal(source.includes('onRejected'), false)
 })
 
-test('维护：POST 立即返回 202，每 2s 轮询 /runs/latest 直到 running=false，最多 90s', () => {
-  assert.match(source, /call\('\/maintenance\/run', \{\s*method: 'POST',\s*body: forceProfile \? \{ forceProfile: true \} : \{\},\s*\}\)/)
-  assert.match(source, /202/)
+test('回顾：高级页 POST /maintenance/run，轮询 /runs/latest，支持按目标运行', () => {
+  assert.match(source, /body = selected\.length > 0 \? \{ targets: selected \} : \{\}/)
   assert.match(source, /call\('\/runs\/latest'\)/)
   assert.match(source, /const MAINTENANCE_POLL_INTERVAL_MS = 2000/)
-  assert.match(source, /const MAINTENANCE_POLL_LIMIT_MS = 90000/)
-  assert.match(source, /setTimeout\(tick, MAINTENANCE_POLL_INTERVAL_MS\)/)
+  assert.match(source, /setInterval\(async \(\) =>/)
   assert.match(source, /state\.running/)
   assert.match(source, /maintenance\.running/)
-  assert.match(source, /'立即运行维护'/)
-  assert.match(source, /'运行中'/)
-  assert.match(source, /手动运行不需要等 8 秒/)
+  assert.match(source, /'立即回顾'/)
+  assert.match(source, /'回顾中…'/)
+  assert.match(source, /自定义范围/)
+  assert.match(source, /REVIEW_SCOPE_OPTIONS/)
+  assert.match(source, /'更新选中项'/)
+  assert.equal(source.includes('forceProfile'), false)
 })
 
-test('202 轮询能被卸载/切 tab 停止，普通请求仍保留 8s 超时与取消', () => {
-  assert.match(source, /if \(!tracking \|\| !active\) return undefined/)
+test('回顾轮询随组件卸载停止，普通请求仍保留 8s 超时与取消', () => {
+  assert.match(source, /if \(!tracking \|\| !alive\.current\) return undefined/)
   assert.match(source, /cancelled = true/)
-  assert.match(source, /clearTimeout\(timer\)/)
+  assert.match(source, /clearInterval\(timer\)/)
   assert.match(source, /const REQUEST_TIMEOUT_MS = 8000/)
   assert.match(source, /const timer = setTimeout\(/)
   assert.match(source, /controller\.abort\(\)/)
   assert.match(source, /controllers\.current\.add\(controller\)/)
 })
 
-test('状态页四件套只读 status.core，不再回退 status.persona 或旧 Host 文案', () => {
+test('状态页人格与记忆文件只读 status.core，不再回退 status.persona 或旧 Host 文案', () => {
   for (const needle of ['SOUL.md', 'self/ME.md', 'RECENT-MEMORY.md', '认识/USER.md']) {
     indexOfOrFail(needle)
   }
@@ -234,69 +237,56 @@ test('状态页四件套只读 status.core，不再回退 status.persona 或旧 
   assert.equal(source.includes('暂时无法读取这个文件的状态'), true, '缺失时应显示中性的“暂时无法读取”')
 })
 
-test('状态页维护卡：成功日期、上次运行状态与费用、重试、连续失败、IM 模式', () => {
+test('状态页回顾卡：状态统计与立即回顾合并在同一张卡', () => {
+  assert.match(source, /function ReviewCard\(/)
+  assert.equal(source.includes('function ReviewStatusCard'), false)
+  assert.match(source, /title: '回顾'/)
   assert.match(source, /maintenance\.lastSuccessDate/)
   assert.match(source, /maintenance\.lastAttemptAt/)
   assert.match(source, /maintenance\.nextRetryAt/)
   assert.match(source, /maintenance\.consecutiveFailures/)
   assert.match(source, /maintenance\.lastRun/)
-  assert.match(source, /lastRun\.usage\.costCny/)
   assert.match(source, /maintenanceRunLabel/)
   assert.match(source, /上次运行/)
   assert.match(source, /下次重试/)
   assert.match(source, /连续失败/)
-  assert.match(source, /dmBindings/)
-  assert.match(source, /im\.mode/)
-  assert.match(source, /IM 不注入 self\/RECENT\/认识/)
-  // 迁移提醒 / 周更展示已删除。
-  assert.equal(source.includes('迁移与提醒'), false, '状态页迁移卡已删除')
-  assert.equal(source.includes('去确认迁移'), false, '状态页迁移动作已删除')
-  assert.equal(source.includes('onOpenPersona'), false, '不再跳转人设页确认迁移')
-  assert.match(source, /maintenance\.weekly/, '维护卡应展示每周整理状态')
-  assert.match(source, /立即整理人物与自我/, '应有强制整理入口')
-  assert.match(source, /forceProfile: true/, '强制整理应带 forceProfile')
+  assert.match(source, /maintenance\.weekly/)
+  assert.match(source, /className: 'ta-action-block'/)
+  assert.match(source, /'立即回顾'/)
+  assert.equal(source.includes("'立即运行维护'"), false, '旧文案已删除')
+  assert.equal(source.includes("'立即整理人物与自我'"), false, '旧双按钮已删除')
 })
 
-test('配置页维护设置：字段、0.4 默认值、推理强度与重试', () => {
+test('高级页回顾设置：字段、默认值与入口', () => {
   const fields = block('ADVANCED_FIELDS', /const ADVANCED_FIELDS = \[/, '\n    ]')
   for (const name of [
     'maintenanceEnabled', 'maintenanceTime', 'maintenanceReasoningEffort',
     'maintenanceMaxAttempts', 'maintenanceRetryMinutes', 'addressAs', 'imOwnerOnly',
+    'jurisdictions', 'timezone',
   ]) {
     assert.match(fields, new RegExp(`'${name}'`), `ADVANCED_FIELDS 缺少 ${name}`)
   }
   assert.equal(fields.includes('weekly'), false, 'ADVANCED_FIELDS 不得再有周更字段')
 
   const defaults = block('ADVANCED_DEFAULTS', /const ADVANCED_DEFAULTS = \{/, '\n    }')
-  for (const name of [
-    'maintenanceEnabled', 'maintenanceTime', 'maintenanceReasoningEffort',
-    'maintenanceMaxAttempts', 'maintenanceRetryMinutes', 'addressAs', 'imOwnerOnly',
-  ]) {
-    assert.match(defaults, new RegExp(`${name}:`), `ADVANCED_DEFAULTS 缺少 ${name}`)
-  }
-  assert.equal(defaults.includes('weekly'), false, 'ADVANCED_DEFAULTS 不得再有周更字段')
+  assert.match(defaults, /maintenanceEnabled: true/)
+  assert.match(defaults, /maintenanceTime: '23:00'/)
   assert.match(defaults, /maintenanceReasoningEffort: 'low'/)
-  assert.match(defaults, /imOwnerOnly: true/)
+  assert.match(defaults, /remeEndpoint: ''/)
+  assert.match(defaults, /jurisdictions: \[\]/)
+  assert.match(defaults, /timezone: ''/)
+  assert.equal(defaults.includes('weekly'), false, 'ADVANCED_DEFAULTS 不得再有周更字段')
 
-  const maintenanceFields = block('MAINTENANCE_CONFIG_FIELDS', /const MAINTENANCE_CONFIG_FIELDS = \[/, '\n    ]')
-  for (const name of [
-    'maintenanceEnabled', 'maintenanceTime', 'maintenanceReasoningEffort',
-    'maintenanceMaxAttempts', 'maintenanceRetryMinutes',
-  ]) {
-    assert.match(maintenanceFields, new RegExp(`'${name}'`), `MAINTENANCE_CONFIG_FIELDS 缺少 ${name}`)
-  }
-  assert.equal(maintenanceFields.includes('weekly'), false, 'MAINTENANCE_CONFIG_FIELDS 不得再有周更字段')
-
+  assert.match(source, /const MAINTENANCE_CONFIG_FIELDS = \[/)
+  assert.match(source, /h\(ReviewSettingsCard, \{/)
+  assert.equal(source.includes('h\(MaintenanceSettingsCard'), false, '配置页不再放维护卡')
+  assert.match(source, /'立即回顾'/)
+  assert.match(source, /REVIEW_SCOPE_OPTIONS/)
+  assert.equal(source.includes("'立即整理人物与自我'"), false)
   assert.match(source, /const CONFIG_FIELDS = \['remeEndpoint', \.\.\.ADVANCED_FIELDS\]/)
-  assert.match(source, /maintenanceEnabled: true/)
-  assert.match(source, /maintenanceTime: '23:00'/)
-  assert.match(source, /maintenanceMaxAttempts: 2/)
-  assert.match(source, /maintenanceRetryMinutes: 30/)
   for (const effort of ['off', 'low', 'high', 'max']) {
     assert.match(source, new RegExp(`value: '${effort}'`), `缺少推理强度选项 ${effort}`)
   }
-  assert.match(source, /h\(MaintenanceSettingsCard, \{ status, config \}\)/)
-  // 退役字段不再出现于 UI / 配置。
   assert.equal(source.includes('weeklyDay'), false, 'weeklyDay 已删除')
   assert.equal(source.includes('weeklyUpdateEnabled'), false, 'weeklyUpdateEnabled 已删除')
   assert.equal(source.includes('reviewScheduleEnabled'), false, 'reviewScheduleEnabled 已退役')
@@ -308,9 +298,9 @@ test('IM 卡显示绑定/模式并可切换 imOwnerOnly；仍不写 IM Connect �
   assert.match(source, /describeImMode/)
   assert.match(source, /dmBindings/)
   assert.match(source, /mode === 'reduced'/)
-  assert.match(source, /reduced（简化注入）/)
-  assert.match(source, /owner（视为本人）/)
-  assert.match(source, /IM 不注入 self\/RECENT\/认识/)
+  assert.match(source, /reduced/)
+  assert.match(source, /owner/)
+  assert.match(source, /IM 只注入人格/)
   assert.match(source, /不会修改 IM Connect 的配置/)
   assert.equal(/channels\.json/.test(source), false)
   assert.equal(/sessions\.json/.test(source), false)
@@ -340,8 +330,8 @@ test('ReMe 区明确标注长期记忆，并提示由用户自行重置', () => 
 })
 
 test('高级页保留现有配置项，不再暴露回顾任务或周更', () => {
-  assert.match(source, /h\(AdvancedPage, \{ config: advancedConfig \}\)/)
-  for (const needle of ['对话捕获', '夜间回顾', '主动消息', '只读辖区', '时区', '表情频率']) {
+  assert.match(source, /h\(AdvancedPage, \{/)
+  for (const needle of ['对话捕获', '夜间任务', '主动消息', '可查看的目录', '时区', '表情频率']) {
     indexOfOrFail(needle)
   }
   assert.match(source, /const ADVANCED_FIELDS = \[/)
@@ -349,6 +339,8 @@ test('高级页保留现有配置项，不再暴露回顾任务或周更', () =>
   assert.match(source, /恢复默认值/)
   assert.equal(source.includes('reviewScheduleEnabled'), false)
   assert.equal(source.includes('回顾日程'), false)
+  assert.match(source, /h\(ReviewSettingsCard, \{/)
+  assert.match(source, /h\(SoulProposalsCard, \{/)
   assert.equal(source.includes('回顾任务'), false)
   assert.equal(source.includes('weeklyUpdateEnabled'), false)
 })
@@ -411,4 +403,46 @@ test('去找Ta：使用 /status 展开后的绝对 home，避免 ~ 直接注册�
   assert.match(source, /home = status\.home/)
   assert.match(source, /工作区路径尚未展开/)
   assert.equal(source.includes('workspaces.create({ path: value })'), true)
+})
+
+test('0.5 默认值不再指向个人路径，SOUL 建议只可清空', () => {
+  assert.equal(source.includes('~/TATA/home'), false, '不得再有 TATA 默认路径')
+  assert.equal(source.includes('DEFAULT_HOME_PATH'), false, 'DEFAULT_HOME_PATH 已移除')
+  assert.match(source, /const EXAMPLE_HOME_PATH = '~\/TA'/)
+  assert.match(source, /remeEndpoint: ''/)
+  assert.match(source, /jurisdictions: \[\]/)
+  assert.match(source, /timezone: ''/)
+  assert.match(source, /soul-proposals\/clear/)
+  assert.match(source, /清空建议/)
+})
+
+test('状态页回顾卡合并状态和操作，高级页只留回顾设置', () => {
+  assert.match(source, /function ReviewCard\(/)
+  assert.equal(source.includes('function ReviewNowCard'), false)
+  assert.match(source, /h\(ReviewCard, \{/)
+  assert.match(source, /h\(ReviewSettingsCard, \{/)
+  assert.match(source, /h\(SoulProposalsCard, \{/)
+  assert.match(source, /title: '回顾'/)
+  assert.match(source, /title: '回顾设置'/)
+  assert.equal(source.includes("h('hr', { className: 'ta-divider' })"), false)
+  assert.match(source, /className: 'ta-check-title'[^\n]*item\.label/)
+  assert.match(source, /className: 'ta-check-hint'[^\n]*item\.hint/)
+  assert.match(source, /不会算作当天完整回顾完成/)
+})
+
+test('状态页连接卡把 ReMe 和 IM 分成两条独立连接', () => {
+  assert.match(source, /长期记忆 ReMe/)
+  assert.match(source, /IM Connect/)
+  assert.match(source, /describeImConnectionShort/)
+  assert.match(source, /账号已配置/)
+  assert.match(source, /className: 'ta-connect-block'/)
+})
+
+test('SOUL 编辑器默认折叠，空内容展开，便于长文本页面滑动', () => {
+  assert.match(source, /className: 'ta-fold-head ta-soul-fold'/)
+  assert.match(source, /'aria-expanded': expanded/)
+  assert.match(source, /展开编辑/)
+  assert.match(source, /autoExpandedRef/)
+  assert.match(source, /!String\(data\.soul \?\? ''\)\.trim\(\)/)
+  assert.match(source, /className: 'ta-textarea ta-textarea--tall'/)
 })

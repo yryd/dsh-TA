@@ -7,7 +7,7 @@ export function wikiRelative(value) {
   if (!relative.startsWith('认识/') || !relative.endsWith('.md') || relative.includes('..')) {
     throw new Error('path must be 认识/<topic>.md')
   }
-  if (relative === '认识/USER.md') throw new Error('认识/USER.md 由维护任务维护，不能用 ta_wiki_write 改写')
+  if (relative === '认识/USER.md') throw new Error('认识/USER.md 由回顾整理，不能用 ta_wiki_write 改写')
   return relative
 }
 

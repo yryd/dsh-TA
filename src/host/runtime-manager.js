@@ -6,10 +6,12 @@ import { sendAutoMemory } from './reme.js'
 import { isTaSession } from './gates.js'
 import { internalSessionIds, recordSessionMap } from './storage/index.js'
 import {
-  startDreamClock, startHeartbeat, startJurisdictionOuting, startOutingCleanup,
+  startDreamClock, startExplorationClock, startHeartbeat, startJurisdictionOuting, startOutingCleanup,
 } from './runtime.js'
 import { MaintenanceEngine } from './maintenance/engine.js'
 import { ensureMaintenanceSchedule, removeMaintenanceSchedule } from './maintenance/schedule.js'
+import { createOutingUsageTracker } from './outing/usage.js'
+import { resetActiveSpent } from './outing/index.js'
 
 function isExistingDirectory(path) {
   try {
@@ -28,18 +30,25 @@ function homeExists(config) {
  * switch stops this instance before the config changes, then starts a new one.
  */
 class RuntimeHandle {
-  constructor({ ctx, config, logger }) {
+  constructor({ ctx, config, logger, usageLedger = null }) {
     this.ctx = ctx
     this.config = config
     this.logger = logger
+    this.usageLedger = usageLedger
     this.homeAtStart = config.taHome
     this.capture = undefined
     this.engine = undefined
+    this.outingUsage = undefined
     this.cleanups = []
     this.disposed = false
 
     if (!homeExists(config)) return
     try {
+      this.outingUsage = createOutingUsageTracker(config, { usageLedger: this.usageLedger })
+    } catch {
+      this.outingUsage = undefined
+    }
+    if (config.captureEnabled && config.remeEndpoint) try {
       const outbox = new Outbox(resolve(config.taHome, config.outboxDir))
       const capture = new Capture({
         config,
@@ -63,7 +72,7 @@ class RuntimeHandle {
     } catch (cause) {
       this.logger?.warn?.(`[dsh-ta] capture unavailable for ${config.taHome}: ${cause instanceof Error ? cause.message : String(cause)}`)
     }
-    for (const start of [startDreamClock, startHeartbeat, startOutingCleanup, startJurisdictionOuting]) {
+    for (const start of [startDreamClock, startHeartbeat, startOutingCleanup, startJurisdictionOuting, startExplorationClock]) {
       try {
         const cleanup = start(ctx, config)
         if (typeof cleanup === 'function') this.cleanups.push(cleanup)
@@ -124,6 +133,11 @@ class RuntimeHandle {
   handle(session, event) {
     if (this.disposed) return
     try {
+      this.outingUsage?.handle(session, event)
+    } catch {
+      /* 用量统计不能影响会话 */
+    }
+    try {
       this.capture?.handle(session, event)
     } catch {
       /* adapter diagnostics must not stop sessions */
@@ -141,6 +155,12 @@ class RuntimeHandle {
       /* capture cleanup is best effort */
     }
     this.capture = undefined
+    try {
+      this.outingUsage?.dispose?.()
+    } catch {
+      /* best effort */
+    }
+    this.outingUsage = undefined
     try {
       this.engine?.stop()
     } catch {
@@ -174,10 +194,11 @@ class RuntimeHandle {
 }
 
 export class RuntimeManager {
-  constructor({ ctx, config, logger }) {
+  constructor({ ctx, config, logger, usageLedger = null }) {
     this.ctx = ctx
     this.config = config
     this.logger = logger
+    this.usageLedger = usageLedger
     this.current = undefined
   }
 
@@ -216,8 +237,23 @@ export class RuntimeManager {
 
   start() {
     if (this.current && !this.current.disposed) return this.current
-    this.current = new RuntimeHandle({ ctx: this.ctx, config: this.config, logger: this.logger })
+    this.current = new RuntimeHandle({
+      ctx: this.ctx,
+      config: this.config,
+      logger: this.logger,
+      usageLedger: this.usageLedger,
+    })
     return this.current
+  }
+
+  /** 只有 usage 账本确认写入成功后才清零 active 的实时花费。 */
+  handleUsagePersisted(item) {
+    if (!item || item.category !== 'outing') return
+    try {
+      resetActiveSpent(this.config, item.sessionId)
+    } catch {
+      /* 清零失败不影响账本 */
+    }
   }
 
   stop() {

@@ -51,6 +51,23 @@ test('usage aggregation deduplicates a session turn', async () => {
   assert.equal(report.total.tokens.uncachedInput, 10)
 })
 
+test('普通会话里调用 ta_outing_* 的 turn 记为 outing', () => {
+  const { dir, ctx, config, session } = fixture()
+  const ledger = new UsageLedger({ ctx, config })
+  ledger.handle(session, {
+    type: 'assistant/message',
+    data: { turn: 3, usage: { inputTokens: 10, outputTokens: 5 }, message: { source: { model: 'deepseek-flash' } } },
+  })
+  ledger.handle(session, {
+    type: 'tool/call',
+    data: { turn: 3, step: 1, callId: 'c1', name: 'ta_outing_search', arguments: '{}' },
+  })
+  ledger.handle(session, { type: 'turn/end', data: { turn: 3 } })
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  const record = JSON.parse(readFileSync(join(dir, 'state/usage', `${date}.jsonl`), 'utf8').trim())
+  assert.equal(record.category, 'outing')
+})
+
 
 test('usage aggregation leaves an unpriced total unknown', () => {
   const { dir, config } = fixture()
@@ -108,4 +125,42 @@ test('维护调用的 callId 不会被 turn 去重合并', () => {
   assert.equal(report.total.turns, 3)
   assert.equal(report.total.tokens.uncachedInput, 130)
   assert.equal(report.byCategory.maintenance.turns, 3)
+})
+
+test('usage 写入失败保留 pending，下一个事件重试并确认', () => {
+  const { ctx, config, session } = fixture()
+  const ledger = new UsageLedger({ ctx, config })
+  let attempts = 0
+  let persisted = 0
+  ledger.append = item => {
+    attempts += 1
+    if (attempts === 1) throw new Error('temporary write failure')
+    return { ...item, persisted: true }
+  }
+  ledger.onPersisted = () => { persisted += 1 }
+  ledger.handle(session, {
+    type: 'assistant/message',
+    data: {
+      turn: 7,
+      usage: { inputTokens: 10, outputTokens: 5 },
+      message: { source: { model: 'deepseek-flash' } },
+    },
+  })
+  ledger.handle(session, { type: 'turn/end', data: { turn: 7 } })
+  assert.equal(ledger.pendingCount(), 1)
+  assert.equal(ledger.isPending(session.id, 7), true)
+  assert.equal(persisted, 0)
+
+  ledger.handle(session, {
+    type: 'assistant/message',
+    data: {
+      turn: 8,
+      usage: { inputTokens: 1, outputTokens: 1 },
+      message: { source: { model: 'deepseek-flash' } },
+    },
+  })
+  assert.equal(ledger.pendingCount(), 0)
+  assert.equal(attempts, 2)
+  assert.equal(persisted, 1)
+  assert.equal(ledger.isPending(session.id, 7), false)
 })

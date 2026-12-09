@@ -66,6 +66,10 @@ export function normalizeMaintenanceState(value) {
         status: textOrNull(value.lastRun.status),
         startedAt: textOrNull(value.lastRun.startedAt),
         finishedAt: textOrNull(value.lastRun.finishedAt),
+        kind: textOrNull(value.lastRun.kind),
+        targets: Array.isArray(value.lastRun.targets)
+          ? value.lastRun.targets.filter(target => typeof target === 'string')
+          : [],
       }
       : null,
     weekly: {

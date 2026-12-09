@@ -31,9 +31,3 @@ export function stickerEmotions(config) {
   if (!pack) return []
   return [...new Set(pack.stickers.flatMap(sticker => sticker.emotion))].sort()
 }
-
-export function stickerGuidance(config) {
-  const pack = activePack(config)
-  if (!pack) return ''
-  return `You can occasionally send one local sticker with ta_sticker when it naturally adds tone. Use at most one per turn, never instead of a substantive answer. Prefer it for strong emotion or when there is little to say. After the tool call, if the tool result contains a markdown field, include that exact line in your final reply. Keep a short text reply too; do not end the turn with the sticker alone. The image must be in the assistant text, not only in the tool result. Available emotions: ${stickerEmotions(config).join(', ')}.`
-}

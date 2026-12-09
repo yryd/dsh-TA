@@ -37,6 +37,16 @@ test('loads an installed pack and selects by emotion', () => {
   assert.match(selected.file, /images\/happy\.png$/)
 })
 
+test('ta_sticker 描述承接表情机械规则，情绪偏好留给 SOUL', () => {
+  const { config } = fixture()
+  const tool = stickerTool({}, config)
+  assert.match(tool.description, /at most one/i)
+  assert.match(tool.description, /only when it naturally adds tone/i)
+  assert.match(tool.description, /final reply/)
+  assert.match(tool.description, /never end the turn with only a sticker/i)
+  assert.match(tool.description, /Available emotions: 开心/)
+})
+
 test('sticker tool returns a host image URL and enforces cooldown', async () => {
   const { config } = fixture()
   const tool = stickerTool({}, config)
@@ -110,6 +120,22 @@ test('apply registers ta_sticker when a pack is installed', () => {
   }
   apply(ctx, { taHome: dir, presets: ['ta'], captureEnabled: false })
   assert.ok(registered.includes('ta_sticker'))
+})
+
+test('表达类提示词不再单独注入 system prompt', () => {
+  const { dir } = fixture()
+  const sections = []
+  const ctx = {
+    systemPrompt: { section: options => { sections.push(options.name); return () => {} } },
+    agentPresets: { presetForSession: () => 'ta' },
+    agents: { list: () => [], get: () => undefined },
+    get: () => undefined,
+    on: () => () => {},
+  }
+  apply(ctx, { taHome: dir, presets: ['ta'], captureEnabled: false })
+  assert.ok(sections.includes('ta-context'))
+  assert.equal(sections.includes('ta-im'), false)
+  assert.equal(sections.includes('ta-sticker-guidance'), false)
 })
 
 test('sticker cooldown is isolated per session', async () => {

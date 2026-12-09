@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalizeConfig } from '../src/host/config.js'
+import { readPlan, setTodayKeyword } from '../src/host/outing/index.js'
 import { syncAgent } from '../src/host/tools/index.js'
 
 let agentCounter = 0
@@ -53,7 +54,7 @@ async function run(tools, name, args, exec = {}) {
 test('0.4 工具清单包含新工具，不包含写核心文件的旧工具', t => {
   const { tools } = fixture(t)
   const names = [...tools.keys()].sort()
-  for (const name of ['ta_feel', 'ta_correction_record', 'ta_soul_propose', 'ta_wiki_list', 'ta_wiki_read', 'ta_wiki_write']) {
+  for (const name of ['ta_feel', 'ta_soul_propose', 'ta_wiki_list', 'ta_wiki_read', 'ta_wiki_write']) {
     assert.ok(names.includes(name), `缺少 ${name}`)
   }
   for (const name of ['ta_diary_write', 'ta_self_write', 'ta_impression_write', 'ta_mood_set', 'ta_recent_write']) {
@@ -80,15 +81,6 @@ test('ta_wiki_list 排除 USER.md，ta_wiki_read 读取主题页', async t => {
   assert.match(list, /认识\/剑道\.md/)
   assert.doesNotMatch(list, /USER\.md/)
   assert.match(await run(tools, 'ta_wiki_read', { path: '认识/剑道.md' }), /剑道笔记/)
-})
-
-test('ta_correction_record 写入 pending 并对重复纠正去重', async t => {
-  const { home, tools } = toolsFixture(t)
-  await run(tools, 'ta_correction_record', { text: '我不喝咖啡', kind: 'preference' })
-  await run(tools, 'ta_correction_record', { text: '我不喝咖啡', kind: 'preference' })
-  const ledger = JSON.parse(readFileSync(join(home, 'state/pending-corrections.json'), 'utf8'))
-  assert.equal(ledger.items.length, 1)
-  assert.equal(ledger.items[0].kind, 'preference')
 })
 
 test('ta_soul_propose 只写队列，带 baseRevision 与 pending 状态', async t => {
@@ -118,14 +110,24 @@ test('ta_feel 写 appraisal 与 mood，并带会话来源', async t => {
 
 test('ta_outing_finish 写 id 与 session_id frontmatter', async t => {
   const { home, tools } = fixture(t)
-  await run(tools, 'ta_outing_start', { destination: '公园' })
+  await run(tools, 'ta_outing_start', { keyword: '公园', mode: 'explore', source: 'given' })
   const relative = await run(tools, 'ta_outing_finish', {
     seen: '看到一只猫', judgment: '想多待一会儿',
   }, { agent: { session: { id: 'session-1' } } })
   const text = readFileSync(join(home, relative), 'utf8')
-  assert.match(text, /^id: /m)
+  assert.match(text, /^id: outing:/m)
   assert.match(text, /^session_id: session-1$/m)
   assert.match(text, /^untrusted: true$/m)
+})
+
+test('ta_outing_start 成功后消费下一次出门关键词', async t => {
+  const { config, tools } = fixture(t)
+  setTodayKeyword(config, '工具一次性关键词')
+  const message = await run(tools, 'ta_outing_start', {
+    keyword: '工具一次性关键词', mode: 'explore', source: 'given',
+  })
+  assert.match(message, /出门开始/)
+  assert.equal(readPlan(config).keyword, null)
 })
 
 function toolsFixture(t) {

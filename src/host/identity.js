@@ -1,5 +1,5 @@
 /**
- * 四件套身份注入：SOUL → self/ME → RECENT-MEMORY → 认识/USER → 称呼。
+ * 人格与记忆文件注入：SOUL → self/ME → RECENT-MEMORY → 认识/USER → 称呼。
  *
  * - 空文件不输出标题；超限截断并标“已截断”；
  * - 读取一律经 withinHome，阻止 symlink 越界；
@@ -10,7 +10,6 @@ import { readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { CORE_FILES } from './constants.js'
 import { isTaSession } from './gates.js'
-import { CAPABILITY_GUIDANCE } from './prompts.js'
 import { imModeFor } from './settings/im.js'
 import { withinHome } from './storage/index.js'
 
@@ -104,7 +103,19 @@ function part(config, spec) {
   return text ? `${spec.title}\n${text}` : ''
 }
 
-/** 人格段：四件套 + 称呼；IM reduced 只给 SOUL。 */
+export function coreFileText(config, key) {
+  const spec = CORE_FILES[key]
+  return spec ? part(config, spec) : ''
+}
+
+export function addressText(config) {
+  const address = typeof config?.addressAs === 'string'
+    ? config.addressAs.split(/\r?\n/)[0].trim().slice(0, 40)
+    : ''
+  return address ? `对方希望你称呼 TA 为「${address}」` : ''
+}
+
+/** 人格段：人格与记忆文件 + 称呼；IM reduced 只给 SOUL。 */
 export function personaText(ctx, session, config = {}) {
   if (!isTaSession(ctx, session, config)) return ''
   const im = isImSession(config, session)
@@ -114,21 +125,12 @@ export function personaText(ctx, session, config = {}) {
     parts.push(part(config, CORE_FILES.self))
     parts.push(part(config, CORE_FILES.recent))
     parts.push(part(config, CORE_FILES.user))
-    const address = typeof config.addressAs === 'string'
-      ? config.addressAs.split(/\r?\n/)[0].trim().slice(0, 40)
-      : ''
-    if (address) parts.push(`对方希望你称呼 TA 为「${address}」`)
+    parts.push(addressText(config))
   }
   return parts.filter(Boolean).join('\n\n')
 }
 
-/** 能力段：只写事实，不假装目录隔离。 */
-export function capabilityText(ctx, session, config = {}) {
-  if (!isTaSession(ctx, session, config)) return ''
-  return CAPABILITY_GUIDANCE
-}
-
-/** 设置页/状态用的四件套摘要。 */
+/** 设置页/状态用的人格与记忆文件摘要。 */
 export function coreFileSummary(config) {
   const records = {}
   for (const [key, spec] of Object.entries(CORE_FILES)) {

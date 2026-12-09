@@ -28,5 +28,5 @@ test('maintenance tool refuses when the engine is already running', async () => 
     whenIdle: async () => null,
   })
   const value = await tool.execute({}, { agent: { session: { id: 'session-busy' } } })
-  assert.match(value, /维护未启动/)
+  assert.match(value, /回顾未启动/)
 })

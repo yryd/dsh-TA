@@ -21,6 +21,33 @@ function isDirectory(path) {
   }
 }
 
+/** IM Connect 是否真的在运行；不能只凭配置目录判断。null 表示当前上下文无法确认。 */
+export function imPluginActive(ctx) {
+  const pkg = '@michengai/dsh-im-connect'
+  try {
+    // Loader.entries() 会遍历 bundle 内嵌行；只有真正加载出 fiber 的行才算启用。
+    const loader = ctx?.get?.('loader')
+    if (typeof loader?.entries === 'function') {
+      for (const entry of loader.entries()) {
+        if (entry?.options?.name !== pkg) continue
+        return entry.disabled !== true && entry.fiber !== undefined
+      }
+      return false
+    }
+    const editor = ctx?.get?.('configEditor')
+    if (typeof editor?.entries === 'function') {
+      return editor.entries().some(entry => entry?.options?.name === pkg && entry.disabled !== true)
+    }
+    const service = ctx?.get?.('config')
+    if (service?.resolveConfigByPackage) {
+      return service.resolveConfigByPackage(pkg) !== undefined
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
 /**
  * 读取一个 JSON 文件，返回 { value } / { missing: true } / { invalid: true } / { error: true }。
  * 任何异常都不要向上抛：设置页需要的是可展示的错误文案。
@@ -49,7 +76,7 @@ function hasDirectBinding(channelId, sessions) {
 }
 
 /** 只挑选安全字段，账号配置里的密钥等内部信息一律不返回。 */
-function accountView(key, channel, taHomePhysical, sessions) {
+function accountView(key, channel, taHomePhysical, sessions, homeValid) {
   const id = typeof channel.id === 'string' && channel.id ? channel.id : key
   const cwd = typeof channel.cwd === 'string' ? channel.cwd : ''
   const agentPreset = typeof channel.agentPreset === 'string' ? channel.agentPreset : ''
@@ -61,7 +88,8 @@ function accountView(key, channel, taHomePhysical, sessions) {
   const name = typeof channel.name === 'string' && channel.name.trim() ? channel.name : id
 
   const reasons = []
-  if (!taHomePhysical || realPath(cwd) !== taHomePhysical) reasons.push('工作目录不是 TA 的家')
+  if (!homeValid) reasons.push('TA 家不存在')
+  else if (!taHomePhysical || realPath(cwd) !== taHomePhysical) reasons.push('工作目录不是 TA 的家')
   if (agentPreset !== 'ta') reasons.push('没有使用 ta 预设')
   if (groupAccess !== 'disabled') reasons.push('群聊权限没有关闭')
   if (privateAccess !== 'approved') reasons.push('私聊权限不是仅批准用户')
@@ -86,17 +114,28 @@ function accountView(key, channel, taHomePhysical, sessions) {
  * 返回 { installed, compatible, accounts, error? }。
  * installed：目录存在即视为已安装（channels.json 缺失时尤其依赖目录判断）。
  */
-export function readImState(config) {
+export function readImState(config, ctx) {
   const dir = typeof config?.imConnectDir === 'string' ? config.imConnectDir : ''
-  const installed = dir.length > 0 && isDirectory(dir)
-  const empty = { installed, compatible: false, accounts: [] }
-  if (!installed) return empty
+  const configured = dir.length > 0 && isDirectory(dir)
+  const pluginActive = imPluginActive(ctx)
+  const homeValid = typeof config?.taHome === 'string' && config.taHome.length > 0 && isDirectory(config.taHome)
+  const active = pluginActive === true
+    || (pluginActive === null && configured && typeof ctx?.get !== 'function')
+  const base = {
+    installed: active,
+    configured,
+    pluginActive,
+    compatible: false,
+    accounts: [],
+  }
+  if (!configured) return { ...base, state: 'not-configured' }
+  if (!active) return { ...base, state: 'plugin-inactive' }
 
   const channelsRead = readJson(join(dir, 'channels.json'))
-  if (channelsRead.missing) return empty
-  if (channelsRead.error) return { ...empty, error: '无法读取 im-connect 账号配置（channels.json）' }
-  if (channelsRead.invalid) return { ...empty, error: 'im-connect 账号配置（channels.json）不是有效的 JSON' }
-  if (!isPlainObject(channelsRead.value)) return { ...empty, error: 'im-connect 账号配置格式不正确' }
+  if (channelsRead.missing) return { ...base, state: 'not-configured' }
+  if (channelsRead.error) return { ...base, state: 'error', error: '无法读取 im-connect 账号配置（channels.json）' }
+  if (channelsRead.invalid) return { ...base, state: 'error', error: 'im-connect 账号配置（channels.json）不是有效的 JSON' }
+  if (!isPlainObject(channelsRead.value)) return { ...base, state: 'error', error: 'im-connect 账号配置格式不正确' }
 
   // sessions.json 缺失是正常情况（还没绑定过会话），解析失败则要提示但保留账号列表。
   const sessionsRead = readJson(join(dir, 'sessions.json'))
@@ -119,13 +158,16 @@ export function readImState(config) {
   const accounts = []
   for (const [key, channel] of Object.entries(channelMap)) {
     if (!isPlainObject(channel)) continue
-    accounts.push(accountView(key, channel, taHomePhysical, sessions))
+    accounts.push(accountView(key, channel, taHomePhysical, sessions, homeValid))
   }
+  const compatible = accounts.some(account => account.compatible)
+  const state = compatible ? 'ready' : (accounts.length === 0 ? 'no-account' : 'incompatible')
 
   return {
-    installed: true,
-    compatible: accounts.some(account => account.compatible),
+    ...base,
+    compatible,
     accounts,
+    state,
     ...(error ? { error } : {}),
   }
 }
@@ -136,10 +178,10 @@ export function readImState(config) {
  * - 已绑定的 IM 账号 >1 → reduced（多绑定不是一个人）
  * - 否则 owner
  */
-export function imModeFor(config) {
+export function imModeFor(config, ctx) {
   if (config?.imOwnerOnly === false) return 'reduced'
   try {
-    const state = readImState(config)
+    const state = readImState(config, ctx)
     const bound = (state.accounts ?? []).filter(account => account.bound === true).length
     return bound > 1 ? 'reduced' : 'owner'
   } catch {

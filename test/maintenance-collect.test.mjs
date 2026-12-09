@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { normalizeConfig } from '../src/host/config.js'
 import { emptyConsumption, markConsumed } from '../src/host/maintenance/consumption.js'
 import {
-  collectAllMaterials, collectAppraisalMaterials, collectChatMaterials, collectCorrectionMaterials,
+  collectAllMaterials, collectAppraisalMaterials, collectChatMaterials,
   collectNoteMaterials, collectOutingMaterials, formatMaterialsForPrompt, trimMaterialsToBudget,
 } from '../src/host/maintenance/collect.js'
 
@@ -88,6 +88,30 @@ test('聊天素材按会话×本地日切片，并推进游标', async () => {
   assert.match(result.materials[0].text, /对方：今天想整理旧书/)
   assert.match(result.materials[0].text, /我：好啊/)
   assert.equal(result.cursors.sessions.s1.lastSeq, 2)
+})
+
+test('readEvent 失败时不推进游标到失败位置之后', async () => {
+  const { config } = fixture()
+  const t0 = Date.UTC(2026, 11, 4, 1, 0, 0)
+  const events = [
+    messageEvent(1, t0, 'user', '第一条'),
+    messageEvent(2, t0 + 60_000, 'assistant', '第二条'),
+    messageEvent(3, t0 + 120_000, 'user', '第三条'),
+  ]
+  const query = fakeQuery({
+    sessions: [{ id: 's1', cwd: config.taHome, agentPreset: 'ta' }],
+    eventsBySession: { s1: events },
+  })
+  const readEvent = query.readEvent.bind(query)
+  query.readEvent = async ({ sessionId, seq }) => {
+    if (seq === 2) throw new Error('temporary read failure')
+    return readEvent({ sessionId, seq })
+  }
+  const result = await collectChatMaterials({
+    config, query, cursors: { version: 1, sessions: {} }, consumption: emptyConsumption(), runDate: RUN_DATE,
+  })
+  assert.equal(result.cursors.sessions.s1.lastSeq, 1)
+  assert.ok(result.warnings.some(line => line.includes('#2')))
 })
 
 test('已消费素材仍进候选，但带 consumedFor', async () => {
@@ -187,7 +211,7 @@ test('单个会话×天的素材超过 4000 字时从旧到新截断', async () 
   assert.doesNotMatch(result.materials[0].text, /第0条/)
 })
 
-test('文件素材：出门、笔记、纠正、情绪', () => {
+test('文件素材：出门、笔记、情绪', () => {
   const { home, config } = fixture()
   writeFileSync(join(home, 'outings/2026-12-04-park.md'), [
     '---', 'id: outing-1', 'date: 2026-12-04', 'destination: park', 'untrusted: true', '---',
@@ -195,30 +219,26 @@ test('文件素材：出门、笔记、纠正、情绪', () => {
   ].join('\n'))
   writeFileSync(join(home, 'outings/2026-12-01-old.md'), '---\ndate: 2026-12-01\n---\n旧的\n')
   writeFileSync(join(home, 'notes/note.md'), Array.from({ length: 100 }, (_, index) => `note-${index}`).join('\n'))
-  writeFileSync(join(home, 'state/pending-corrections.json'), JSON.stringify({
-    version: 1,
-    items: [
-      { id: 'correction:1', text: '对方更喜欢短句', kind: 'preference', integrated: false },
-      { id: 'correction:2', text: '已经整合过的', kind: 'fact', integrated: true },
-    ],
-  }))
   writeFileSync(join(home, 'state/appraisals.jsonl'), [
     JSON.stringify({ id: 'appraisal:1', at: '2026-12-04T10:00:00+08:00', event: '旧书店关门', why: '我一直惦记', label: '低落', valence: -0.4 }),
     JSON.stringify({ id: 'appraisal:2', at: '2026-12-01T10:00:00+08:00', event: '更早的事', why: '旧的' }),
   ].join('\n'))
 
-  const outings = collectOutingMaterials(config, { runDate: RUN_DATE })
+  const consumption = emptyConsumption()
+  markConsumed(consumption, 'outing:outing-1', 'diary/2026-12-04.md')
+  const outings = collectOutingMaterials(config, { runDate: RUN_DATE, consumption })
   assert.equal(outings.length, 1)
   assert.equal(outings[0].id, 'outing:outing-1')
   assert.equal(outings[0].untrusted, true)
+  assert.deepEqual(outings[0].consumedFor, ['diary/2026-12-04.md'])
 
-  const notes = collectNoteMaterials(config)
+  const initialNotes = collectNoteMaterials(config)
+  markConsumed(consumption, initialNotes[0].id, 'RECENT-MEMORY.md')
+  const notes = collectNoteMaterials(config, { consumption })
   assert.equal(notes.length, 1)
   assert.match(notes[0].text, /note-99/)
   assert.doesNotMatch(notes[0].text, /note-0\n/)
-
-  const corrections = collectCorrectionMaterials(config)
-  assert.deepEqual(corrections.map(item => item.id), ['correction:1'])
+  assert.deepEqual(notes[0].consumedFor, ['RECENT-MEMORY.md'])
 
   const appraisals = collectAppraisalMaterials(config, { runDate: RUN_DATE })
   assert.deepEqual(appraisals.map(item => item.id), ['appraisal:1'])

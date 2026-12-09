@@ -222,7 +222,7 @@ export async function cleanupSession({ ctx, config, sessionId, logger } = {}) {
   }
 
   dequeueCleanup(config, id)
-  logger?.info?.(`[dsh-ta] maintenance session removed: ${id}`)
+  logger?.info?.(`[dsh-ta] internal session removed: ${id}`)
   return {
     status: 'deleted',
     sessionId: id,

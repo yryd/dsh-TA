@@ -41,7 +41,7 @@ function fixture(t, { imSessions = [] } = {}) {
 const taSession = home => ({ id: 's1', header: { cwd: home } })
 const imSession = home => ({ id: 'dsh-im-session-1', header: { cwd: home } })
 
-test('IM owner 模式注入四件套与称呼', t => {
+test('IM owner 模式注入人格与记忆文件与称呼', t => {
   const { home, ctx, config } = fixture(t)
   const text = personaText(ctx, imSession(home), config)
   assert.match(text, /人格文本/)

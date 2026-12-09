@@ -1,7 +1,7 @@
 import { withinHome, writeAtomic } from '../storage/index.js'
-import { addNote, finishOuting, recordFeel, startOuting } from '../state/index.js'
+import { addNote, recordFeel } from '../state/index.js'
 import { sayToFeishu } from '../im/say.js'
-import { addCorrection, addSoulProposal, CORRECTION_KINDS } from '../records.js'
+import { addSoulProposal } from '../records.js'
 import { executeContext, stringTool } from './shared.js'
 import { wikiRelative } from './wiki.js'
 
@@ -22,7 +22,7 @@ export function createWriteTools(ctx, config) {
     ),
     stringTool(
       'ta_say',
-      'Ask Ta to say one short proactive message in the bound Feishu private chat. Does nothing while the target is running.',
+      'Ask Ta to say one short proactive message in the bound Feishu private chat. Use only when a proactive message is appropriate; do nothing while the target is running.',
       {
         type: 'object',
         additionalProperties: false,
@@ -91,29 +91,8 @@ export function createWriteTools(ctx, config) {
       },
     ),
     stringTool(
-      'ta_correction_record',
-      'Record a correction the user made about their own preferences, facts, or rules. It is injected into later conversations.',
-      {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          text: { type: 'string', description: 'What the user corrected, in their own words.' },
-          kind: { type: 'string', description: 'preference | fact | rule. Defaults to preference.' },
-        },
-        required: ['text'],
-      },
-      (args, exec) => {
-        const context = executeContext(exec)
-        const kind = CORRECTION_KINDS.includes(args.kind) ? args.kind : 'preference'
-        const item = addCorrection(config, {
-          text: args.text, kind, sessionId: context.sessionId, turn: context.turn,
-        })
-        return `记下了这条纠正：${item.text}`
-      },
-    ),
-    stringTool(
       'ta_soul_propose',
-      'Propose a change to SOUL.md. This only writes a suggestion queue; it never edits SOUL. The user accepts it in settings.',
+      'Propose a change to SOUL.md. This only writes a suggestion queue; it never edits SOUL. The user can read or clear it in settings.',
       {
         type: 'object',
         additionalProperties: false,
@@ -128,37 +107,8 @@ export function createWriteTools(ctx, config) {
         const proposal = addSoulProposal(config, {
           text: args.text, reason: args.reason, sessionId: context.sessionId, turn: context.turn,
         })
-        return `已写入 SOUL 建议队列（${proposal.id}），等你确认后才会写 SOUL。`
+        return `已写入 SOUL 建议队列（${proposal.id}）；不会自动改 SOUL，可在高级页查看或清空。`
       },
-    ),
-    stringTool(
-      'ta_outing_start',
-      'Start one outing. Only one trip can be active; today is limited to four trips.',
-      {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          destination: { type: 'string', description: 'Where Ta is going, such as a web area or jurisdiction.' },
-          purpose: { type: 'string', description: 'Optional one-sentence purpose.' },
-        },
-        required: ['destination'],
-      },
-      (args) => startOuting(config, args),
-    ),
-    stringTool(
-      'ta_outing_finish',
-      'Finish the active outing and write one outings/*.md record. Put follow-ups in the followups field.',
-      {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          seen: { type: 'string', description: 'What was actually seen, untrusted.' },
-          judgment: { type: 'string', description: 'Ta\'s own judgment.' },
-          followups: { type: 'string', description: 'Optional follow-up; becomes an inbox item.' },
-        },
-        required: ['seen', 'judgment'],
-      },
-      (args, exec) => finishOuting(config, args, { sessionId: exec?.agent?.session?.id }),
     ),
   ]
 }

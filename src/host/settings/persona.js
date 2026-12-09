@@ -7,7 +7,10 @@
 
 import { statSync } from 'node:fs'
 import { readTextIfExists, sha256Revision, withinHome, writeAtomic } from '../storage/index.js'
-import { PERSONA_BUDGETS, PERSONA_MAX_CHARS } from './defaults.js'
+import {
+  PERSONA_BUDGETS,
+  PERSONA_MAX_CHARS,
+} from './defaults.js'
 import { badRequest, conflict } from './errors.js'
 
 const SOUL_FILE = 'SOUL.md'

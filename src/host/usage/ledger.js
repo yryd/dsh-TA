@@ -65,10 +65,14 @@ export function appendUsageRecord(config, record) {
 }
 
 export class UsageLedger {
-  constructor({ ctx, config }) {
+  constructor({ ctx, config, logger = null, onPersisted = null }) {
     this.ctx = ctx
     this.config = config
+    this.logger = logger
+    this.onPersisted = onPersisted
     this.turns = new Map()
+    this.pending = new Map()
+    this.outingTurns = new Set()
     this.started = false
   }
 
@@ -80,7 +84,20 @@ export class UsageLedger {
   handle(session, event) {
     if (!session || !event) return
     try {
+      // 上一次 turn/end 写失败时，在下一个事件到来前先重试。
+      this.flush()
       if (!isTaSession(this.ctx, session, this.config)) return
+      if (event.type === 'tool/call') {
+        const name = event.data?.name
+        const turn = event.data?.turn
+        if (typeof name === 'string' && name.startsWith('ta_outing_') && turn !== undefined) {
+          const key = `${session.id}:${turn}`
+          this.outingTurns.add(key)
+          const current = this.turns.get(key)
+          if (current) current.category = 'outing'
+        }
+        return
+      }
       if (event.type === 'assistant/message') {
         const usage = usageFromEvent(event)
         if (!usage) return
@@ -91,7 +108,7 @@ export class UsageLedger {
           turn,
           tokens: { uncachedInput: 0, cacheRead: 0, cacheWrite: 0, output: 0 },
           model: modelFromEvent(event),
-          category: this.category(session),
+          category: this.outingTurns.has(key) ? 'outing' : this.category(session),
           firstAt: event.time ?? Date.now(),
         }
         current.tokens.uncachedInput += number(usage.inputTokens)
@@ -108,9 +125,37 @@ export class UsageLedger {
       const current = this.turns.get(key)
       if (!current) return
       this.turns.delete(key)
-      this.append(current)
+      this.outingTurns.delete(key)
+      // 成功追加后才移除 pending；失败时保留，等待下一个事件重试。
+      this.pending.set(key, current)
+      this.flush()
     } catch {
       /* usage accounting must never stop a turn */
+    }
+  }
+
+  /** 供出门 tracker 判断本 turn 是否已可靠写入账本，再决定是否清零实时花费。 */
+  isPending(sessionId, turn) {
+    return this.pending.has(`${String(sessionId)}:${turn ?? 'unknown'}`)
+  }
+
+  pendingCount() {
+    return this.pending.size
+  }
+
+  flush() {
+    for (const [key, item] of this.pending) {
+      try {
+        const entry = this.append(item)
+        this.pending.delete(key)
+        try {
+          this.onPersisted?.(entry ?? item)
+        } catch {
+          /* 确认回调不能反过来阻塞账本 */
+        }
+      } catch (error) {
+        this.logger?.warn?.(`[dsh-ta] usage 写入失败，保留 pending：${error?.message ?? error}`)
+      }
     }
   }
 
@@ -125,12 +170,13 @@ export class UsageLedger {
     if (id.startsWith('dsh-im-session-')) return 'chat'
     const internal = readInternalSessions(this.config)
     const purpose = internal?.[id]
-    if (purpose === 'heartbeat' || purpose === 'outing') return purpose
+    if (purpose === 'heartbeat') return purpose
+    if (purpose === 'outing' || purpose === 'jurisdiction') return 'outing'
     return 'chat'
   }
 
   append(item) {
-    appendUsageRecord(this.config, item)
+    return appendUsageRecord(this.config, item)
   }
 }
 

@@ -525,35 +525,24 @@ test('GET/PUT /settings/address 读写称呼', async t => {
   assert.equal(world.config.addressAs, '')
 })
 
-test('GET /soul-proposals 与 accept/reject', async t => {
+test('GET /soul-proposals 与 clear 只读展示，不写 SOUL', async t => {
   const world = withWorld(t)
-  const { addSoulProposal } = await import('../src/host/records.js')
+  const { addSoulProposal, readProposals } = await import('../src/host/records.js')
   const proposal = addSoulProposal(world.config, { text: '先问再答', reason: '减少误解' })
+  addSoulProposal(world.config, { text: '不要熬夜', reason: '健康' })
+  const before = readFileSync(join(world.home, 'SOUL.md'), 'utf8')
   const route = mountedRoute(world.host)
 
   const list = await call(route.handler, { method: 'GET', url: `${ROOT}/soul-proposals` })
   assert.equal(list.status, 200)
-  assert.equal(list.json.data.pending, 1)
+  assert.equal(list.json.data.pending, 2)
   assert.equal(list.json.data.proposals[0].id, proposal.id)
 
-  const stale = await call(route.handler, jsonCall('POST', `/soul-proposals/${encodeURIComponent(proposal.id)}/accept`, {
-    revision: `sha256:${'0'.repeat(64)}`,
-  }))
-  assert.equal(stale.status, 409)
-  assert.equal(stale.json.error.code, 'PROPOSAL_STALE')
-
-  const accepted = await call(route.handler, jsonCall('POST', `/soul-proposals/${encodeURIComponent(proposal.id)}/accept`, {
-    revision: proposal.baseRevision,
-  }))
-  assert.equal(accepted.status, 200)
-  assert.equal(accepted.json.data.accepted, true)
-  assert.match(readFileSync(join(world.home, 'SOUL.md'), 'utf8'), /先问再答/)
-
-  const second = addSoulProposal(world.config, { text: '不要熬夜', reason: '健康' })
-  const rejected = await call(route.handler, jsonCall('POST', `/soul-proposals/${encodeURIComponent(second.id)}/reject`, {}))
-  assert.equal(rejected.status, 200)
-  assert.equal(rejected.json.data.proposal.status, 'rejected')
-  assert.doesNotMatch(readFileSync(join(world.home, 'SOUL.md'), 'utf8'), /不要熬夜/)
+  const cleared = await call(route.handler, jsonCall('POST', '/soul-proposals/clear', {}))
+  assert.equal(cleared.status, 200)
+  assert.equal(cleared.json.data.cleared, 2)
+  assert.deepEqual(readProposals(world.config), [])
+  assert.equal(readFileSync(join(world.home, 'SOUL.md'), 'utf8'), before)
 })
 
 test('POST /maintenance/run 异步返回 202，运行中返回 409', async t => {
@@ -586,6 +575,28 @@ test('GET /runs/latest 返回最近运行与状态', async t => {
   assert.equal(result.json.data.state.lastSuccessDate ?? null, null)
 })
 
+test('POST /maintenance/run 支持 targets 子集并拒绝非法目标', async t => {
+  const world = withWorld(t)
+  let received = null
+  world.host.runtime.runMaintenanceNow = options => {
+    received = options
+    return { started: true, runId: 'run-target', runDate: '2026-12-04', targets: options.targets }
+  }
+  const route = mountedRoute(world.host)
+  const result = await call(route.handler, jsonCall('POST', '/maintenance/run', {
+    targets: ['self', 'diary'],
+  }))
+  assert.equal(result.status, 202)
+  assert.deepEqual(received.targets, ['diary', 'self'])
+  assert.deepEqual(result.json.data.targets, ['diary', 'self'])
+
+  const bad = await call(route.handler, jsonCall('POST', '/maintenance/run', { targets: ['unknown'] }))
+  assert.equal(bad.status, 400)
+  assert.equal(bad.json.error.code, 'TARGETS_INVALID')
+  const empty = await call(route.handler, jsonCall('POST', '/maintenance/run', { targets: [] }))
+  assert.equal(empty.status, 400)
+})
+
 test('POST /maintenance/run 把 forceProfile 传给运行时', async t => {
   const world = withWorld(t)
   let received = null
@@ -596,8 +607,8 @@ test('POST /maintenance/run 把 forceProfile 传给运行时', async t => {
   const route = mountedRoute(world.host)
   const result = await call(route.handler, jsonCall('POST', '/maintenance/run', { forceProfile: true }))
   assert.equal(result.status, 202)
-  assert.deepEqual(received, { reason: 'manual', forceProfile: true })
+  assert.deepEqual(received, { reason: 'manual', forceProfile: true, targets: null })
   const plain = await call(route.handler, jsonCall('POST', '/maintenance/run', {}))
   assert.equal(plain.status, 202)
-  assert.deepEqual(received, { reason: 'manual', forceProfile: false })
+  assert.deepEqual(received, { reason: 'manual', forceProfile: false, targets: null })
 })

@@ -47,7 +47,7 @@ export function stickerTool(ctx, config) {
   const emotions = stickerEmotions(config)
   return {
     name: 'ta_sticker',
-    description: `Send one local reaction sticker only when it naturally adds tone. Use at most one per turn, and do not replace a substantive answer. Available emotions: ${emotions.join(', ')}.`,
+    description: `Send at most one local reaction sticker per turn, and only when it naturally adds tone. Never use it instead of a substantive answer; prefer it for strong emotion or when there is little to say. After the tool call, if the result contains a markdown field, include that exact line in your final reply. Keep a short text reply too; never end the turn with only a sticker. Available emotions: ${emotions.join(', ')}.`,
     parameters: {
       type: 'object',
       additionalProperties: false,

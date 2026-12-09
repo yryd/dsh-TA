@@ -6,7 +6,11 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readPersona, writePersonaField } from '../src/host/settings/persona.js'
-import { PERSONA_BUDGETS, PERSONA_MAX_CHARS } from '../src/host/settings/defaults.js'
+import {
+  DEFAULT_SOUL_TEMPLATE,
+  PERSONA_BUDGETS,
+  PERSONA_MAX_CHARS,
+} from '../src/host/settings/defaults.js'
 import { sha256Revision } from '../src/host/storage/index.js'
 
 function fixture(t) {
@@ -39,6 +43,13 @@ test('SOUL.md 不存在时按空串返回，revision 为 sha256 空串', () => {
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('新家默认 SOUL 自带即时消息与表情章节', () => {
+  assert.match(DEFAULT_SOUL_TEMPLATE, /^## 在即时消息里$/m)
+  assert.match(DEFAULT_SOUL_TEMPLATE, /^## 表情$/m)
+  assert.match(DEFAULT_SOUL_TEMPLATE, /回复更短/)
+  assert.match(DEFAULT_SOUL_TEMPLATE, /不拿表情代替实质回答/)
 })
 
 test('空内容允许保存，之后可以凭新 revision 继续保存', async t => {

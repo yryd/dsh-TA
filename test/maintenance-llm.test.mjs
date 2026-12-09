@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalizeConfig } from '../src/host/config.js'
+import { todayText } from '../src/host/storage/index.js'
 import {
   classifyFinish, MaintenanceLlm, mapUsage, parseJsonOutput, validateDecision, validateEmotion,
   validateWriting,
@@ -96,8 +97,8 @@ function fixture(scripts) {
   return { dir, config, ctx, prepared, llm: new MaintenanceLlm({ ctx, config }) }
 }
 
-function usageRecords(dir) {
-  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+function usageRecords(dir, config) {
+  const date = todayText(config)
   try {
     return readFileSync(join(dir, 'state/usage', `${date}.jsonl`), 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
   } catch {
@@ -106,7 +107,7 @@ function usageRecords(dir) {
 }
 
 test('一次成功调用返回正文与 usage，并按 callId 记账', async () => {
-  const { dir, llm } = fixture([{ kind: 'text', text: '{"decision":"NO_UPDATE"}' }])
+  const { dir, config, llm } = fixture([{ kind: 'text', text: '{"decision":"NO_UPDATE"}' }])
   const result = await llm.call({
     runId: 'run-1', stage: 'recent', system: '只输出 JSON', input: '素材', maxTokens: 200,
   })
@@ -114,7 +115,7 @@ test('一次成功调用返回正文与 usage，并按 callId 记账', async () 
   assert.equal(result.text, '{"decision":"NO_UPDATE"}')
   assert.deepEqual(result.usage, { uncachedInput: 100, cacheRead: 20, cacheWrite: 0, output: 30 })
   assert.equal(result.attempts, 1)
-  const records = usageRecords(dir)
+  const records = usageRecords(dir, config)
   assert.equal(records.length, 1)
   assert.equal(records[0].callId, 'run-1:recent:1')
   assert.equal(records[0].category, 'maintenance')
@@ -133,7 +134,7 @@ test('启动期 NO_ADAPTER 会重新 prepareCall 并重试成功', async () => {
   assert.equal(result.attempts, 2)
   assert.equal(prepared.length, 2)
   assert.deepEqual(result.callIds, ['run-2:emotion:1', 'run-2:emotion:2'])
-  const records = usageRecords(dir)
+  const records = usageRecords(dir, config)
   assert.equal(records.length, 1)
   assert.equal(records[0].callId, 'run-2:emotion:2')
 })

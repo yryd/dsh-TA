@@ -4,12 +4,12 @@
  * 顶部 SegmentedTabs 分四个页签：
  *   配置（默认）→ 人设 → 状态 → 高级
  *
- * 信息架构（0.4 四件套）：
- *   - 配置：折叠的“TA 的家”、每日维护、长期记忆（ReMe）与 IM 检测两列卡片，
+ * 信息架构：
+ *   - 配置：折叠的“TA 的家”、长期记忆（ReMe）与 IM 检测两列卡片，
  *     服务就绪条置底。
  *   - 人设：SOUL 单编辑器、称呼、SOUL 建议队列。
- *   - 状态：四件套、维护、连接、日记与花销卡；花销可二次确认清零。
- *   - 高级：configForms 捕获、夜间任务、心跳、辖区、时区、表情频率。
+ *   - 状态：人格文件、回顾记录、连接、日记与花销卡；花销可二次确认清零。
+ *   - 高级：回顾、SOUL 建议、对话捕获、夜间任务、出门 · 探索、可查看的目录、时区、表情频率。
  *
  * 文件分区（自上而下，也是建议的阅读/改动顺序）：
  *   1. 常量与默认值（含纯函数：格式化 / 校验 / 文案）
@@ -40,7 +40,7 @@ window.__ModuleLoader__.load({
     // ===== 1. 常量与默认值 =====
 
     const API_ROOT = '/api/dsh-ta'
-    const DEFAULT_HOME_PATH = '~/TATA/home'
+    const EXAMPLE_HOME_PATH = '~/TA'
     const REQUEST_TIMEOUT_MS = 8000
     const PERSONA_MAX_CHARS = 5000
     const DEFAULT_PERSONA_BUDGETS = { soul: 2500 }
@@ -55,7 +55,46 @@ window.__ModuleLoader__.load({
       { value: 'max', label: 'max（最高）' },
     ]
 
-    // 配置页维护卡可写字段；addressAs 走专用 /settings/address 接口。
+    const REVIEW_SCOPE_OPTIONS = [
+      { value: 'diary', label: '日记', hint: '写当天日记；已有当天日记会跳过。' },
+      { value: 'recent', label: '最近记着的事', hint: '更新 RECENT-MEMORY.md。' },
+      { value: 'self', label: '对自己的理解', hint: '更新 self/ME.md，使用最近 7 天素材。' },
+      { value: 'user', label: '对对方的认识', hint: '更新 认识/USER.md，使用最近 7 天素材。' },
+      { value: 'emotion', label: '情绪', hint: '当天有情绪评价时整合。' },
+    ]
+
+    const OUTING_RANDOM_SOURCE_OPTIONS = [
+      { value: 'hybrid', label: '混合（词库 + 当下）' },
+      { value: 'corpus', label: '词库' },
+      { value: 'trend', label: '当下' },
+      { value: 'custom', label: '自定义' },
+    ]
+
+    const OUTING_TREND_SOURCE_OPTIONS = [
+      { id: 'bilibili', label: 'B 站热门' },
+      { id: 'moegirl', label: '萌娘百科' },
+      { id: 'zhihu', label: '知乎热榜' },
+    ]
+
+    const OUTING_PLAN_STATUS_LABELS = {
+      planned: '已计划',
+      running: '进行中',
+      done: '已出门',
+      skipped: '已跳过',
+      failed: '失败',
+      'budget-exceeded': '本次因金额上限中止',
+    }
+
+    const OUTING_MODE_LABELS = { deepen: '深入', explore: '探索' }
+
+    const OUTING_SOURCE_LABELS = {
+      given: '关键词',
+      random: '随机',
+      jurisdiction: '辖区',
+      memory: '记忆',
+    }
+
+    // 高级页回顾卡可写字段；addressAs 走专用 /settings/address 接口。
     const MAINTENANCE_CONFIG_FIELDS = [
       'maintenanceEnabled',
       'maintenanceTime',
@@ -65,8 +104,8 @@ window.__ModuleLoader__.load({
     ]
 
     const ADVANCED_DEFAULTS = {
-      remeEndpoint: 'http://127.0.0.1:2333',
-      jurisdictions: ['~/dsh'],
+      remeEndpoint: '',
+      jurisdictions: [],
       captureEnabled: true,
       captureInterval: 5,
       heartbeatEnabled: false,
@@ -76,7 +115,26 @@ window.__ModuleLoader__.load({
       outingCleanupEnabled: true,
       jurisdictionOutingEnabled: true,
       jurisdictionOutingTime: '22:45',
-      timezone: 'Asia/Shanghai',
+      outingEnabled: true,
+      outingWindowStart: '09:00',
+      outingWindowEnd: '21:30',
+      outingDeepenWeight: 60,
+      outingRandomSource: 'hybrid',
+      outingTrendSources: ['bilibili', 'moegirl'],
+      outingSuggestEnabled: false,
+      outingSearchProvider: 'web',
+      outingMaxPerDay: 4,
+      outingStaleMinutes: 20,
+      outingMaxChars: 6000,
+      outingBudgetEnabled: true,
+      outingBudgetPerDayCny: 1,
+      outingBudgetPerTripCny: 0.3,
+      outingUnpricedTokenCap: 200000,
+      outingCustomUrl: '',
+      outingCustomJsonPath: '',
+      outingCustomHeader: '',
+      outingCustomTimeoutMs: 8000,
+      timezone: '',
       stickerMinGapMinutes: 30,
       stickerMaxPerDay: 12,
       maintenanceEnabled: true,
@@ -100,6 +158,25 @@ window.__ModuleLoader__.load({
       'outingCleanupEnabled',
       'jurisdictionOutingEnabled',
       'jurisdictionOutingTime',
+      'outingEnabled',
+      'outingWindowStart',
+      'outingWindowEnd',
+      'outingDeepenWeight',
+      'outingRandomSource',
+      'outingTrendSources',
+      'outingSuggestEnabled',
+      'outingSearchProvider',
+      'outingMaxPerDay',
+      'outingStaleMinutes',
+      'outingMaxChars',
+      'outingBudgetEnabled',
+      'outingBudgetPerDayCny',
+      'outingBudgetPerTripCny',
+      'outingUnpricedTokenCap',
+      'outingCustomUrl',
+      'outingCustomJsonPath',
+      'outingCustomHeader',
+      'outingCustomTimeoutMs',
       'timezone',
       'stickerMinGapMinutes',
       'stickerMaxPerDay',
@@ -149,16 +226,18 @@ window.__ModuleLoader__.load({
     }
 
     function describeReme(reme) {
-      if (!reme) return 'ReMe 状态未知'
-      if (reme.state === 'connected') return 'ReMe 已连接'
-      if (reme.state === 'error') return 'ReMe 异常'
-      return 'ReMe 未连接'
+      if (!reme) return '长期记忆状态未知'
+      if (reme.state === 'connected') return '长期记忆已连接'
+      if (reme.state === 'error') return '长期记忆异常'
+      if (reme.state === 'unconfigured') return '长期记忆未配置'
+      return '长期记忆未连接'
     }
 
     function describeRemeShort(reme) {
       if (!reme) return '未检测'
       if (reme.state === 'connected') return '已连接'
       if (reme.state === 'error') return '异常'
+      if (reme.state === 'unconfigured') return '未配置'
       if (reme.state === 'disconnected') return '未连接'
       return '未检测'
     }
@@ -167,6 +246,7 @@ window.__ModuleLoader__.load({
       if (!reme) return 'idle'
       if (reme.state === 'connected') return 'success'
       if (reme.state === 'error') return 'error'
+      if (reme.state === 'unconfigured') return 'idle'
       return 'warn'
     }
 
@@ -178,28 +258,40 @@ window.__ModuleLoader__.load({
 
     function describeIm(im) {
       if (!im) return 'IM 状态未知'
-      if (im.installed === false) return 'IM 未安装'
-      const accounts = Array.isArray(im.accounts) ? im.accounts : []
-      if (imCompatible(im)) return 'IM 已连接'
-      if (accounts.length > 0) return 'IM 已连接但不匹配'
+      if (im.state === 'plugin-inactive') return '检测到 IM Connect 配置，但插件未启用'
+      if (im.state === 'not-configured' || (im.configured === false && im.installed === false)) return 'IM 未配置'
+      if (im.state === 'ready' || imCompatible(im)) return 'IM 已连接'
+      if (im.state === 'incompatible') return '检测到 IM 账号，但不符合条件'
+      if (im.state === 'no-account') return 'IM Connect 已启用，还没有账号'
+      if (im.state === 'error') return 'IM 状态读取失败'
       return 'IM 未连接'
     }
 
     function describeImShort(im) {
       if (!im) return '未检测'
-      if (im.installed === false) return '未安装'
-      const accounts = Array.isArray(im.accounts) ? im.accounts : []
-      if (imCompatible(im)) return '已连接'
-      if (accounts.length > 0) return '不匹配'
+      if (im.state === 'plugin-inactive') return '插件未启用'
+      if (im.state === 'not-configured' || (im.configured === false && im.installed === false)) return '未配置'
+      if (im.state === 'ready' || imCompatible(im)) return '已连接'
+      if (im.state === 'incompatible') return '不匹配'
+      if (im.state === 'no-account') return '无账号'
+      if (im.state === 'error') return '异常'
       return '未连接'
     }
 
     function imTone(im) {
       if (!im) return 'idle'
-      if (im.installed === false) return 'idle'
-      if (imCompatible(im)) return 'success'
-      const accounts = Array.isArray(im.accounts) ? im.accounts : []
-      return accounts.length > 0 ? 'warn' : 'idle'
+      if (im.state === 'error') return 'error'
+      if (im.state === 'ready' || imCompatible(im)) return 'success'
+      if (im.state === 'plugin-inactive') return 'idle'
+      if (im.state === 'incompatible') return 'warn'
+      return 'idle'
+    }
+
+    function describeImConnectionShort(im) {
+      if (!im) return '未检测'
+      const compatible = im.state === 'ready' || imCompatible(im)
+      if (!compatible) return describeImShort(im)
+      return Number(im.dmBindings) > 0 ? '已连接' : '账号已配置'
     }
 
     function describeRemeDetail(reme) {
@@ -212,15 +304,18 @@ window.__ModuleLoader__.load({
         const checked = formatCheckedAt(reme.checkedAt)
         return `${reme.message || '健康检查失败'}${checked ? ` · 检查于 ${checked}` : ''}`
       }
+      if (reme.state === 'unconfigured') return '留空表示不接入长期记忆；TA 仍可聊天，但不会长期记住以前的事。'
       return reme.message || '未连接；TA 仍可聊天，但不会长期记住以前的事。'
     }
 
     function describeImSummary(im) {
       if (!im) return '尚未检测'
-      if (im.installed === false) return '未安装 IM Connect'
-      if (imCompatible(im)) return '有兼容的私聊账号'
-      const accounts = Array.isArray(im.accounts) ? im.accounts : []
-      return accounts.length > 0 ? '检测到账号，但未全部符合条件' : '还没有 IM 会话'
+      if (im.state === 'plugin-inactive') return '检测到配置；安装并启用 IM Connect 插件后才可使用'
+      if (im.state === 'not-configured' || im.configured === false) return '还没有配置 IM Connect'
+      if (im.state === 'ready' || imCompatible(im)) return '有兼容的私聊账号'
+      if (im.state === 'incompatible') return '检测到账号，但未全部符合条件'
+      if (im.state === 'no-account') return '插件已启用，但还没有账号'
+      return '还没有可用的 IM 会话'
     }
 
     /** 整体生命周期：未初始化 / 可用 / 降级可用 / 需要处理 / 转生中。 */
@@ -230,7 +325,7 @@ window.__ModuleLoader__.load({
         return { label: '转生中', tone: 'business', hint: '正在准备新的家；完成后会自动刷新。' }
       }
       if (!status || !status.initialized) {
-        return { label: '未初始化', tone: 'idle', hint: '先创建 TA 的家，再写 SOUL；self、RECENT 和认识会随维护逐步生成。' }
+        return { label: '未初始化', tone: 'idle', hint: '先创建 TA 的家，再写 SOUL；对自己的理解、最近记着的事和对对方的认识会随回顾逐步生成。' }
       }
       const core = status.core && typeof status.core === 'object' ? status.core : {}
       const soul = core.soul && typeof core.soul === 'object' ? core.soul : {}
@@ -242,12 +337,15 @@ window.__ModuleLoader__.load({
         return { label: '需要处理', tone: 'error', hint: `${problems.join('；')}。` }
       }
       const gaps = []
-      if (!status.reme || status.reme.state !== 'connected') gaps.push(describeReme(status.reme))
-      if (!imCompatible(status.im)) gaps.push(describeIm(status.im))
+      const reme = status.reme
+      if (reme && reme.state === 'error') gaps.push(describeReme(reme))
+      else if (reme && reme.state && reme.state !== 'connected' && reme.state !== 'unconfigured') gaps.push(describeReme(reme))
+      const im = status.im
+      if (im && im.configured === true && im.state !== 'plugin-inactive' && !imCompatible(im)) gaps.push(describeIm(im))
       if (gaps.length > 0) {
         return { label: '降级可用', tone: 'warn', hint: `${gaps.join('；')}。补齐后体验更完整，不影响现在聊天。` }
       }
-      return { label: '可用', tone: 'success', hint: '本地四件套、ReMe 和 IM 都正常。' }
+      return { label: '可用', tone: 'success', hint: '本地人格与记忆可用；ReMe、IM 未配置也不影响聊天。' }
     }
 
     function buildSoulPreview(text, budget) {
@@ -278,6 +376,13 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** 只展示 revision 的前 8 位，完整值留在 Host 运行记录里。 */
+    function formatRevision(value) {
+      if (typeof value !== 'string' || !value) return ''
+      const hex = value.startsWith('sha256:') ? value.slice('sha256:'.length) : value
+      return hex.slice(0, 8)
+    }
+
     function formatMoney(value) {
       if (value == null) return ''
       const number = Number(value)
@@ -289,6 +394,116 @@ window.__ModuleLoader__.load({
       if (value === 'partial') return '部分成功'
       if (value === 'failed') return '失败'
       return value ? String(value) : '未知'
+    }
+
+    function formatOutingTime(value) {
+      if (!value) return ''
+      const text = String(value)
+      if (/^([01]\d|2[0-3]):[0-5]\d$/.test(text)) return text
+      try {
+        const date = new Date(text)
+        if (Number.isNaN(date.getTime())) return ''
+        return date.toLocaleTimeString('zh-CN', { hour12: false })
+      } catch {
+        return ''
+      }
+    }
+
+    /** 金额格式化：币种跟随 budget.currency（缺省 CNY）。 */
+    function formatOutingMoney(value, currency) {
+      if (value === null || value === undefined || value === '') return ''
+      const number = Number(value)
+      if (!Number.isFinite(number)) return ''
+      const code = typeof currency === 'string' && /^[A-Z]{3}$/.test(currency) ? currency : 'CNY'
+      try {
+        return new Intl.NumberFormat('zh-CN', {
+          style: 'currency',
+          currency: code,
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }).format(number)
+      } catch {
+        return `¥${number.toFixed(2)}`
+      }
+    }
+
+    function outingPlanStatusLabel(status) {
+      return OUTING_PLAN_STATUS_LABELS[status] || (status ? String(status) : '未计划')
+    }
+
+    function outingPlanReasonLabel(reason) {
+      if (reason === 'window-ended') return '时间窗已过'
+      if (reason === 'limit') return '今日次数已用完'
+      if (reason === 'budget') return '金额额度已用完'
+      if (reason === 'stale-running') return '上次运行超时'
+      if (reason === 'invalid-window') return '时间窗无效'
+      return typeof reason === 'string' ? reason : ''
+    }
+
+    function outingModeLabel(mode) {
+      return OUTING_MODE_LABELS[mode] || (mode ? String(mode) : '')
+    }
+
+    function outingSourceLabel(source) {
+      return OUTING_SOURCE_LABELS[source] || (source ? String(source) : '')
+    }
+
+    /** 今天计划的一句话状态；不包含隐藏候选文本。 */
+    function describeOutingPlan(plan) {
+      if (!plan) return '今天还没有计划；到时间窗会自动计划，也可以随时“现在出门”。'
+      const parts = []
+      const at = formatOutingTime(plan.at)
+      if (at) parts.push(at)
+      parts.push(outingPlanStatusLabel(plan.status))
+      if (plan.mode) parts.push(outingModeLabel(plan.mode))
+      if (plan.source) parts.push(outingSourceLabel(plan.source))
+      if (plan.keyword) parts.push(`下一次关键词：${plan.keyword}`)
+      const reason = outingPlanReasonLabel(plan.reason)
+      if (reason) parts.push(reason)
+      return parts.join(' · ')
+    }
+
+    /** 下一次出门关键词 / 随机候选状态行；只显示数量，绝不显示候选词。 */
+    function describeOutingToday(outing) {
+      if (!outing) return '正在读取出门状态…'
+      if (!outing.initialized) return 'TA 的家尚未初始化'
+      const plan = outing.today && outing.today.plan
+      if (plan && plan.hasHiddenSeeds) {
+        const count = Number(plan.hiddenSeedCount)
+        return `已随机（隐藏）· ${Number.isFinite(count) ? count : 0} 个候选`
+      }
+      if (plan && plan.keyword) return `下一次出门关键词：${plan.keyword}`
+      return '留空自动'
+    }
+
+    /** “现在出门”的禁用原因；空字符串表示可用。 */
+    function outingRunBlockedReason(outing) {
+      if (!outing) return '正在读取出门状态…'
+      if (!outing.initialized) return '先创建 TA 的家，才能出门'
+      const today = outing.today || {}
+      if (today.active && !today.activeStale) return '已有出门进行中'
+      if (today.plan && today.plan.status === 'running') return '已有一个出门会话正在进行'
+      const count = Number(today.count)
+      const limit = Number(today.limit)
+      if (Number.isFinite(count) && Number.isFinite(limit) && count >= limit) return '今天的出门次数已用完'
+      const budget = outing.budget || {}
+      const remaining = Number(budget.remainingToday)
+      if (budget.enabled && Number.isFinite(remaining) && remaining <= 0) return '今天的出门金额额度已用完'
+      return ''
+    }
+
+    function describeOutingLatest(entry, currency) {
+      if (!entry) return '还没有出门记录。'
+      const parts = []
+      if (entry.date) parts.push(String(entry.date))
+      if (entry.keyword) parts.push(String(entry.keyword))
+      if (entry.mode) parts.push(outingModeLabel(entry.mode))
+      if (entry.source) parts.push(outingSourceLabel(entry.source))
+      if (entry.followup) parts.push('有跟进')
+      if (entry.path) parts.push(String(entry.path))
+      const cost = formatOutingMoney(entry.costCny, currency)
+      if (cost) parts.push(cost)
+      return parts.length > 0 ? parts.join(' · ') : '还没有出门记录。'
     }
 
     function describeImMode(mode) {
@@ -334,8 +549,14 @@ window.__ModuleLoader__.load({
     function imGuidance(im) {
       if (!im) return '尚未检测到 IM Connect。'
       const accounts = Array.isArray(im.accounts) ? im.accounts : []
+      if (im.state === 'plugin-inactive') {
+        return '检测到 IM Connect 的配置，但插件当前没有启用。配置会保留；安装并启用插件后，这里才会显示已连接。'
+      }
+      if (im.state === 'not-configured' || im.configured === false) {
+        return '还没有配置 IM Connect。安装插件后，新建一个工作目录为 TA 的家、预设为 ta、只开放私聊的账号，就能在 IM 里找到 TA。'
+      }
       if (im.installed === false) {
-        return '还没有安装 IM Connect。安装后，在 IM Connect 新建一个工作目录为 TA 的家、预设为 ta、只开放私聊的账号，就能在 IM 里找到 TA。'
+        return 'IM Connect 当前不可用。配置会保留，启用插件后即可使用。'
       }
       if (imCompatible(im)) return '已经有一个兼容的私聊账号，可以在 IM 里直接找 TA。'
       if (accounts.length === 0) {
@@ -454,12 +675,26 @@ window.__ModuleLoader__.load({
 .ta-input--number{max-width:150px}
 .ta-textarea{min-height:120px;resize:vertical;line-height:1.55}
 .ta-textarea--tall{min-height:200px}
+.ta-inline{display:flex;align-items:center;gap:9px;flex-wrap:wrap;min-width:0}
+.ta-inline .ta-input{width:auto;max-width:130px}
+.ta-inline .ta-input--grow{flex:1 1 180px;max-width:none}
+.ta-select{width:100%;max-width:260px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2,var(--dsw-alias-border-l1,transparent));border-radius:9px;background:var(--dsw-alias-bg-layer-1,transparent);color:inherit;font-size:12.5px;outline:none;transition:border-color .2s}
+.ta-select:focus{border-color:var(--dsw-alias-brand-primary,var(--dsw-alias-border-l2,transparent))}
+.ta-select:disabled{opacity:.6;cursor:not-allowed}
+.ta-check-row{display:flex;flex-wrap:wrap;gap:2px 18px;min-width:0}
+.ta-check-row .ta-check{padding:4px 0}
+.ta-outing-block{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:10px;background:var(--dsw-alias-bg-layer-2,transparent);min-width:0}
 .ta-counter{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--dsw-alias-label-tertiary,inherit);min-width:0}
 .ta-counter-warn{color:var(--dsw-alias-state-warn-primary,inherit)}
 .ta-counter-error{color:var(--dsw-alias-state-error-primary,inherit)}
+.ta-prompt-state{flex:none;font-size:11px;font-weight:600;color:var(--dsw-alias-label-tertiary,inherit)}
+.ta-prompt-state.is-custom{color:var(--dsw-alias-brand-primary,var(--dsw-alias-label-secondary,inherit))}
 .ta-check{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:9px;padding:8px 0;cursor:pointer}
 .ta-check input[type="checkbox"]{width:15px;height:15px;margin:3px 0 0;accent-color:var(--dsw-alias-brand-primary,currentColor)}
 .ta-check-copy{display:grid;gap:2px;min-width:0}
+.ta-divider{border:0;border-top:1px solid var(--dsw-alias-border-l2,transparent);margin:2px 0}
+.ta-scope{display:grid;gap:2px;padding:8px 12px;border:1px solid var(--dsw-alias-border-l2,transparent);border-radius:12px;background:var(--dsw-alias-bg-layer-2,transparent)}
+.ta-action-block{display:grid;gap:10px;margin-top:4px}
 .ta-check-title{font-size:12.5px;font-weight:600}
 .ta-check-hint{font-size:11px;line-height:1.55;color:var(--dsw-alias-label-tertiary,inherit)}
 
@@ -481,6 +716,8 @@ window.__ModuleLoader__.load({
 .ta-fact-value{margin:0;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
 .ta-status-hero{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2,transparent);border-radius:12px;background:var(--dsw-alias-bg-layer-1,transparent)}
 .ta-status-line{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:12px;min-width:0}
+.ta-connect-block{display:grid;gap:6px;min-width:0}
+.ta-status-label{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,inherit)}
 .ta-usage-bar{display:grid;gap:6px;min-width:0}
 .ta-usage-bar-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:12px}
 .ta-bar{height:5px;border-radius:999px;background:var(--dsw-alias-bg-layer-3,var(--dsw-alias-bg-layer-2,transparent));overflow:hidden}
@@ -491,6 +728,101 @@ window.__ModuleLoader__.load({
 .ta-fold{display:grid;gap:0;min-width:0}
 .ta-fold-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2,transparent);border-radius:12px;background:var(--dsw-alias-bg-layer-2,transparent);color:inherit;font:inherit;text-align:left;cursor:pointer;transition:border-color .2s,background .2s}
 .ta-fold-head:hover{border-color:var(--dsw-alias-border-l1,var(--dsw-alias-border-l2,transparent));background:var(--dsw-alias-bg-layer-1,transparent)}
+.ta-task-list{display:flex;flex-direction:column;gap:8px}
+.ta-task-row{border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:12px;background:var(--dsw-alias-bg-layer-2,transparent);overflow:hidden}
+.ta-task-row.is-open{border-color:var(--dsw-alias-brand-primary,var(--dsw-alias-border-l2,transparent))}
+.ta-task-row-head{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.ta-task-row-head:hover{background:var(--dsw-alias-bg-layer-1,transparent)}
+.ta-task-row-main{display:flex;flex-direction:column;gap:3px;flex:1 1 auto;min-width:0}
+.ta-task-row-title{font-size:13px;font-weight:650}
+.ta-task-row-mode{flex:0 0 auto;font-size:11px;color:var(--dsw-alias-label-secondary,inherit);opacity:.75}
+.ta-task-detail{padding:2px 14px 16px;border-top:1px solid var(--dsw-alias-border-l1,transparent)}
+.ta-task-meta{display:flex;gap:14px;flex-wrap:wrap;padding:10px 0;font-size:11.5px;color:var(--dsw-alias-label-secondary,inherit)}
+.ta-task-stages{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.ta-task-chip{display:inline-flex;gap:4px;padding:4px 8px;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:999px;font-size:11px;color:var(--dsw-alias-label-secondary,inherit)}
+.ta-task-chip.is-active{border-color:var(--dsw-alias-brand-primary,currentColor);color:var(--dsw-alias-brand-text,var(--dsw-alias-brand-primary,inherit));background:var(--dsw-alias-bg-layer-2,transparent)}
+.ta-task-steps{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0 2px}
+.ta-task-steps-label{font-size:11.5px;color:var(--dsw-alias-label-secondary,inherit);margin-right:2px}
+.ta-task-theme{display:flex;flex-direction:column;gap:6px;margin:10px 0 2px;padding:10px;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:10px;background:var(--dsw-alias-bg-layer-2,transparent)}
+.ta-task-theme .ta-input{max-width:420px}
+.ta-task-draft-badge{display:inline-flex;align-items:center;padding:0 5px;border-radius:999px;background:var(--dsw-alias-bg-layer-2,transparent);font-size:9.5px;color:var(--dsw-alias-state-warning-primary,inherit);flex:none}
+.ta-task-conflict{margin:10px 0;padding:10px;border:1px solid var(--dsw-alias-state-warning-primary,var(--dsw-alias-border-l2,transparent));border-radius:10px;background:var(--dsw-alias-bg-layer-2,transparent)}
+.ta-task-group,.ta-task-material{padding:12px;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:12px;background:var(--dsw-alias-bg-layer-1,transparent);margin-bottom:10px}
+.ta-task-material>summary{list-style:none;cursor:pointer}
+.ta-task-material>summary::-webkit-details-marker{display:none}
+.ta-task-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:default}
+.ta-task-section-title{font-size:12.5px;font-weight:650}
+.ta-task-prompt{border-top:1px solid var(--dsw-alias-border-l1,transparent);padding:7px 0}
+.ta-task-prompt:first-of-type{border-top:0}
+.ta-task-prompt>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;font-size:12px;list-style:none}
+.ta-task-prompt>summary::-webkit-details-marker{display:none}
+.ta-task-prompt-items{display:flex;flex-direction:column;gap:4px;padding:7px 0 2px}
+.ta-task-prompt-item{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--dsw-alias-label-secondary,inherit)}
+.ta-task-prompt-name{min-width:0;overflow-wrap:anywhere}
+.ta-task-edit{display:inline-flex;align-items:center;justify-content:center;width:34px;height:22px;padding:0;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:6px;background:var(--dsw-alias-bg-layer-2,transparent);color:inherit;font:10.5px/1 inherit;cursor:pointer;flex:none}
+.ta-task-edit:hover{background:var(--dsw-alias-bg-layer-1,transparent);border-color:var(--dsw-alias-border-l2,transparent)}
+.ta-task-edit-slot{display:inline-block;width:34px;height:22px;flex:none}
+.ta-task-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:9px 12px;margin:9px 0}
+.ta-task-types{display:flex;gap:8px;flex-wrap:wrap;padding:4px 0}
+.ta-task-check{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;white-space:nowrap}
+.ta-task-check input{width:15px;height:15px;margin:0;accent-color:var(--dsw-alias-brand-primary,currentColor)}
+.ta-task-actions,.ta-task-preview-bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.ta-task-message{margin:8px 0 0;font-size:12px;color:var(--dsw-alias-label-secondary,inherit)}
+.ta-task-warning{margin:6px 0;font-size:11.5px;color:var(--dsw-alias-state-warning-primary,inherit)}
+.ta-task-loading{padding:14px;font-size:12px;color:var(--dsw-alias-label-secondary,inherit)}
+.ta-task-preview{margin-top:12px;border-top:1px solid var(--dsw-alias-border-l1,transparent);padding-top:10px}
+.ta-task-preview-meta{display:flex;align-items:center;gap:8px;justify-content:space-between;margin-bottom:8px}
+.ta-task-preview-meta-main{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0}
+.ta-task-sections{display:flex;flex-direction:column;gap:6px}
+.ta-task-stage{margin-top:9px;padding:9px;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:10px}
+.ta-task-stage-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.ta-task-stage-title{font-size:12px;font-weight:650}
+.ta-task-preview-section{border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:9px;background:var(--dsw-alias-bg-layer-2,transparent);overflow:hidden}
+.ta-task-preview-section>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;cursor:pointer;font-size:11.5px;list-style:none}
+.ta-task-preview-section>summary::-webkit-details-marker{display:none}
+.ta-task-role{font-size:10.5px;color:var(--dsw-alias-label-secondary,inherit);opacity:.8}
+.ta-task-pre{max-height:none;overflow:visible;margin:0;padding:9px;border-top:1px solid var(--dsw-alias-border-l1,transparent);font:11px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.ta-task-empty{margin-top:8px;font-size:11px;color:var(--dsw-alias-label-secondary,inherit)}
+.ta-task-empty summary{cursor:pointer}
+.ta-task-recipe-paths{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.ta-task-rules{margin-top:10px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:10px;background:var(--dsw-alias-bg-layer-2,transparent)}
+.ta-task-rules>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;list-style:none}
+.ta-task-rules>summary::-webkit-details-marker{display:none}
+.ta-task-rule-body{display:grid;gap:8px;padding:10px 0 2px}
+.ta-task-rule-item{padding:8px;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:8px;background:var(--dsw-alias-bg-layer-1,transparent)}
+.ta-task-rule-fixed>summary{font-size:11.5px;color:var(--dsw-alias-label-secondary,inherit);cursor:pointer;list-style:none}
+.ta-task-rule-fixed>summary::-webkit-details-marker{display:none}
+.ta-task-complete{margin-top:12px;border-top:1px solid var(--dsw-alias-border-l1,transparent);padding-top:10px}
+.ta-task-complete>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;list-style:none}
+.ta-task-complete>summary::-webkit-details-marker{display:none}
+.ta-task-empty{margin:0;padding:10px;font-size:11.5px;color:var(--dsw-alias-label-tertiary,inherit)}
+.ta-task-recipe-top{display:flex;justify-content:flex-end;margin:-4px 0 2px}
+.ta-task-collapsed{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ta-task-recipe-group{padding:11px 12px;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:12px;background:var(--dsw-alias-bg-layer-2,transparent)}
+.ta-task-recipe-group .ta-task-recipe-group{border:0;background:transparent;padding:0}
+.ta-task-recipe-path{border-top:1px solid var(--dsw-alias-border-l1,transparent);padding:7px 0}
+.ta-task-recipe-path:first-of-type{border-top:0}
+.ta-task-recipe-path-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 0 3px}
+.ta-task-recipe-path-title{font-size:12px;font-weight:600}
+.ta-task-preview-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;font-size:11.5px}
+.ta-task-recipe-path>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;font-size:12px;font-weight:600;list-style:none}
+.ta-task-recipe-path>summary::-webkit-details-marker{display:none}
+.ta-task-block-list{display:flex;flex-direction:column;gap:5px;padding:7px 0 2px}
+.ta-task-block{border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:9px;background:var(--dsw-alias-bg-layer-1,transparent)}
+.ta-task-block.is-locked{background:var(--dsw-alias-bg-layer-2,transparent);opacity:.82}
+.ta-task-block-main{display:grid;grid-template-columns:minmax(0,1fr) 62px 82px;align-items:center;gap:8px;min-height:36px;padding:4px 8px}
+.ta-task-block-check{display:flex;align-items:center;gap:7px;min-width:0;cursor:pointer}
+.ta-task-block-check input{width:15px;height:15px;margin:0;accent-color:var(--dsw-alias-brand-primary,currentColor);flex:none}
+.ta-task-block-title{font-size:11.5px;overflow-wrap:anywhere}
+.ta-task-block-role{font-size:10px;color:var(--dsw-alias-label-tertiary,inherit);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ta-task-block-lock{font-size:10px;color:var(--dsw-alias-label-secondary,inherit);opacity:.75}
+.ta-task-block-actions{display:flex;gap:2px;justify-content:flex-end;align-items:center;width:82px;flex:none}
+.ta-task-icon-btn{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 5px;border:1px solid transparent;border-radius:6px;background:transparent;color:inherit;font:11px/1 inherit;cursor:pointer;opacity:.7}
+.ta-task-icon-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2,transparent);border-color:var(--dsw-alias-border-l1,transparent);opacity:1}
+.ta-task-icon-btn:disabled{opacity:.3;cursor:not-allowed}
+.ta-task-block-detail{padding:2px 8px 8px;border-top:1px solid var(--dsw-alias-border-l1,transparent)}
+.ta-task-extra{margin:9px 0;border:1px solid var(--dsw-alias-border-l1,transparent);border-radius:10px;padding:8px 10px;background:var(--dsw-alias-bg-layer-2,transparent)}
+.ta-task-extra .ta-card{padding:0;border:0;background:transparent;border-radius:0}
 .ta-fold-icon{display:grid;place-items:center;width:16px;height:16px;flex:none;color:var(--dsw-alias-label-tertiary,inherit)}
 .ta-fold-path{flex:1 1 180px;min-width:0;font-size:12.5px;overflow-wrap:anywhere}
 .ta-status-path{display:inline-flex;align-items:flex-start;gap:5px;min-width:0;max-width:100%;color:inherit}
@@ -703,7 +1035,7 @@ window.__ModuleLoader__.load({
 
     /**
      * configForms 中 dsh-ta 节点的读取 / 编辑 / 保存状态。
-     * 配置页的 ReMe / 维护 / IM 字段与高级页各自持有一份 draft，
+     * 配置页的 ReMe / IM 字段与高级页各自持有一份 draft，
      * 但共用同一个 configForms 节点；保存时只提交自己负责的字段。
      */
     function useConfigForm(configForms) {
@@ -1068,46 +1400,6 @@ window.__ModuleLoader__.load({
 
       // ===== 6. 配置页 =====
 
-      // --- 配置页 · 服务就绪条 ---
-
-      function ReadyStrip({ status, reme, im }) {
-        const hasHome = Boolean(status && (status.existing || status.initialized))
-        const items = [
-          {
-            key: 'home',
-            label: '本地档案',
-            tone: hasHome ? 'success' : 'idle',
-            value: hasHome ? '已创建' : '未创建',
-            detail: (status && status.home) || DEFAULT_HOME_PATH,
-          },
-          {
-            key: 'reme',
-            label: '长期记忆 ReMe',
-            tone: remeTone(reme),
-            value: describeRemeShort(reme),
-            detail: (reme && reme.endpoint) || '地址未配置',
-          },
-          {
-            key: 'im',
-            label: 'IM',
-            tone: imTone(im),
-            value: describeImShort(im),
-            detail: describeImSummary(im),
-          },
-        ]
-        return h('div', { className: 'ta-ready', role: 'list', 'aria-label': '服务就绪情况' },
-          items.map(item => h('div', {
-            key: item.key,
-            role: 'listitem',
-            className: `ta-ready-item is-${item.tone}`,
-          },
-          h('span', { className: 'ta-dot', 'aria-hidden': true }),
-          h('div', { className: 'ta-ready-text' },
-            h('span', { className: 'ta-ready-label' }, item.label),
-            h('span', { className: 'ta-ready-value' }, item.value),
-            h('span', { className: 'ta-ready-detail', title: item.detail }, item.detail)))))
-      }
-
       // --- 配置页 · 长期记忆（ReMe） ---
 
       function RemeCard({ reme, config, refreshConnections, alive }) {
@@ -1135,8 +1427,8 @@ window.__ModuleLoader__.load({
         async function saveEndpoint() {
           if (config.saving || !ready) return
           const value = endpoint.trim()
-          if (!isHttpUrl(value)) {
-            config.showError('ReMe 地址必须是 http(s) URL，例如 http://127.0.0.1:2333。')
+          if (value && !isHttpUrl(value)) {
+            config.showError('ReMe 地址必须是 http(s) URL，例如 http://127.0.0.1:2333；留空表示不使用长期记忆。')
             return
           }
           const target = { ...(config.draft || {}), remeEndpoint: value }
@@ -1157,7 +1449,7 @@ window.__ModuleLoader__.load({
           ? h('p', { className: 'ta-muted', role: 'status', 'aria-busy': 'true' }, '正在读取 ReMe 地址…')
           : null,
         ready
-          ? h(Field, { label: 'ReMe 地址', hint: '默认 http://127.0.0.1:2333；只建议本机回环地址。' },
+          ? h(Field, { label: 'ReMe 地址', hint: '示例 http://127.0.0.1:2333；留空表示不接入长期记忆。' },
               h('input', {
                 className: 'ta-input',
                 type: 'url',
@@ -1206,7 +1498,7 @@ window.__ModuleLoader__.load({
         const imWarning = im && typeof im.warning === 'string' && im.warning
           ? im.warning
           : bindings > 1
-            ? '检测到多个 IM 私聊绑定；已自动降级为 reduced（IM 不注入 self/RECENT/认识）'
+            ? '检测到多个 IM 私聊绑定；已自动降级为 reduced（IM 不注入对自己的理解、最近记着的事和对对方的认识）'
             : ''
         const ready = Boolean(config) && config.phase === 'ready' && Boolean(config.draft)
         const [optimisticOwnerOnly, setOptimisticOwnerOnly] = React.useState(null)
@@ -1236,7 +1528,7 @@ window.__ModuleLoader__.load({
               target,
               successMessage: next
                 ? '已切换为 owner：IM 会话按本人注入完整人设。'
-                : '已切换为 reduced：IM 不注入 self/RECENT/认识。',
+                : '已切换为 reduced：IM 只注入人格，不注入其余记忆。',
             })
           } finally {
             if (alive.current) setOptimisticOwnerOnly(null)
@@ -1246,7 +1538,7 @@ window.__ModuleLoader__.load({
         return h(Card, {
           title: 'IM 连接',
           description: '在飞书等 IM 里找到 TA；设置页只做只读检测，不会修改 IM Connect 的配置。',
-          badge: h(Badge, { tone: imTone(im) }, describeImShort(im)),
+          badge: h(Badge, { tone: imTone(im) }, describeImConnectionShort(im)),
         },
         h('p', { className: 'ta-text' }, imGuidance(im)),
         h('dl', { className: 'ta-facts' },
@@ -1255,12 +1547,12 @@ window.__ModuleLoader__.load({
         imWarning ? h(Notice, { tone: 'warn' }, imWarning) : null,
         mode === 'reduced'
           ? h(Notice, { tone: 'warn' },
-              '当前是 reduced 模式：IM 不注入 self/RECENT/认识，只注入 SOUL。')
+              '当前是 reduced 模式：IM 只注入人格，不注入其余记忆。')
           : null,
         h(Toggle, {
           label: '把 IM 里的对方视为本人（owner）',
           hint: ready
-            ? '关闭后进入 reduced：IM 不注入 self、RECENT-MEMORY 和认识，只注入 SOUL；多人共用一个账号时建议关闭。'
+            ? '关闭后进入 reduced：IM 只注入人格，不注入对自己的理解、最近记着的事和对对方的认识；多人共用一个账号时建议关闭。'
             : '配置读取后可以修改。',
           checked: ownerOnly,
           disabled: !ready || saving,
@@ -1289,7 +1581,11 @@ window.__ModuleLoader__.load({
                 : null,
               account && account.cwd ? h('p', { className: 'ta-hint' }, `工作目录：${account.cwd}`) : null)))
           : h('p', { className: 'ta-hint' },
-              im && im.installed === false ? '没有安装 IM Connect。' : '还没有可用的 IM 会话。'),
+              im && im.state === 'plugin-inactive'
+                ? '检测到旧配置；启用 IM Connect 插件后才会生效，配置不会被删除。'
+                : im && (im.state === 'not-configured' || im.configured === false)
+                  ? '还没有配置 IM Connect。'
+                  : '还没有可用的 IM 会话。'),
         integrationsState && integrationsState.error
           ? h('p', { className: 'ta-hint' }, `上次检测失败：${integrationsState.error}`)
           : null,
@@ -1297,15 +1593,203 @@ window.__ModuleLoader__.load({
           h(ActionButton, { disabled: testing, busy: testing, onClick: testConnection }, testing ? '检测中…' : '重新检测')))
       }
 
-      // --- 配置页 · 每日维护 ---
+      // --- 高级页 · 回顾 ---
 
-      function MaintenanceSettingsCard({ status, config }) {
+      function ReviewCard({ status, config, call, alive, onRefreshStatus }) {
+        const maintenance = status && status.maintenance && typeof status.maintenance === 'object'
+          ? status.maintenance
+          : null
+        const homeReady = Boolean(status && status.initialized)
+        const enabled = Boolean(maintenance && maintenance.enabled)
+        const [starting, setStarting] = React.useState(false)
+        const [tracking, setTracking] = React.useState(false)
+        const [scopeOpen, setScopeOpen] = React.useState(false)
+        const [selected, setSelected] = React.useState([])
+        const [notice, setNotice] = React.useState('')
+        const [error, setError] = React.useState('')
+        const startingRef = React.useRef(false)
+        const watching = Boolean(maintenance && maintenance.running) || tracking
+        const busy = Boolean(config && config.saving)
+        const lastRun = maintenance && maintenance.lastRun && typeof maintenance.lastRun === 'object'
+          ? maintenance.lastRun
+          : null
+        const lastRunCost = lastRun && lastRun.usage && lastRun.usage.costCny != null
+          ? lastRun.usage.costCny
+          : null
+        const lastRunScope = lastRun && lastRun.kind === 'manual-targets'
+          && Array.isArray(lastRun.targets) && lastRun.targets.length > 0
+          ? `手动：${lastRun.targets.map(value => REVIEW_SCOPE_OPTIONS.find(item => item.value === value)?.label || value).join('、')}`
+          : null
+        const lastRunText = lastRun
+          ? [
+              lastRun.runDate || '未知日期',
+              lastRunScope,
+              maintenanceRunLabel(lastRun.status),
+              lastRunCost != null ? formatMoney(lastRunCost) : '',
+              lastRun.model ? String(lastRun.model) : '',
+            ].filter(Boolean).join(' · ')
+          : '还没有运行记录'
+        const lastPromptRevision = lastRun && typeof lastRun.promptRevision === 'string'
+          ? lastRun.promptRevision
+          : ''
+        const lastPromptOverrides = lastRun && Array.isArray(lastRun.promptOverrides)
+          ? lastRun.promptOverrides.length
+          : 0
+        const lastFailedStage = lastRun && Array.isArray(lastRun.stages)
+          ? lastRun.stages.find(stage => stage && stage.status === 'failed')
+          : null
+        const selectedLabels = selected
+          .map(value => REVIEW_SCOPE_OPTIONS.find(item => item.value === value)?.label || value)
+          .join('、')
+        const disabled = watching || starting || busy || !maintenance || !homeReady
+
+        async function runNow() {
+          if (startingRef.current || watching || busy || !call) return
+          startingRef.current = true
+          setStarting(true)
+          setError('')
+          setNotice('')
+          try {
+            const body = selected.length > 0 ? { targets: selected } : {}
+            const result = await call('/maintenance/run', {
+              method: 'POST',
+              body,
+            })
+            if (!alive.current) return
+            const scope = selected.length > 0
+              ? `：${selected.map(value => REVIEW_SCOPE_OPTIONS.find(item => item.value === value)?.label || value).join('、')}`
+              : ''
+            setNotice(`已开始回顾${scope}${result && result.runId ? `（${result.runId}）` : ''}；完成后会自动刷新状态。`)
+            setTracking(true)
+          } catch (cause) {
+            if (alive.current && !(cause && cause.cancelled)) setError(errorMessage(cause))
+          } finally {
+            startingRef.current = false
+            if (alive.current) setStarting(false)
+          }
+        }
+
+        React.useEffect(() => {
+          if (!tracking || !alive.current) return undefined
+          let cancelled = false
+          const timer = setInterval(async () => {
+            try {
+              const latest = await call('/runs/latest')
+              const state = latest && latest.state && typeof latest.state === 'object' ? latest.state : null
+              const running = state && typeof state.running === 'boolean'
+                ? state.running
+                : Boolean(latest && latest.run && !latest.run.finishedAt)
+              if (running || cancelled) return
+              setTracking(false)
+              setNotice('回顾已结束。')
+              if (typeof onRefreshStatus === 'function') await onRefreshStatus()
+            } catch {
+              if (!cancelled) {
+                setTracking(false)
+                setError('读取回顾进度失败；稍后刷新状态查看结果。')
+              }
+            }
+          }, 2000)
+          return () => {
+            cancelled = true
+            clearInterval(timer)
+          }
+        }, [tracking, call, alive, onRefreshStatus])
+
+        return h(Card, {
+          title: '回顾',
+          description: '最近运行与手动补跑；自动设置在高级页。',
+          badge: h(Badge, { tone: watching ? 'business' : enabled ? 'success' : 'idle' },
+            watching ? '运行中' : enabled ? '已开启' : '已关闭'),
+        },
+        !homeReady
+          ? h(Notice, { tone: 'info' }, '先创建 TA 的家，才能开始回顾。')
+          : null,
+        !maintenance
+          ? h(Notice, { tone: 'warn' }, '暂时无法读取回顾状态，请稍后刷新。')
+          : h('dl', { className: 'ta-facts' },
+              h(Fact, { label: '上次成功', value: maintenance.lastSuccessDate || '还没有成功记录' }),
+              h(Fact, { label: '上次运行', value: lastRunText }),
+              lastPromptRevision
+                ? h(Fact, {
+                    label: '提示词版本',
+                    value: `${formatRevision(lastPromptRevision)}${lastPromptOverrides > 0 ? ` · 自定义 ${lastPromptOverrides} 项` : ' · 默认'}`,
+                  })
+                : null,
+              lastFailedStage
+                ? h(Fact, {
+                    label: '失败阶段',
+                    value: `${lastFailedStage.stage || '未知'}：${lastFailedStage.error || '未知错误'}`,
+                  })
+                : null,
+              h(Fact, {
+                label: '每周整理',
+                value: maintenance.weekly && maintenance.weekly.lastSuccessAnchor
+                  ? `最近 ${maintenance.weekly.lastSuccessAnchor} 已完成`
+                  : '还没整理过',
+              }),
+              h(Fact, {
+                label: '上次尝试',
+                value: maintenance.lastAttemptAt ? formatDateTime(maintenance.lastAttemptAt) : '无',
+              }),
+              h(Fact, {
+                label: '下次重试',
+                value: maintenance.nextRetryAt ? formatDateTime(maintenance.nextRetryAt) : '无',
+              }),
+              h(Fact, { label: '连续失败', value: `${Number(maintenance.consecutiveFailures) || 0} 次` })),
+        h('div', { className: 'ta-action-block' },
+          h('h4', { className: 'ta-subtitle' }, '立即回顾'),
+          h('p', { className: 'ta-hint' }, '现在补跑一次，不用等每日时间。默认是完整日常回顾；也可以只更新某一部分。'),
+          h('div', { className: 'ta-actions' },
+            h(ActionButton, {
+              variant: 'ghost',
+              disabled,
+              'aria-expanded': scopeOpen,
+              onClick: () => setScopeOpen(value => !value),
+            }, scopeOpen ? '收起范围' : '自定义范围'),
+            h(ActionButton, {
+              variant: 'primary',
+              busy: starting || watching,
+              disabled,
+              onClick: runNow,
+            }, watching ? '回顾中…' : starting ? '正在启动…' : selected.length > 0 ? '更新选中项' : '立即回顾')),
+          scopeOpen
+            ? h('div', { className: 'ta-scope' },
+                REVIEW_SCOPE_OPTIONS.map(item => h('label', {
+                  key: item.value,
+                  className: 'ta-check',
+                },
+                h('input', {
+                  type: 'checkbox',
+                  checked: selected.includes(item.value),
+                  disabled,
+                  onChange: () => setSelected(prev => prev.includes(item.value)
+                    ? prev.filter(value => value !== item.value)
+                    : [...prev, item.value]),
+                }),
+                h('span', { className: 'ta-check-copy' },
+                  h('span', { className: 'ta-check-title' }, item.label),
+                  h('span', { className: 'ta-check-hint' }, item.hint)))),
+                h('p', { className: 'ta-hint' }, selected.length > 0
+                  ? '只更新选中项；不勾选则执行完整日常回顾。'
+                  : '勾选后只跑选中项；不勾选则执行完整日常回顾。'))
+            : null,
+          selected.length > 0
+            ? h('p', { className: 'ta-hint' }, `只更新：${selectedLabels}。这次不会算作当天完整回顾完成。`)
+            : null,
+          notice ? h(Notice, { tone: 'success' }, notice) : null,
+          error ? h(Notice, { tone: 'error' }, error) : null))
+      }
+
+      function ReviewSettingsCard({ status, config }) {
         const draft = config.draft
         const ready = config.phase === 'ready' && Boolean(draft)
         const saving = Boolean(config.saving)
         const maintenance = status && status.maintenance && typeof status.maintenance === 'object'
           ? status.maintenance
           : null
+        const enabled = Boolean(maintenance && maintenance.enabled)
+        const homeReady = Boolean(status && status.initialized)
         const dirty = Boolean(draft && config.baseline) && MAINTENANCE_CONFIG_FIELDS.some(name =>
           JSON.stringify(draft[name]) !== JSON.stringify(config.baseline[name]))
 
@@ -1313,11 +1797,11 @@ window.__ModuleLoader__.load({
           if (!ready || saving) return
           const time = String(draft.maintenanceTime == null ? '' : draft.maintenanceTime)
           if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
-            config.showError(`维护时间格式应为 HH:MM，当前是 ${time || '空'}。`)
+            config.showError(`回顾时间格式应为 HH:MM，当前是 ${time || '空'}。`)
             return
           }
           if (!MAINTENANCE_EFFORTS.some(item => item.value === draft.maintenanceReasoningEffort)) {
-            config.showError('维护推理强度必须是 off、low、high 或 max。')
+            config.showError('回顾推理强度必须是 off、low、high 或 max。')
             return
           }
           const attempts = Number(draft.maintenanceMaxAttempts)
@@ -1332,49 +1816,45 @@ window.__ModuleLoader__.load({
           }
           await config.save({
             fields: MAINTENANCE_CONFIG_FIELDS,
-            successMessage: '维护设置已保存。',
+            successMessage: '回顾设置已保存。',
           })
         }
 
         return h(Card, {
-          title: '每日维护',
-          description: '插件内定时运行：写日记、更新 RECENT-MEMORY，并逐步积累 self / 认识。',
+          title: '回顾设置',
+          description: '到点自动整理当天对话与记录；周日额外整理对自己的理解与对对方的认识。',
           badge: h(Badge, {
-            tone: maintenance && maintenance.running ? 'business' : maintenance && maintenance.enabled ? 'success' : 'idle',
-          }, maintenance && maintenance.running
-            ? '运行中'
-            : maintenance
-              ? maintenance.enabled ? '已开启' : '已关闭'
-              : '未知'),
+            tone: enabled ? 'success' : 'idle',
+          }, enabled ? '已开启' : '已关闭'),
         },
+        !homeReady
+          ? h(Notice, { tone: 'info' }, '先创建 TA 的家；创建后这里才能保存并生效。')
+          : null,
         !maintenance
-          ? h(Notice, { tone: 'warn' }, '暂时无法读取维护状态，请稍后刷新。')
-          : h(Notice, { tone: maintenance.enabled ? 'info' : 'warn' },
-              maintenance.enabled
-                ? `每天 ${maintenance.time || '23:00'} 运行。`
-                : '维护已关闭：日记和四件套不会自动更新。'),
+          ? h(Notice, { tone: 'warn' }, '暂时无法读取回顾状态，请稍后刷新。')
+          : null,
         ready
           ? h(React.Fragment, null,
               h(Toggle, {
-                label: '启用每日维护',
-                hint: '关闭后维护不会自动运行，也不会写日记、RECENT 和认识。',
+                label: '启用回顾',
+                hint: '关闭后不再自动回顾，也不会更新日记与记忆文件。',
                 checked: Boolean(draft.maintenanceEnabled),
-                disabled: saving,
+                disabled: saving || !homeReady,
                 onChange: value => config.update('maintenanceEnabled', value),
               }),
-              h(Field, { label: '维护时间', hint: '24 小时制 HH:MM；到点由 DSH Schedule 新建一个空会话触发维护，完成后立即删除该会话。' },
+              h(Field, { label: '回顾时间', hint: '24 小时制。到点由 DSH Schedule 在后台触发，完成后临时会话自动消失。' },
                 h('input', {
                   className: 'ta-input ta-input--number',
                   value: draft.maintenanceTime == null ? '' : draft.maintenanceTime,
                   placeholder: '23:00',
-                  disabled: saving,
+                  disabled: saving || !homeReady,
                   onChange: event => config.update('maintenanceTime', event.target.value),
                 })),
-              h(Field, { label: '维护推理强度', hint: 'off 关闭推理；high / max 更慢但更细致。' },
+              h(Field, { label: '推理强度', hint: 'off 关闭推理；high / max 更慢但更细致。' },
                 h('select', {
                   className: 'ta-input',
                   value: String(draft.maintenanceReasoningEffort == null ? 'low' : draft.maintenanceReasoningEffort),
-                  disabled: saving,
+                  disabled: saving || !homeReady,
                   onChange: event => config.update('maintenanceReasoningEffort', event.target.value),
                 }, MAINTENANCE_EFFORTS.map(item => h('option', {
                   key: item.value,
@@ -1383,39 +1863,35 @@ window.__ModuleLoader__.load({
               h(Field, { label: '每天最多尝试次数', hint: '1–5；失败后按重试间隔继续。' },
                 h('input', {
                   className: 'ta-input ta-input--number',
-                  type: 'number',
-                  min: 1,
-                  max: 5,
-                  value: draft.maintenanceMaxAttempts == null ? 2 : draft.maintenanceMaxAttempts,
-                  disabled: saving,
+                  type: 'number', min: 1, max: 5,
+                  value: draft.maintenanceMaxAttempts == null ? '' : draft.maintenanceMaxAttempts,
+                  disabled: saving || !homeReady,
                   onChange: event => config.update('maintenanceMaxAttempts', Number(event.target.value)),
                 })),
               h(Field, { label: '失败后重试间隔（分钟）', hint: '1–240。' },
                 h('input', {
                   className: 'ta-input ta-input--number',
-                  type: 'number',
-                  min: 1,
-                  max: 240,
-                  value: draft.maintenanceRetryMinutes == null ? 30 : draft.maintenanceRetryMinutes,
-                  disabled: saving,
+                  type: 'number', min: 1, max: 240,
+                  value: draft.maintenanceRetryMinutes == null ? '' : draft.maintenanceRetryMinutes,
+                  disabled: saving || !homeReady,
                   onChange: event => config.update('maintenanceRetryMinutes', Number(event.target.value)),
                 })),
               h('div', { className: 'ta-actions' },
                 h(ActionButton, {
                   variant: 'primary',
-                  disabled: saving || !dirty,
+                  disabled: saving || !dirty || !homeReady,
                   busy: saving,
                   onClick: saveMaintenance,
-                }, saving ? '保存中…' : '保存维护设置'),
+                }, saving ? '保存中…' : '保存回顾设置'),
                 dirty ? h('span', { className: 'ta-muted ta-actions-end' }, '有未保存修改') : null))
           : h('p', { className: 'ta-muted', role: 'status' },
-              config.phase === 'loading' ? '正在读取维护设置…' : '配置服务不可用，暂时不能修改维护设置。'))
+              config.phase === 'loading' ? '正在读取回顾设置…' : '配置服务不可用，暂时不能修改回顾设置。'))
       }
 
       // --- 配置页 · TA 的家（折叠：初始化 / 转生） ---
 
       function HomeInitPanel({ call, alive, blocked, onBusyChange, onDone }) {
-        const [homePath, setHomePath] = React.useState(DEFAULT_HOME_PATH)
+        const [homePath, setHomePath] = React.useState('')
         const [creating, setCreating] = React.useState(false)
         const [error, setError] = React.useState('')
         const [adoptPending, setAdoptPending] = React.useState('')
@@ -1461,12 +1937,12 @@ window.__ModuleLoader__.load({
             '第一次创建会写入初始模板和目录；已有文件不会被覆盖。创建后路径锁定，之后只能通过转生更换。'),
           h(Field, {
             label: '家的位置',
-            hint: `默认 ${DEFAULT_HOME_PATH}。可以输入绝对路径或 ~ 开头的路径。`,
+            hint: `例如 ${EXAMPLE_HOME_PATH}。可以输入绝对路径或 ~ 开头的路径。`,
           },
           h('input', {
             className: 'ta-input',
             value: homePath,
-            placeholder: DEFAULT_HOME_PATH,
+            placeholder: EXAMPLE_HOME_PATH,
             disabled: creating || blocked,
             onChange: event => {
               setHomePath(event.target.value)
@@ -1579,7 +2055,7 @@ window.__ModuleLoader__.load({
           h('input', {
             className: 'ta-input',
             value: newHome,
-            placeholder: '~/TATA/home-2',
+            placeholder: '~/TA-2',
             disabled,
             onChange: event => {
               setNewHome(event.target.value)
@@ -1644,7 +2120,7 @@ window.__ModuleLoader__.load({
         const [notice, setNotice] = React.useState('')
         const initialized = Boolean(status && status.initialized)
         const hasHome = Boolean(status && (status.existing || status.initialized))
-        const homePath = (status && status.home) || DEFAULT_HOME_PATH
+        const homePath = (status && status.home) || ''
 
         function handleDone(kind, result) {
           setOpen(false)
@@ -1664,7 +2140,7 @@ window.__ModuleLoader__.load({
 
         return h(Card, {
           title: 'TA 的家 · 本地档案',
-          description: '人格、日记和文件都保存在这里。路径一旦创建就锁定，换家只能走转生；长期记忆在 ReMe，不在这里。',
+          description: '人格、日记和文件都保存在这里。路径一旦创建就锁定，转生可以丢弃短期记忆与人格，长期记忆在 ReMe，不会改变。',
           badge: h(Badge, { tone: initialized ? 'success' : 'idle' },
             initialized ? '已初始化' : hasHome ? '待填写人设' : '未初始化'),
         },
@@ -1675,7 +2151,7 @@ window.__ModuleLoader__.load({
           onClick: () => setOpen(value => !value),
         },
         h('span', { className: 'ta-fold-icon', 'aria-hidden': true }, h(LockIcon, { size: 14 })),
-        h('span', { className: 'ta-fold-path' }, homePath),
+        h('span', { className: 'ta-fold-path' }, homePath || '尚未配置'),
         h('span', { className: 'ta-muted' }, hasHome ? '已初始化' : '未初始化'),
         h('span', { className: 'ta-fold-action' }, open ? '收起' : '展开'),
         h('span', { className: 'ta-fold-chevron', 'aria-hidden': true }, open ? '▴' : '▾')),
@@ -1692,7 +2168,7 @@ window.__ModuleLoader__.load({
                 : null,
               hasHome && !initialized
                 ? h(Notice, { tone: 'info' },
-                    'TA 的家已经创建，可以去侧栏「去找Ta」；SOUL 还是空的，可以稍后在「人设」页填写，self、RECENT 和认识会由维护逐步写入。')
+                    'TA 的家已经创建，可以去侧栏「去找Ta」；SOUL 还是空的，可以稍后在「人设」页填写，对自己的理解和对对方的认识会由回顾逐步整理。')
                 : null,
               initialized
                 ? h(ReincarnatePanel, {
@@ -1734,7 +2210,7 @@ window.__ModuleLoader__.load({
           h(PageHeader, {
             overline: 'CONFIG',
             title: '配置',
-            description: '本地档案保存 TA 的人格和文件，长期记忆保存在 ReMe；维护由 DSH Schedule 每天新建空会话触发，完成后删除会话，不在对话列表留记录。ReMe 和 IM 都可以稍后再接。',
+            description: '本地档案保存 TA 的人格和文件，长期记忆保存在 ReMe；渠道沟通安装 @michengai/dsh-im-connect 插件。ReMe 和 IM 都可以稍后再接。',
           }),
           config.phase === 'unavailable'
             ? h(Notice, {
@@ -1755,11 +2231,9 @@ window.__ModuleLoader__.load({
             personaDirty,
             onBusyChange,
           }),
-          h(MaintenanceSettingsCard, { status, config }),
           h('div', { className: 'ta-grid ta-grid--2' },
             h(RemeCard, { reme, config, refreshConnections, alive }),
-            h(ImCard, { status, im, config, integrationsState, refreshConnections, alive })),
-          h(ReadyStrip, { status, reme, im }))
+            h(ImCard, { status, im, config, integrationsState, refreshConnections, alive })))
       }
 
       // ===== 7. 人设页 =====
@@ -1772,6 +2246,7 @@ window.__ModuleLoader__.load({
         const [draft, setDraft] = React.useState('')
         const [baseline, setBaseline] = React.useState({ content: '', revision: '' })
         const [hydrated, setHydrated] = React.useState(false)
+        const [expanded, setExpanded] = React.useState(false)
         const [previewOpen, setPreviewOpen] = React.useState(false)
         const [saving, setSaving] = React.useState(false)
         const [saveError, setSaveError] = React.useState('')
@@ -1781,6 +2256,8 @@ window.__ModuleLoader__.load({
         const savingRef = React.useRef(false)
         const syncedRef = React.useRef(-1)
         const forceReloadRef = React.useRef(false)
+        const autoExpandedRef = React.useRef(false)
+        const textareaRef = React.useRef(null)
         const draftRef = React.useRef('')
         const baselineRef = React.useRef({ content: '', revision: '' })
         draftRef.current = draft
@@ -1795,10 +2272,21 @@ window.__ModuleLoader__.load({
         const disabled = !hasHome || !data || saving || !hydrated || blocked
         const overBudget = draft.length > budget
         const overMax = draft.length > maxChars
-
         React.useEffect(() => {
           if (typeof onDirtyChange === 'function') onDirtyChange('soul', dirty)
         }, [dirty, onDirtyChange])
+
+        // 第一次读到 SOUL 时：有内容默认折叠，空文件默认展开方便填写。
+        React.useEffect(() => {
+          if (!data || autoExpandedRef.current) return
+          autoExpandedRef.current = true
+          if (!String(data.soul ?? '').trim()) setExpanded(true)
+        }, [data])
+
+        React.useEffect(() => {
+          if (!expanded || !hydrated) return
+          textareaRef.current?.focus?.()
+        }, [expanded, hydrated])
 
         React.useEffect(() => {
           if (!data) return
@@ -1906,10 +2394,26 @@ window.__ModuleLoader__.load({
               : failed
                 ? 'SOUL 读取失败，重新加载后编辑'
                 : ''
+        const summary = loading
+          ? '正在读取…'
+          : failed
+            ? '读取失败，展开后重新加载'
+            : !data
+              ? '尚未读取'
+              : `${draft.length} / ${budget} 字 · ${
+                saving ? '保存中…'
+                  : overMax ? '超过硬上限'
+                    : overBudget ? '超出预算'
+                      : dirty ? '有未保存修改'
+                        : '已保存'}`
+        const toggleExpanded = () => {
+          autoExpandedRef.current = true
+          setExpanded(value => !value)
+        }
 
         return h(Card, {
           title: 'SOUL.md · TA 是谁',
-          description: 'SOUL.md：TA 的人格底色、在意的事和说话方式。设置页只编辑 SOUL；认识/USER.md 由维护逐步写入。',
+          description: 'SOUL.md：TA 的人格底色、在意的事和说话方式。设置页只编辑 SOUL；对对方的认识会由回顾逐步整理。',
           badge: h('span', { className: 'ta-file-badge' }, 'SOUL.md'),
         },
         !hasHome ? h(Notice, { tone: 'info' }, '先创建 TA 的家，之后才能编辑 SOUL。') : null,
@@ -1928,62 +2432,76 @@ window.__ModuleLoader__.load({
         loading
           ? h('p', { className: 'ta-muted', role: 'status', 'aria-busy': 'true' }, '正在读取…')
           : null,
-        h('textarea', {
-          className: 'ta-textarea ta-textarea--tall',
-          rows: 12,
-          value: draft,
-          placeholder,
-          disabled,
-          'aria-label': 'SOUL.md（TA 是谁）',
-          onChange: event => update(event.target.value),
-        }),
-        h('div', { className: 'ta-counter' },
-          h('span', { className: overBudget ? 'ta-counter-warn' : 'ta-muted' }, `${draft.length} / ${budget} 字`),
-          overBudget
-            ? h('span', { className: 'ta-counter-warn' },
-                `超出预算 ${draft.length - budget} 字，实际注入时只使用前 ${budget} 字；仍可保存`)
-            : null,
-          !draft.length && data && hasHome
-            ? h('span', { className: 'ta-muted' }, '尚未填写（可选）')
-            : null,
-          overMax
-            ? h('span', { className: 'ta-counter-error' }, `超过 ${maxChars} 字硬上限，无法保存`)
-            : null,
-          dirty ? h('span', { className: 'ta-counter-warn' }, '有未保存修改') : null),
-        h('div', { className: 'ta-actions' },
-          h(ActionButton, {
-            variant: 'primary',
-            disabled: !dirty || disabled,
-            busy: saving,
-            onClick: save,
-          }, saving ? '保存中…' : '保存 SOUL.md'),
-          h(ActionButton, {
-            disabled: !data || saving,
-            onClick: () => setPreviewOpen(value => !value),
-          }, previewOpen ? '收起预览' : '预览'),
-          h(ActionButton, {
-            variant: 'ghost',
-            disabled: !dirty || saving,
-            onClick: resetDraft,
-          }, '撤销修改'),
-          h('span', { className: 'ta-muted ta-actions-end' },
-            saving ? '保存中…' : dirty ? '有未保存修改' : hydrated ? '已保存' : '')),
-        blocked
-          ? h(Notice, { tone: 'info' }, 'TA 正在转生中，SOUL 暂时不能保存；操作完成后会自动恢复。')
-          : null,
-        previewOpen
-          ? h('div', { className: 'ta-preview-box' },
-              h('h4', { className: 'ta-subtitle' }, '保存后实际注入内容'),
-              h('p', { className: 'ta-hint' }, `预算 ${budget} 字，硬上限 ${maxChars} 字；超出预算的部分不会注入。`),
-              h('pre', { className: 'ta-preview' }, buildSoulPreview(draft, budget)),
+        h('button', {
+          type: 'button',
+          className: 'ta-fold-head ta-soul-fold',
+          'aria-expanded': expanded,
+          'aria-controls': 'ta-soul-editor',
+          onClick: toggleExpanded,
+        },
+        h('span', { className: 'ta-fold-path' }, summary),
+        h('span', { className: 'ta-fold-action' }, expanded ? '收起' : '展开编辑'),
+        h('span', { className: 'ta-fold-chevron', 'aria-hidden': true }, expanded ? '▴' : '▾')),
+        expanded
+          ? h('div', { className: 'ta-fold-body', id: 'ta-soul-editor' },
+              h('textarea', {
+                ref: textareaRef,
+                className: 'ta-textarea ta-textarea--tall',
+                rows: 12,
+                value: draft,
+                placeholder,
+                disabled,
+                'aria-label': 'SOUL.md（TA 是谁）',
+                onChange: event => update(event.target.value),
+              }),
+              h('div', { className: 'ta-counter' },
+                h('span', { className: overBudget ? 'ta-counter-warn' : 'ta-muted' }, `${draft.length} / ${budget} 字`),
+                overBudget
+                  ? h('span', { className: 'ta-counter-warn' },
+                      `超出预算 ${draft.length - budget} 字，实际注入时只使用前 ${budget} 字；仍可保存`)
+                  : null,
+                !draft.length && data && hasHome
+                  ? h('span', { className: 'ta-muted' }, '尚未填写（可选）')
+                  : null,
+                overMax
+                  ? h('span', { className: 'ta-counter-error' }, `超过 ${maxChars} 字硬上限，无法保存`)
+                  : null,
+                dirty ? h('span', { className: 'ta-counter-warn' }, '有未保存修改') : null),
               h('div', { className: 'ta-actions' },
                 h(ActionButton, {
                   variant: 'primary',
+                  disabled: !dirty || disabled,
                   busy: saving,
-                  disabled,
                   onClick: save,
                 }, saving ? '保存中…' : '保存 SOUL.md'),
-                h(ActionButton, { disabled: saving, onClick: () => setPreviewOpen(false) }, '返回修改')))
+                h(ActionButton, {
+                  disabled: !data || saving,
+                  onClick: () => setPreviewOpen(value => !value),
+                }, previewOpen ? '收起注入内容' : '查看注入内容'),
+                h(ActionButton, {
+                  variant: 'ghost',
+                  disabled: !dirty || saving,
+                  onClick: resetDraft,
+                }, '撤销修改'),
+                h('span', { className: 'ta-muted ta-actions-end' },
+                  saving ? '保存中…' : dirty ? '有未保存修改' : hydrated ? '已保存' : '')),
+              previewOpen
+                ? h('div', { className: 'ta-preview-box' },
+                    h('h4', { className: 'ta-subtitle' }, '保存后实际注入内容'),
+                    h('p', { className: 'ta-hint' }, `预算 ${budget} 字，硬上限 ${maxChars} 字；超出预算的部分不会注入。`),
+                    h('pre', { className: 'ta-preview' }, buildSoulPreview(draft, budget)),
+                    h('div', { className: 'ta-actions' },
+                      h(ActionButton, {
+                        variant: 'primary',
+                        busy: saving,
+                        disabled,
+                        onClick: save,
+                      }, saving ? '保存中…' : '保存 SOUL.md'),
+                      h(ActionButton, { disabled: saving, onClick: () => setPreviewOpen(false) }, '返回修改')))
+                : null)
+          : null,
+        blocked
+          ? h(Notice, { tone: 'info' }, 'TA 正在转生中，SOUL 暂时不能保存；操作完成后会自动恢复。')
           : null,
         conflict
           ? h(Notice, {
@@ -2040,59 +2558,36 @@ window.__ModuleLoader__.load({
         notice ? h(Notice, { tone: 'success' }, notice) : null)
       }
 
-      function SoulProposalsCard({
-        resource, pending, revision, call, alive, blocked, onAccepted, onRejected,
-      }) {
-        const [busy, setBusy] = React.useState('')
+      function SoulProposalsCard({ resource, pending, call, alive, blocked, onCleared }) {
+        const [busy, setBusy] = React.useState(false)
         const [error, setError] = React.useState('')
         const [notice, setNotice] = React.useState('')
-        const busyRef = React.useRef(false)
         const data = resource.data
         const reported = Number(data && data.pending)
         const pendingCount = Number.isFinite(reported) && reported >= 0 ? reported : pending.length
 
-        async function handle(action, proposal) {
-          if (busyRef.current || blocked) return
-          if (action === 'accept' && !revision) {
-            setError('还没有读到当前 SOUL 版本，请先重新加载人设。')
-            return
-          }
-          busyRef.current = true
-          setBusy(`${action}:${proposal.id}`)
+        async function clearAll() {
+          if (busy || blocked) return
+          setBusy(true)
           setError('')
           setNotice('')
           try {
-            const body = action === 'accept' ? { revision } : {}
-            await call(`/soul-proposals/${encodeURIComponent(proposal.id)}/${action}`, {
-              method: 'POST',
-              body,
-            })
+            const result = await call('/soul-proposals/clear', { method: 'POST', body: {} })
             if (!alive.current) return
-            setNotice(action === 'accept' ? '已接受建议，SOUL 已更新。' : '已拒绝这条建议。')
-            if (action === 'accept') {
-              if (typeof onAccepted === 'function') await onAccepted()
-            } else if (typeof onRejected === 'function') {
-              await onRejected()
-            }
+            const cleared = Number(result && result.cleared) || 0
+            setNotice(cleared > 0 ? `已清空 ${cleared} 条建议；SOUL 没有变化。` : '没有可清空的建议。')
+            if (typeof onCleared === 'function') await onCleared()
           } catch (cause) {
-            if (!alive.current || (cause && cause.cancelled)) return
-            if (action === 'accept' && cause && cause.code === 'PROPOSAL_STALE') {
-              setError('SOUL 已变化，请刷新后重新生成')
-            } else if (cause && cause.code === 'PROPOSAL_CLOSED') {
-              setError('这条建议已经处理过了，刷新后查看。')
-            } else {
-              setError(errorMessage(cause))
-            }
+            if (alive.current && !(cause && cause.cancelled)) setError(errorMessage(cause))
           } finally {
-            busyRef.current = false
-            if (alive.current) setBusy('')
+            if (alive.current) setBusy(false)
           }
         }
 
         return h(Card, {
-          title: 'SOUL 建议',
-          description: '维护只会把建议写进队列；只有你在这里接受后，才会写进 SOUL.md。',
-          badge: h(Badge, { tone: pendingCount > 0 ? 'warn' : 'idle' }, `${pendingCount} 条待确认`),
+          title: 'SOUL 修改建议',
+          description: 'TA 在对话里通过 ta_soul_propose 记下建议；这里只读，不会写 SOUL。要改 SOUL，请到「人设」页手动编辑。',
+          badge: h(Badge, { tone: pendingCount > 0 ? 'warn' : 'idle' }, pendingCount > 0 ? `${pendingCount} 条` : '只读'),
         },
         resource.error
           ? h(Notice, { tone: resource.phase === 'unavailable' ? 'warn' : 'error' },
@@ -2103,30 +2598,26 @@ window.__ModuleLoader__.load({
         resource.phase === 'loading' && !data
           ? h('p', { className: 'ta-muted', role: 'status', 'aria-busy': 'true' }, '正在读取 SOUL 建议…')
           : null,
+        pending.length > 0
+          ? h('div', { className: 'ta-actions' },
+              h(ActionButton, {
+                disabled: busy || blocked,
+                busy,
+                onClick: clearAll,
+              }, busy ? '正在清空…' : '清空建议'))
+          : null,
         pending.length === 0
-          ? h('p', { className: 'ta-muted' }, '暂时没有待确认的 SOUL 建议。')
+          ? h('p', { className: 'ta-muted' }, '暂时没有建议。TA 在对话里调用 ta_soul_propose 后，这里会出现。')
           : h('ul', { className: 'ta-accounts' },
               pending.map(proposal => h('li', {
                 key: proposal.id,
                 className: 'ta-account',
               },
               h('div', { className: 'ta-account-head' },
-                h('strong', null, 'SOUL 建议'),
+                h('strong', null, '建议'),
                 proposal.createdAt ? h('span', { className: 'ta-muted' }, formatDateTime(proposal.createdAt)) : null),
               h('p', { className: 'ta-text' }, proposal.text || '（空建议）'),
-              proposal.reason ? h('p', { className: 'ta-hint' }, `理由：${proposal.reason}`) : null,
-              h('div', { className: 'ta-actions' },
-                h(ActionButton, {
-                  variant: 'primary',
-                  busy: busy === `accept:${proposal.id}`,
-                  disabled: Boolean(busy) || blocked,
-                  onClick: () => { void handle('accept', proposal) },
-                }, '接受'),
-                h(ActionButton, {
-                  busy: busy === `reject:${proposal.id}`,
-                  disabled: Boolean(busy) || blocked,
-                  onClick: () => { void handle('reject', proposal) },
-                }, '拒绝'))))),
+              proposal.reason ? h('p', { className: 'ta-hint' }, `理由：${proposal.reason}`) : null))),
         error ? h(Notice, { tone: 'error' }, error) : null,
         notice ? h(Notice, { tone: 'success' }, notice) : null)
       }
@@ -2135,7 +2626,6 @@ window.__ModuleLoader__.load({
         status, statusState, resource, reload, call, alive, blocked, onDirtyChange, onSaved, onRetryStatus,
       }) {
         const [addressResource] = useResource('/settings/address', call, alive)
-        const [proposalResource, reloadProposals] = useResource('/soul-proposals', call, alive)
         const [addressDraft, setAddressDraft] = React.useState('')
         const [addressBaseline, setAddressBaseline] = React.useState('')
         const [addressSaving, setAddressSaving] = React.useState(false)
@@ -2178,37 +2668,20 @@ window.__ModuleLoader__.load({
           }
         }
 
-        async function handleProposalAccepted() {
-          await Promise.allSettled([reloadProposals(), reload()])
-          if (typeof onSaved === 'function') onSaved('soul')
-        }
-
-        async function handleProposalRejected() {
-          await reloadProposals()
-        }
-
         if (!status) {
           return h(LoadPlaceholder, {
             overline: 'PERSONA',
             title: '人设',
-            description: 'SOUL、称呼与 SOUL 建议。',
+            description: 'SOUL 与称呼。',
             state: statusState,
             onRetry: onRetryStatus,
           })
         }
-        const proposalData = proposalResource.data
-        const pendingProposals = proposalData && Array.isArray(proposalData.proposals)
-          ? proposalData.proposals.filter(item => item && item.status === 'pending')
-          : []
-        const soulRevision = resource.data && typeof resource.data.revision === 'string'
-          ? resource.data.revision
-          : ''
-
         return h('div', { className: 'ta-page' },
           h(PageHeader, {
             overline: 'PERSONA',
             title: '人设',
-            description: 'SOUL 由你编辑；称呼单独保存；self、RECENT-MEMORY 和认识由维护逐步写入。',
+            description: 'SOUL 由你编辑；称呼单独保存。回顾会逐步整理对自己的理解与对对方的认识。',
           }),
           h(SoulEditor, {
             status,
@@ -2220,32 +2693,21 @@ window.__ModuleLoader__.load({
             onDirtyChange,
             onSaved,
           }),
-          h('div', { className: 'ta-grid ta-grid--2' },
-            h(AddressCard, {
-              resource: addressResource,
-              draft: addressDraft,
-              baseline: addressBaseline,
-              saving: addressSaving,
-              error: addressError,
-              notice: addressNotice,
-              blocked,
-              onChange: value => {
-                setAddressDraft(value)
-                setAddressNotice('')
-                setAddressError('')
-              },
-              onSave: saveAddress,
-            }),
-            h(SoulProposalsCard, {
-              resource: proposalResource,
-              pending: pendingProposals,
-              revision: soulRevision,
-              call,
-              alive,
-              blocked,
-              onAccepted: handleProposalAccepted,
-              onRejected: handleProposalRejected,
-            })))
+          h(AddressCard, {
+            resource: addressResource,
+            draft: addressDraft,
+            baseline: addressBaseline,
+            saving: addressSaving,
+            error: addressError,
+            notice: addressNotice,
+            blocked,
+            onChange: value => {
+              setAddressDraft(value)
+              setAddressNotice('')
+              setAddressError('')
+            },
+            onSave: saveAddress,
+          }))
       }
 
       // ===== 8. 状态页 =====
@@ -2298,152 +2760,6 @@ window.__ModuleLoader__.load({
                 }),
                 h(Fact, { label: '路径', value: record.path || title })))
           : h('p', { className: 'ta-muted' }, fallback || '暂时无法读取。'))
-      }
-
-      function MaintenanceStatusCard({ maintenance, active, call, onRefresh }) {
-        const alive = useAlive()
-        const [starting, setStarting] = React.useState(false)
-        const [tracking, setTracking] = React.useState(false)
-        const [notice, setNotice] = React.useState('')
-        const [error, setError] = React.useState('')
-        const startingRef = React.useRef(false)
-        const watching = Boolean(maintenance && maintenance.running) || tracking
-        const enabled = Boolean(maintenance && maintenance.enabled)
-
-        async function runNow(forceProfile = false) {
-          if (startingRef.current || watching) return
-          startingRef.current = true
-          setStarting(true)
-          setError('')
-          setNotice('')
-          try {
-            const result = await call('/maintenance/run', {
-              method: 'POST',
-              body: forceProfile ? { forceProfile: true } : {},
-            })
-            if (!alive.current) return
-            setNotice(`维护已开始${result && result.runId ? `（${result.runId}）` : ''}，正在每 2 秒检查进度…`)
-            setTracking(true)
-          } catch (cause) {
-            if (alive.current && !(cause && cause.cancelled)) setError(errorMessage(cause))
-          } finally {
-            startingRef.current = false
-            if (alive.current) setStarting(false)
-          }
-        }
-
-        // Host 对 POST /maintenance/run 立即返回 202；这里每 2s 轮询，最多 90s。
-        // 切换页签或卸载时由 effect cleanup 停止轮询。
-        React.useEffect(() => {
-          if (!tracking || !active) return undefined
-          let cancelled = false
-          const startedAt = Date.now()
-          let timer = null
-          const tick = async () => {
-            if (cancelled) return
-            try {
-              const latest = await call('/runs/latest')
-              if (cancelled) return
-              const state = latest && latest.state && typeof latest.state === 'object' ? latest.state : null
-              const isRunning = state && typeof state.running === 'boolean'
-                ? state.running
-                : Boolean(latest && latest.run && !latest.run.finishedAt)
-              if (!isRunning) {
-                setTracking(false)
-                setNotice('维护已结束，正在刷新状态…')
-                await onRefresh()
-                if (!cancelled) setNotice('维护已结束。')
-                return
-              }
-            } catch (cause) {
-              if (cancelled || (cause && cause.cancelled)) return
-              setTracking(false)
-              setError(`读取维护进度失败：${errorMessage(cause)}。可稍后刷新状态查看结果。`)
-              return
-            }
-            if (Date.now() - startedAt >= MAINTENANCE_POLL_LIMIT_MS) {
-              setTracking(false)
-              setNotice('维护仍在运行，请稍后刷新状态查看结果。')
-              return
-            }
-            timer = setTimeout(tick, MAINTENANCE_POLL_INTERVAL_MS)
-          }
-          timer = setTimeout(tick, MAINTENANCE_POLL_INTERVAL_MS)
-          return () => {
-            cancelled = true
-            if (timer) clearTimeout(timer)
-          }
-        }, [tracking, active, call, onRefresh])
-
-        const lastRun = maintenance && maintenance.lastRun && typeof maintenance.lastRun === 'object'
-          ? maintenance.lastRun
-          : null
-        const lastRunCost = lastRun && lastRun.usage && lastRun.usage.costCny != null
-          ? lastRun.usage.costCny
-          : null
-        const lastRunText = lastRun
-          ? [
-              lastRun.runDate || '未知日期',
-              maintenanceRunLabel(lastRun.status),
-              lastRunCost != null ? formatMoney(lastRunCost) : '',
-              lastRun.model ? String(lastRun.model) : '',
-            ].filter(Boolean).join(' · ')
-          : '还没有运行记录'
-
-        return h(Card, {
-          title: '维护',
-          description: 'DSH Schedule 每天新建空会话触发：日记、RECENT、每周日 self/认识；成功结束后自动删除该会话。schedule 不可用时回退插件内定时器。',
-          badge: h(Badge, { tone: watching ? 'business' : enabled ? 'success' : 'idle' },
-            watching ? '运行中' : enabled ? '已开启' : '已关闭'),
-        },
-        !maintenance
-          ? h(Notice, { tone: 'warn' }, '暂时无法读取维护状态，请稍后刷新。')
-          : null,
-        maintenance
-          ? h('dl', { className: 'ta-facts' },
-              h(Fact, { label: '每日维护', value: enabled ? `开启 · 每天 ${maintenance.time || '23:00'}` : '已关闭' }),
-              h(Fact, {
-                label: '调度方式',
-                value: maintenance.scheduleMode === 'official' ? 'DSH Schedule（空会话）' : '插件内定时器（兜底）',
-              }),
-              h(Fact, { label: '当前', value: watching ? '运行中' : '空闲' }),
-              h(Fact, { label: '上次成功', value: maintenance.lastSuccessDate || '还没有成功记录' }),
-              h(Fact, {
-                label: '每周整理',
-                value: maintenance.weekly && maintenance.weekly.lastSuccessAnchor
-                  ? `最近 ${maintenance.weekly.lastSuccessAnchor} 已完成`
-                  : '还没整理过',
-              }),
-              h(Fact, { label: '上次运行', value: lastRunText }),
-              h(Fact, {
-                label: '上次尝试',
-                value: maintenance.lastAttemptAt ? formatDateTime(maintenance.lastAttemptAt) : '无',
-              }),
-              h(Fact, {
-                label: '下次重试',
-                value: maintenance.nextRetryAt ? formatDateTime(maintenance.nextRetryAt) : '无',
-              }),
-              h(Fact, { label: '连续失败', value: `${Number(maintenance.consecutiveFailures) || 0} 次` }))
-          : null,
-        tracking
-          ? h(Notice, { tone: 'info' }, '维护正在运行，正在每 2 秒检查进度…')
-          : null,
-        notice ? h(Notice, { tone: 'success' }, notice) : null,
-        error ? h(Notice, { tone: 'error' }, error) : null,
-        h('div', { className: 'ta-actions' },
-          h(ActionButton, {
-            variant: 'primary',
-            busy: starting || watching,
-            disabled: starting || watching || !maintenance,
-            onClick: () => runNow(false),
-          }, watching ? '运行中…' : starting ? '正在启动…' : '立即运行维护'),
-          h(ActionButton, {
-            busy: starting || watching,
-            disabled: starting || watching || !maintenance,
-            onClick: () => runNow(true),
-          }, '立即整理人物与自我'),
-          h('span', { className: 'ta-muted ta-actions-end' },
-            watching ? '运行中' : '手动运行不需要等 8 秒；强制整理会立即跑 self/认识 阶段')))
       }
 
       // --- 状态页 · 花销卡 ---
@@ -2570,13 +2886,14 @@ window.__ModuleLoader__.load({
       }
 
       function StatusPage({
-        status, statusState, integrations, active, call, onRetry, onRefresh,
+        status, statusState, integrations, active, config, call, alive, blocked, onRetry, onRefresh,
       }) {
+        const [proposalResource, reloadProposals] = useResource('/soul-proposals', call, alive)
         if (!status) {
           return h(LoadPlaceholder, {
             overline: 'STATUS',
             title: '状态',
-            description: 'TA 的只读运行状态。',
+            description: 'TA 的运行状态与回顾。',
             state: statusState,
             onRetry,
           })
@@ -2601,15 +2918,19 @@ window.__ModuleLoader__.load({
         const imBindings = im ? Number(im.dmBindings) || 0 : 0
         const imMode = im && im.mode === 'reduced' ? 'reduced' : 'owner'
         const hostImWarning = im && typeof im.warning === 'string' ? im.warning : ''
+        const proposalData = proposalResource.data
+        const proposalDataProposals = proposalData && Array.isArray(proposalData.proposals)
+          ? proposalData.proposals.filter(item => item && item.status === 'pending')
+          : []
         const imWarning = hostImWarning || (imBindings > 1
-          ? '检测到多个 IM 私聊绑定；已自动降级为 reduced（IM 不注入 self/RECENT/认识）'
+          ? '检测到多个 IM 私聊绑定；已自动降级为 reduced（IM 不注入对自己的理解、最近记着的事和对对方的认识）'
           : '')
 
         return h('div', { className: 'ta-page' },
           h(PageHeader, {
             overline: 'STATUS',
             title: '状态',
-            description: '四件套、维护与连接情况；除花销清零外，这里不改动任何内容。',
+            description: '运行状态与回顾；手动回顾会写日记和记忆文件，人设建议只读，其余不改动。',
           }),
           h(UsageCard, null),
           h('div', { className: 'ta-status-hero' },
@@ -2623,26 +2944,39 @@ window.__ModuleLoader__.load({
               info: item.info,
               fallback: '暂时无法读取这个文件的状态。',
             }))),
-          h(MaintenanceStatusCard, {
-            maintenance,
-            active: Boolean(active),
+          h(ReviewCard, {
+            status,
+            config,
             call,
-            onRefresh,
+            alive,
+            onRefreshStatus: onRefresh,
+          }),
+          h(SoulProposalsCard, {
+            resource: proposalResource,
+            pending: proposalDataProposals,
+            call,
+            alive,
+            blocked,
+            onCleared: reloadProposals,
           }),
           h('div', { className: 'ta-grid ta-grid--2' },
-            h(Card, { title: '连接', description: 'ReMe 和 IM 都是可选的。' },
-              h('div', { className: 'ta-status-line' },
-                h(Badge, { tone: remeTone(reme) }, describeRemeShort(reme)),
-                h('span', { className: 'ta-muted' }, (reme && reme.endpoint) || '地址未配置')),
-              h('div', { className: 'ta-status-line' },
-                h(Badge, { tone: imTone(im) }, describeImShort(im)),
-                h('span', { className: 'ta-muted' }, describeImSummary(im))),
-              h('dl', { className: 'ta-facts' },
-                h(Fact, { label: 'IM 绑定', value: `${imBindings} 个 · ${imMode}` }),
-                h(Fact, { label: '注入模式', value: describeImMode(imMode) })),
+            h(Card, { title: '连接', description: '长期记忆和 IM 是两条独立连接。' },
+              h('div', { className: 'ta-connect-block' },
+                h('strong', { className: 'ta-status-label' }, '长期记忆 ReMe'),
+                h('div', { className: 'ta-status-line' },
+                  h(Badge, { tone: remeTone(reme) }, describeRemeShort(reme)),
+                  h('span', { className: 'ta-muted' }, (reme && reme.endpoint) || '地址未配置'))),
+              h('div', { className: 'ta-connect-block' },
+                h('strong', { className: 'ta-status-label' }, 'IM Connect'),
+                h('div', { className: 'ta-status-line' },
+                  h(Badge, { tone: imTone(im) }, describeImConnectionShort(im)),
+                  h('span', { className: 'ta-muted' }, describeImSummary(im))),
+                h('dl', { className: 'ta-facts' },
+                  h(Fact, { label: 'IM 绑定', value: `${imBindings} 个 · ${imMode}` }),
+                  h(Fact, { label: '注入模式', value: describeImMode(imMode) }))),
               imWarning ? h(Notice, { tone: 'warn' }, imWarning) : null,
               imMode === 'reduced'
-                ? h(Notice, { tone: 'warn' }, '当前是 reduced 模式：IM 不注入 self/RECENT/认识，只注入 SOUL。')
+                ? h(Notice, { tone: 'warn' }, '当前是 reduced 模式：IM 只注入人格，不注入其余记忆。')
                 : null),
             h(Card, { title: '本地档案', description: 'TA 的人格、日记和本地文件。' },
               h('dl', { className: 'ta-facts' },
@@ -2668,7 +3002,7 @@ window.__ModuleLoader__.load({
                   label: '标记',
                   value: status.homeMarked === false ? '缺少 .ta-home（会自动补写）' : '正常',
                 }))),
-            h(Card, { title: '日记', description: '维护生成的日记，只读展示。' },
+            h(Card, { title: '日记', description: '回顾生成的日记，只读展示。' },
               h('dl', { className: 'ta-facts' },
                 h(Fact, { label: '篇数', value: `${diaryCount} 篇` }),
                 h(Fact, { label: '最新', value: generated.latestDiary || '尚无' })))))
@@ -2676,7 +3010,1454 @@ window.__ModuleLoader__.load({
 
       // ===== 9. 高级页 =====
 
-      function AdvancedPage({ config }) {
+      const TASK_STEP_ORDER = {
+        chat: ['user', 'heartbeat', 'say'],
+        review: ['emotion', 'recent', 'self', 'user'],
+        outing: ['given', 'random', 'deepen'],
+      }
+
+      const TASK_STEP_TITLES = {
+        chat: { user: '用户对话', heartbeat: '心跳', say: '主动消息' },
+        review: { emotion: '情绪整理', recent: '最近记着的事', self: '对自己的理解', user: '对对方的认识' },
+        outing: { given: '给定关键词', random: '随机候选', deepen: '深入' },
+      }
+
+      function stepOptionsFor(taskId, task) {
+        if (!task) return []
+        if (TASK_STEP_ORDER[taskId]) {
+          return TASK_STEP_ORDER[taskId]
+            .map(id => ({ id, title: TASK_STEP_TITLES[taskId]?.[id] ?? id }))
+        }
+        return (task.stages ?? []).map(stage => ({ id: stage.id, title: stage.title }))
+      }
+
+      function defaultStepFor(taskId, options) {
+        const preferred = taskId === 'review' ? 'recent' : (taskId === 'outing' ? 'given' : '')
+        return options.some(option => option.id === preferred) ? preferred : (options[0]?.id ?? '')
+      }
+
+      function stepPathsFor(taskId, step) {
+        if (taskId === 'review') {
+          return step === 'emotion' ? ['review.emotion'] : [`review.${step}.judgment`, `review.${step}.writing`]
+        }
+        if (taskId === 'diary') return ['diary']
+        if (taskId === 'workspace') return ['workspace.context', 'workspace.jurisdiction']
+        if (taskId === 'outing') return ['outing.context', `outing.${step}`]
+        if (taskId === 'chat') return step === 'user' ? ['chat'] : ['chat', `chat.${step}`]
+        return []
+      }
+
+      function materialKeyFor(taskId, step) {
+        if (taskId === 'review') return step === 'emotion' ? 'review.emotion' : `review.${step}`
+        if (taskId === 'diary') return 'diary'
+        if (taskId === 'outing') return 'outing'
+        return null
+      }
+
+      function kindLabel(kind) {
+        return ({
+          system: '系统', input: '输入', context: '上下文', scene: '场景', data: '数据',
+          contract: '契约', record: '记录', tools: '工具', waiting: '等待', notice: '提示',
+        })[kind] ?? '内容'
+      }
+
+      function promptDraftPayload(drafts) {
+        const review = {}
+        const outing = {}
+        for (const [key, value] of Object.entries(drafts ?? {})) {
+          const [kind, ...rest] = key.split(':')
+          const id = rest.join(':')
+          if (!id) continue
+          if (kind === 'review') review[id] = value.text
+          else if (kind === 'outing') outing[id] = value.text
+        }
+        return {
+          ...(Object.keys(review).length > 0 ? { review } : {}),
+          ...(Object.keys(outing).length > 0 ? { outing } : {}),
+        }
+      }
+
+      function TaskRecipeCard({
+        taskId, title, call, alive, homeReady, onDirtyChange, extra,
+      }) {
+        const [phase, setPhase] = React.useState('loading')
+        const [expanded, setExpanded] = React.useState(false)
+        const [error, setError] = React.useState('')
+        const [task, setTask] = React.useState(null)
+        const [composition, setComposition] = React.useState(null)
+        const [drafts, setDrafts] = React.useState({})
+        const [detail, setDetail] = React.useState(null)
+        const [materialDrafts, setMaterialDrafts] = React.useState({})
+        const [editor, setEditor] = React.useState({
+          phase: 'idle', key: '', title: '', kind: '', id: '',
+          text: '', baseText: '', revision: '', error: '', conflict: null,
+        })
+        const [preview, setPreview] = React.useState({ phase: 'idle', data: null, error: '', mode: '' })
+        const [completeOpen, setCompleteOpen] = React.useState(false)
+        const [rulesOpen, setRulesOpen] = React.useState(null)
+        const [sectionOpen, setSectionOpen] = React.useState({})
+        const [promptDrafts, setPromptDrafts] = React.useState({})
+        const [step, setStep] = React.useState('')
+        const [themeDraft, setThemeDraft] = React.useState('')
+        const [conflict, setConflict] = React.useState(null)
+        const [busy, setBusy] = React.useState('')
+        const [message, setMessage] = React.useState('')
+        const generation = React.useRef(0)
+        const previewRef = React.useRef(0)
+        const editorSeq = React.useRef(0)
+        const editorKeyRef = React.useRef('')
+        const saveSeq = React.useRef(0)
+        const loadStarted = React.useRef(false)
+
+        const materialEntries = React.useMemo(() => {
+          if (!detail) return []
+          const result = []
+          const seen = new Set()
+          for (const stage of detail.stages) {
+            if (!stage.materials || seen.has(stage.materials.key)) continue
+            seen.add(stage.materials.key)
+            result.push({ ...stage.materials, title: stage.materials.key === 'outing' ? '出门历史' : stage.title })
+          }
+          return result
+        }, [detail])
+
+        const materialMap = React.useMemo(() => Object.fromEntries(materialEntries.map(entry => [entry.key, entry])), [materialEntries])
+
+        const compDirty = Boolean(composition) && composition.paths.some(path => {
+          const draft = drafts[path.id]
+          if (!Array.isArray(draft)) return false
+          return draft.some(block => {
+            const original = path.blocks.find(item => item.id === block.id)
+            return !original || original.enabled !== block.enabled || original.order !== block.order
+          })
+        })
+        const materialDirty = Boolean(detail) && Object.entries(materialDrafts).some(([key, draft]) => {
+          const entry = materialMap[key]
+          return Boolean(entry) && JSON.stringify(draft) !== JSON.stringify(entry.profile)
+        })
+        const promptDirty = Object.values(promptDrafts).some(item => item.text !== item.baseText)
+        const themeDirty = Boolean(detail?.theme) && themeDraft !== (detail.theme.value ?? '')
+        const dirty = compDirty || materialDirty || promptDirty || themeDirty
+        const stepOptions = React.useMemo(() => stepOptionsFor(taskId, detail?.task), [taskId, detail])
+        const currentStep = step || defaultStepFor(taskId, stepOptions)
+
+        React.useEffect(() => {
+          onDirtyChange?.(dirty)
+          return () => onDirtyChange?.(false)
+        }, [dirty, onDirtyChange])
+
+        async function load({ keepDrafts = false } = {}) {
+          const token = ++generation.current
+          setPhase('loading')
+          setError('')
+          setPreview({ phase: 'idle', data: null, error: '', mode: '' })
+          try {
+            const [compositionData, detailData] = await Promise.all([
+              call(`/tasks/${encodeURIComponent(taskId)}/prompt-layout`, { timeoutMs: 15000 }),
+              call(`/tasks/${encodeURIComponent(taskId)}`, { timeoutMs: 15000 }),
+            ])
+            if (!alive.current || token !== generation.current) return
+            const next = {}
+            for (const path of compositionData.paths) {
+              next[path.id] = path.blocks.map(block => ({ ...block }))
+            }
+            const materialNext = {}
+            for (const stage of detailData.stages) {
+              if (stage.materials) materialNext[stage.materials.key] = { ...stage.materials.profile }
+            }
+            setTask(detailData.task)
+            setComposition(compositionData)
+            if (!keepDrafts) setDrafts(next)
+            setDetail(detailData)
+            if (!keepDrafts) {
+              setMaterialDrafts(materialNext)
+              const options = stepOptionsFor(taskId, detailData.task)
+              setStep(current => current || defaultStepFor(taskId, options))
+              setThemeDraft(detailData.theme?.value ?? '')
+            }
+            setPhase('ready')
+          } catch (cause) {
+            if (alive.current && token === generation.current) {
+              setPhase('failed')
+              setError(errorMessage(cause))
+            }
+          }
+        }
+
+        React.useEffect(() => {
+          if (!expanded || loadStarted.current) return
+          loadStarted.current = true
+          void load()
+        }, [expanded])
+
+        React.useEffect(() => {
+          if (expanded && phase === 'ready' && preview.phase === 'idle') {
+            void runPreview(currentStep)
+          }
+        }, [expanded, phase, preview.phase, currentStep, busy])
+
+        function pathBlocks(pathId) {
+          return [...(drafts[pathId] ?? [])].sort((left, right) => left.order - right.order)
+        }
+
+        function updateBlock(pathId, blockId, patch) {
+          setDrafts(current => ({
+            ...current,
+            [pathId]: (current[pathId] ?? []).map(block => block.id === blockId ? { ...block, ...patch } : block),
+          }))
+        }
+
+        function moveBlock(pathId, index, delta) {
+          setDrafts(current => {
+            const blocks = [...(current[pathId] ?? [])].sort((left, right) => left.order - right.order)
+            let target = index + delta
+            while (target >= 0 && target < blocks.length && blocks[target].locked) target += delta
+            if (target < 0 || target >= blocks.length || blocks[index].locked || blocks[target].locked) return current
+            const swapped = blocks.map(block => ({ ...block }))
+            const order = swapped[index].order
+            swapped[index].order = swapped[target].order
+            swapped[target].order = order
+            return { ...current, [pathId]: swapped }
+          })
+        }
+
+        async function persistComposition() {
+          if (!composition) return false
+          const paths = Object.fromEntries(Object.entries(drafts).map(([id, blocks]) => [
+            id,
+            blocks.map(block => ({ id: block.id, enabled: block.enabled, order: block.order })),
+          ]))
+          const saved = await call(`/tasks/${encodeURIComponent(taskId)}/prompt-layout`, {
+            method: 'PUT',
+            body: { revision: composition.revision, paths },
+            timeoutMs: 15000,
+          })
+          const next = {}
+          for (const path of saved.paths) next[path.id] = path.blocks.map(block => ({ ...block }))
+          setComposition(saved)
+          setDrafts(next)
+          return true
+        }
+
+        async function saveComposition() {
+          if (!composition || busy) return
+          setBusy('layout')
+          setMessage('')
+          setConflict(null)
+          try {
+            await persistComposition()
+            if (alive.current) { setMessage('设置已保存。'); setPreview({ phase: 'idle', data: null, error: '', mode: '' }) }
+          } catch (cause) {
+            if (alive.current) {
+              setMessage(errorMessage(cause))
+              if (cause?.code === 'TASK_PROMPT_LAYOUT_CONFLICT' || cause?.status === 409) {
+                await load({ keepDrafts: true })
+                if (alive.current) {
+                  setMessage('提示词组成已被其他任务或页面修改。你的草稿仍然保留。')
+                  setConflict({
+                    kind: 'layout',
+                    message: '服务器上的提示词组成版本已更新。你的勾选/排序草稿仍然保留；可以继续保存覆盖，或载入服务器版本。',
+                  })
+                }
+              }
+            }
+          } finally {
+            if (alive.current) setBusy('')
+          }
+        }
+
+        async function resetComposition() {
+          if (!composition || busy) return
+          if (!window.confirm('恢复默认设置会覆盖当前内容项的选择与顺序，继续？')) return
+          setBusy('layout')
+          setMessage('')
+          setConflict(null)
+          try {
+            const reset = await call(`/tasks/${encodeURIComponent(taskId)}/prompt-layout/reset`, {
+              method: 'POST',
+              body: { revision: composition.revision },
+              timeoutMs: 15000,
+            })
+            const next = {}
+            for (const path of reset.paths) next[path.id] = path.blocks.map(block => ({ ...block }))
+            setComposition(reset)
+            setDrafts(next)
+            if (alive.current) { setMessage('已恢复默认设置。'); setPreview({ phase: 'idle', data: null, error: '', mode: '' }) }
+          } catch (cause) {
+            if (alive.current) {
+              setMessage(errorMessage(cause))
+              if (cause?.code === 'TASK_PROMPT_LAYOUT_CONFLICT' || cause?.status === 409) {
+                await load({ keepDrafts: true })
+                if (alive.current) {
+                  setMessage('提示词组成已被其他任务或页面修改。你的草稿仍然保留。')
+                  setConflict({
+                    kind: 'layout',
+                    message: '服务器上的提示词组成版本已更新。你的勾选/排序草稿仍然保留；可以继续保存覆盖，或载入服务器版本。',
+                  })
+                }
+              }
+            }
+          } finally {
+            if (alive.current) setBusy('')
+          }
+        }
+
+        function updateMaterial(key, patch) {
+          setMaterialDrafts(current => ({ ...current, [key]: { ...(current[key] ?? {}), ...patch } }))
+        }
+
+        async function saveMaterial(key) {
+          if (!detail || busy) return
+          setBusy(`material:${key}`)
+          setMessage('')
+          setConflict(null)
+          try {
+            const saved = await call(`/tasks/profiles/${encodeURIComponent(key)}`, {
+              method: 'PUT',
+              body: { revision: detail.profileRevision, profile: materialDrafts[key] },
+              timeoutMs: 15000,
+            })
+            setMaterialDrafts(current => ({ ...current, [key]: { ...saved.profile } }))
+            setDetail(current => {
+              if (!current) return current
+              const stages = current.stages.map(stage => stage.materials?.key === key
+                ? { ...stage, materials: { ...stage.materials, ...saved } }
+                : stage)
+              return { ...current, profileRevision: saved.revision, stages }
+            })
+            if (alive.current) { setMessage('素材方案已保存。'); setPreview({ phase: 'idle', data: null, error: '', mode: '' }) }
+          } catch (cause) {
+            if (alive.current) {
+              setMessage(errorMessage(cause))
+              if (cause?.code === 'TASK_PROFILE_CONFLICT' || cause?.status === 409) {
+                await load({ keepDrafts: true })
+                if (alive.current) {
+                  setMessage('素材方案已被其他页面修改。你的草稿仍然保留。')
+                  setConflict({
+                    kind: 'material',
+                    message: '服务器上的素材方案已更新。你的草稿仍然保留；可以继续保存覆盖，或载入服务器版本。',
+                  })
+                }
+              }
+            }
+          } finally {
+            if (alive.current) setBusy('')
+          }
+        }
+
+        async function resetMaterial(key) {
+          if (!detail || busy) return
+          setBusy(`material:${key}`)
+          setMessage('')
+          setConflict(null)
+          try {
+            const reset = await call(`/tasks/profiles/${encodeURIComponent(key)}/reset`, {
+              method: 'POST',
+              body: { revision: detail.profileRevision },
+              timeoutMs: 15000,
+            })
+            setMaterialDrafts(current => ({ ...current, [key]: { ...reset.profile } }))
+            setDetail(current => {
+              if (!current) return current
+              const stages = current.stages.map(stage => stage.materials?.key === key
+                ? { ...stage, materials: { ...stage.materials, ...reset } }
+                : stage)
+              return { ...current, profileRevision: reset.revision, stages }
+            })
+            if (alive.current) {
+              setMessage('已恢复默认素材方案。')
+              setPreview({ phase: 'idle', data: null, error: '', mode: '' })
+            }
+          } catch (cause) {
+            if (alive.current) {
+              setMessage(errorMessage(cause))
+              if (cause?.code === 'TASK_PROFILE_CONFLICT' || cause?.status === 409) {
+                await load({ keepDrafts: true })
+                if (alive.current) {
+                  setMessage('素材方案已被其他页面修改。')
+                  setConflict({
+                    kind: 'material',
+                    message: '服务器上的素材方案已更新。可以载入服务器版本，或继续编辑后重试。',
+                  })
+                }
+              }
+            }
+          } finally {
+            if (alive.current) setBusy('')
+          }
+        }
+
+        async function runPreview(nextStep = currentStep) {
+          if (busy) return
+          const pathStep = nextStep || currentStep
+          const draft = {}
+          if (compDirty) {
+            draft.paths = Object.fromEntries(Object.entries(drafts).map(([id, blocks]) => [
+              id,
+              blocks.map(block => ({ id: block.id, enabled: block.enabled, order: block.order })),
+            ]))
+          }
+          if (materialDirty) draft.profiles = materialDrafts
+          if (promptDirty) draft.prompts = promptDraftPayload(promptDrafts)
+          if (themeDirty) draft.theme = themeDraft
+          const hasDraft = Object.keys(draft).length > 0
+          const token = ++previewRef.current
+          setBusy(`preview:${pathStep}`)
+          setPreview({ phase: 'loading', data: null, error: '', mode: pathStep })
+          try {
+            const data = await call(`/tasks/${encodeURIComponent(taskId)}/preview`, {
+              method: 'POST',
+              body: { step: pathStep || undefined, ...(hasDraft ? { draft } : {}) },
+              timeoutMs: 30000,
+            })
+            if (alive.current && token === previewRef.current) {
+              setPreview({ phase: 'ready', data, error: '', mode: pathStep })
+              if (hasDraft) setMessage('当前完整提示词使用未保存草稿；保存后才会影响下一次运行。')
+            }
+          } catch (cause) {
+            if (alive.current && token === previewRef.current) {
+              setPreview({ phase: 'failed', data: null, error: errorMessage(cause), mode: pathStep })
+            }
+          } finally {
+            if (alive.current) setBusy('')
+          }
+        }
+
+        async function loadServerVersion(kind) {
+          if (busy) return
+          setBusy(`server:${kind}`)
+          try {
+            if (kind === 'layout') {
+              const latest = await call(`/tasks/${encodeURIComponent(taskId)}/prompt-layout`, { timeoutMs: 15000 })
+              const next = {}
+              for (const path of latest.paths) next[path.id] = path.blocks.map(block => ({ ...block }))
+              if (!alive.current) return
+              setComposition(latest)
+              setDrafts(next)
+              setPreview({ phase: 'idle', data: null, error: '', mode: '' })
+              setMessage('已载入服务器上的提示词组成；本地勾选/排序草稿已丢弃。')
+            } else if (kind === 'material') {
+              const latest = await call(`/tasks/${encodeURIComponent(taskId)}`, { timeoutMs: 15000 })
+              const next = {}
+              for (const stage of latest.stages) {
+                if (stage.materials) next[stage.materials.key] = { ...stage.materials.profile }
+              }
+              if (!alive.current) return
+              setDetail(latest)
+              setMaterialDrafts(next)
+              setPreview({ phase: 'idle', data: null, error: '', mode: '' })
+              setMessage('已载入服务器上的素材方案；本地草稿已丢弃。')
+            }
+            setConflict(null)
+          } catch (cause) {
+            if (alive.current) setMessage(errorMessage(cause))
+          } finally {
+            if (alive.current) setBusy('')
+          }
+        }
+
+        async function saveTheme() {
+          if (busy) return
+          setBusy('theme')
+          setMessage('')
+          try {
+            const saved = await call('/outing/today', {
+              method: 'PUT',
+              body: { keyword: themeDraft },
+              timeoutMs: 15000,
+            })
+            if (!alive.current) return
+            setThemeTouched(false)
+            setDetail(current => (current
+              ? { ...current, theme: { ...(current.theme ?? {}), value: saved.keyword ?? '' } }
+              : current))
+            setMessage('下一次出门主题已保存。')
+            setPreview({ phase: 'idle', data: null, error: '', mode: '' })
+          } catch (cause) {
+            if (alive.current) setMessage(errorMessage(cause))
+          } finally {
+            if (alive.current) setBusy('')
+          }
+        }
+
+
+        function promptTarget(pathId, blockId) {
+          if (pathId === 'review.emotion' && blockId === 'system') {
+            return { kind: 'review', id: 'system.emotion' }
+          }
+          if (pathId === 'diary' && blockId === 'system') {
+            return { kind: 'review', id: 'system.diary' }
+          }
+          const review = /^review\.(recent|self|user)\.(judgment|writing)$/.exec(pathId)
+          if (review) {
+            const [, target, phase] = review
+            if (blockId === 'system') return { kind: 'review', id: `system.${phase}` }
+            if (blockId === 'criteria' && phase === 'judgment') {
+              return { kind: 'review', id: `target.${target}.criteria` }
+            }
+            if (blockId === 'context' && phase === 'writing') {
+              return { kind: 'review', id: `target.${target}.context` }
+            }
+          }
+          if (pathId === 'diary' && (blockId === 'criteria' || blockId === 'context')) {
+            return { kind: 'review', id: `target.diary.${blockId}` }
+          }
+          if (blockId === 'scene') {
+            const sceneId = {
+              'workspace.jurisdiction': 'scene.jurisdiction',
+              'outing.deepen': 'scene.deepen',
+              'outing.given': 'scene.explore.given',
+              'outing.random': 'scene.explore.random',
+            }[pathId]
+            if (sceneId) return { kind: 'outing', id: sceneId }
+          }
+          if (blockId === 'record' && pathId.startsWith('outing.')) {
+            return { kind: 'outing', id: 'record.guidance' }
+          }
+          if (blockId === 'record' && pathId === 'workspace.jurisdiction') {
+            return { kind: 'outing', id: 'record.guidance' }
+          }
+          return null
+        }
+
+        function editorKey(pathId, blockId) {
+          return `${pathId}:${blockId}`
+        }
+
+        async function readPromptTarget(target) {
+          let data
+          if (target.kind === 'soul') {
+            data = await call('/persona', { timeoutMs: 15000 })
+          } else if (target.kind === 'address') {
+            data = await call('/settings/address', { timeoutMs: 15000 })
+          } else if (target.kind === 'review') {
+            data = await call(`/prompts/review/${encodeURIComponent(target.id)}`, { timeoutMs: 15000 })
+          } else {
+            data = await call(`/prompts/outing/${encodeURIComponent(target.id)}`, { timeoutMs: 15000 })
+          }
+          const text = target.kind === 'soul'
+            ? String(data?.soul ?? '')
+            : (target.kind === 'address' ? String(data?.addressAs ?? '') : String(data?.text ?? ''))
+          return { text, revision: String(data?.revision ?? '') }
+        }
+
+        async function writePromptTarget(target, text, revision) {
+          if (target.kind === 'soul') {
+            await call('/persona', {
+              method: 'PUT',
+              body: { field: 'soul', content: text, revision },
+              timeoutMs: 15000,
+            })
+          } else if (target.kind === 'address') {
+            await call('/settings/address', {
+              method: 'PUT',
+              body: { addressAs: text },
+              timeoutMs: 15000,
+            })
+          } else if (target.kind === 'review') {
+            await call(`/prompts/review/${encodeURIComponent(target.id)}`, {
+              method: 'PUT',
+              body: { text, revision },
+              timeoutMs: 15000,
+            })
+          } else {
+            await call(`/prompts/outing/${encodeURIComponent(target.id)}`, {
+              method: 'PUT',
+              body: { text, revision },
+              timeoutMs: 15000,
+            })
+          }
+        }
+
+        function closeEditor({ discard = true } = {}) {
+          editorSeq.current += 1
+          saveSeq.current += 1
+          editorKeyRef.current = ''
+          if (discard && editor.key) {
+            setPromptDrafts(current => {
+              if (!Object.hasOwn(current, editor.key)) return current
+              const next = { ...current }
+              delete next[editor.key]
+              return next
+            })
+          }
+          setEditor({
+            phase: 'idle', key: '', title: '', kind: '', id: '',
+            text: '', baseText: '', revision: '', error: '', conflict: null,
+          })
+        }
+
+        function updateEditorText(value) {
+          if (editor.phase === 'ready') {
+            setPromptDrafts(current => ({
+              ...current,
+              [editor.key]: { text: value, baseText: editor.baseText, title: editor.title },
+            }))
+          }
+          setEditor(current => ({ ...current, text: value }))
+        }
+
+        async function openEditor(pathId, block) {
+          if (busy) return
+          const target = promptTarget(pathId, block.id)
+          if (!target) return
+          const key = editorKey(pathId, block.id)
+          const promptKey = `${target.kind}:${target.id}`
+          const existing = promptDrafts[promptKey]
+          const seq = ++editorSeq.current
+          saveSeq.current += 1
+          editorKeyRef.current = key
+          setEditor({
+            phase: 'loading', key, title: block.title, kind: target.kind, id: target.id,
+            text: existing?.text ?? '', baseText: existing?.baseText ?? '', revision: '',
+            error: '', conflict: null,
+          })
+          try {
+            const latest = await readPromptTarget(target)
+            if (!alive.current || seq !== editorSeq.current) return
+            const conflict = existing && existing.baseText !== latest.text
+              ? { serverText: latest.text, serverRevision: latest.revision }
+              : null
+            setEditor({
+              phase: 'ready',
+              key,
+              title: block.title,
+              kind: target.kind,
+              id: target.id,
+              text: existing?.text ?? latest.text,
+              baseText: latest.text,
+              revision: latest.revision,
+              error: '',
+              conflict,
+            })
+          } catch (cause) {
+            if (alive.current && seq === editorSeq.current) {
+              setEditor(current => ({ ...current, phase: 'failed', error: errorMessage(cause) }))
+            }
+          }
+        }
+
+        async function saveEditor() {
+          if (editor.phase !== 'ready' || busy) return
+          const snapshot = { ...editor }
+          const promptKey = `${snapshot.kind}:${snapshot.id}`
+          const seq = ++saveSeq.current
+          setBusy('editor')
+          setEditor(current => ({ ...current, error: '', conflict: current.conflict }))
+          try {
+            await writePromptTarget(snapshot, snapshot.text, snapshot.revision)
+            if (!alive.current || seq !== saveSeq.current) return
+            setPromptDrafts(current => {
+              if (!Object.hasOwn(current, promptKey)) return current
+              const next = { ...current }
+              delete next[promptKey]
+              return next
+            })
+            if (editorKeyRef.current === snapshot.key) {
+              editorKeyRef.current = ''
+              editorSeq.current += 1
+              setEditor({
+                phase: 'idle', key: '', title: '', kind: '', id: '',
+                text: '', baseText: '', revision: '', error: '', conflict: null,
+              })
+            }
+            setMessage('已保存。')
+            setPreview({ phase: 'idle', data: null, error: '', mode: '' })
+          } catch (cause) {
+            if (!alive.current || seq !== saveSeq.current) return
+            if (cause?.status === 409 || /CONFLICT/.test(String(cause?.code ?? ''))) {
+              try {
+                const latest = await readPromptTarget({ kind: snapshot.kind, id: snapshot.id })
+                if (!alive.current || seq !== saveSeq.current) return
+                setEditor(current => (current.key === snapshot.key
+                  ? {
+                      ...current,
+                      error: '服务器内容已更新。你的草稿仍然保留；请选择保留我的或改用服务器版本。',
+                      conflict: { serverText: latest.text, serverRevision: latest.revision },
+                    }
+                  : current))
+              } catch (readCause) {
+                if (alive.current) {
+                  setEditor(current => (current.key === snapshot.key
+                    ? { ...current, error: errorMessage(readCause) }
+                    : current))
+                }
+              }
+            } else {
+              setEditor(current => (current.key === snapshot.key
+                ? { ...current, error: errorMessage(cause) }
+                : current))
+            }
+          } finally {
+            if (alive.current) setBusy('')
+          }
+        }
+
+        function roleLabel(role) {
+          return ({
+            system: '系统', input: '输入', user: '用户/情境', tools: '工具',
+            contract: '契约', waiting: '等待', notice: '提示',
+          })[role] ?? '内容'
+        }
+
+        function renderInlineEditor(key) {
+          if (editor.key !== key) return null
+          if (editor.phase === 'loading') {
+            return h('div', { className: 'ta-task-block-detail' }, h('p', { className: 'ta-hint' }, '正在读取…'))
+          }
+          if (editor.phase === 'failed') {
+            return h('div', { className: 'ta-task-block-detail' },
+              h('p', { className: 'ta-task-warning' }, editor.error || '读取失败'),
+              h('button', {
+                type: 'button', className: 'ta-btn',
+                onClick: () => closeEditor(),
+              }, '关闭'))
+          }
+          if (editor.phase !== 'ready') return null
+          return h('div', { className: 'ta-task-block-detail' },
+            editor.kind === 'address'
+              ? h('input', {
+                  className: 'ta-input',
+                  value: editor.text,
+                  maxLength: 40,
+                  disabled: Boolean(busy),
+                  onChange: event => updateEditorText(event.target.value),
+                })
+              : h('textarea', {
+                  className: 'ta-textarea',
+                  rows: editor.kind === 'soul' ? 12 : 6,
+                  value: editor.text,
+                  disabled: Boolean(busy),
+                  onChange: event => updateEditorText(event.target.value),
+                }),
+            editor.error ? h('p', { className: 'ta-task-warning' }, editor.error) : null,
+            editor.conflict
+              ? h('div', { className: 'ta-task-conflict' },
+                  h('p', { className: 'ta-hint' }, '服务器上的最新内容：'),
+                  h('pre', { className: 'ta-task-pre' }, editor.conflict.serverText),
+                  h('div', { className: 'ta-task-actions' },
+                    h('button', {
+                      type: 'button', className: 'ta-btn',
+                      onClick: () => setEditor(current => ({
+                        ...current,
+                        revision: current.conflict.serverRevision,
+                        conflict: null,
+                        error: '已采用最新版本号；再次保存会写入你的草稿。',
+                      })),
+                    }, '保留我的'),
+                    h('button', {
+                      type: 'button', className: 'ta-btn',
+                      onClick: () => {
+                        setPromptDrafts(current => {
+                          const next = { ...current }
+                          delete next[editor.key]
+                          return next
+                        })
+                        setEditor(current => ({
+                          ...current,
+                          text: current.conflict.serverText,
+                          baseText: current.conflict.serverText,
+                          revision: current.conflict.serverRevision,
+                          conflict: null,
+                          error: '',
+                        }))
+                      },
+                    }, '改用服务器版本')))
+              : null,
+            h('div', { className: 'ta-task-actions' },
+              h('button', {
+                type: 'button', className: 'ta-btn ta-btn--primary',
+                disabled: Boolean(busy),
+                onClick: () => { void saveEditor() },
+              }, busy === 'editor' ? '保存中…' : '保存'),
+              h('button', {
+                type: 'button', className: 'ta-btn',
+                disabled: Boolean(busy),
+                onClick: () => closeEditor(),
+              }, '取消')))
+        }
+
+        function renderBlock(path, block, index) {
+          const key = editorKey(path.id, block.id)
+          const editable = Boolean(promptTarget(path.id, block.id))
+          const draft = promptDrafts[key]
+          const hasDraft = Boolean(draft) && draft.text !== draft.baseText
+          return h('div', { className: `ta-task-block${block.locked ? ' is-locked' : ''}`, key: `${path.id}:${block.id}` },
+            h('div', { className: 'ta-task-block-main' },
+              h('label', { className: 'ta-task-block-check' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: block.enabled,
+                  disabled: block.locked || Boolean(busy),
+                  onChange: event => updateBlock(path.id, block.id, { enabled: event.target.checked }),
+                }),
+                h('span', { className: 'ta-task-block-title' }, block.title),
+                hasDraft ? h('span', { className: 'ta-task-draft-badge' }, '草稿') : null),
+              h('span', { className: 'ta-task-block-role' },
+                `${roleLabel(block.role)}${block.locked ? ' · 锁' : ''}`),
+              h('div', { className: 'ta-task-block-actions' },
+                h('button', {
+                  type: 'button', className: 'ta-task-icon-btn', 'aria-label': '上移',
+                  disabled: block.locked || Boolean(busy), onClick: () => moveBlock(path.id, index, -1),
+                }, '↑'),
+                h('button', {
+                  type: 'button', className: 'ta-task-icon-btn', 'aria-label': '下移',
+                  disabled: block.locked || Boolean(busy), onClick: () => moveBlock(path.id, index, 1),
+                }, '↓'),
+                editable
+                  ? h('button', {
+                      type: 'button', className: 'ta-task-edit',
+                      disabled: Boolean(busy),
+                      onClick: () => { void openEditor(path.id, block) },
+                    }, '编辑')
+                  : h('span', { className: 'ta-task-edit-slot', 'aria-hidden': true }))),
+            renderInlineEditor(key))
+        }
+
+        function renderPath(path) {
+          const blocks = pathBlocks(path.id)
+          const enabled = blocks.filter(block => block.enabled).length
+          return h('div', { className: 'ta-task-recipe-path', key: path.id },
+            h('div', { className: 'ta-task-recipe-path-head' },
+              h('span', { className: 'ta-task-recipe-path-title' }, path.title),
+              h('span', { className: 'ta-hint' }, `${enabled}/${blocks.length} 块`)),
+            h('div', { className: 'ta-task-block-list' }, blocks.map((block, index) => renderBlock(path, block, index))))
+        }
+
+        function materialFields(entry) {
+          const key = entry.key
+          const profile = materialDrafts[key] ?? entry.profile
+          if (key === 'outing') return null
+          return h('div', { className: 'ta-task-types' },
+            [
+              ['chat', '聊天'], ['outing', '出门'], ['note', '笔记'],
+              ['diary', '日记'], ['appraisal', '情绪'],
+            ].map(([id, label]) => h('label', { key: id, className: 'ta-task-check' },
+              h('input', {
+                type: 'checkbox',
+                checked: Array.isArray(profile.types) && profile.types.includes(id),
+                disabled: Boolean(busy),
+                onChange: event => {
+                  const next = new Set(Array.isArray(profile.types) ? profile.types : [])
+                  if (event.target.checked) next.add(id)
+                  else next.delete(id)
+                  updateMaterial(key, { types: [...next] })
+                },
+              }),
+              label)))
+        }
+
+        function renderMaterial(entry) {
+          if (!entry) return null
+          const key = entry.key
+          if (key === 'outing') return null
+          return h('div', { className: 'ta-task-material', key: `material:${key}` },
+            h('div', { className: 'ta-task-section-head' },
+              h('span', { className: 'ta-task-section-title' }, `素材 · ${entry.title}`),
+              h('span', { className: `ta-prompt-state${entry.isCustom ? ' is-custom' : ''}` },
+                entry.isCustom ? '已修改' : '默认')),
+            materialFields(entry),
+            h('div', { className: 'ta-task-actions' },
+              h('button', {
+                type: 'button', className: 'ta-btn ta-btn--primary',
+                disabled: Boolean(busy),
+                onClick: () => { void saveMaterial(key) },
+              }, busy === `material:${key}` ? '保存中…' : '保存素材')))
+        }
+
+        function previewSection(item) {
+          const empty = item.empty === true || !String(item.text ?? '').trim()
+          const open = Object.prototype.hasOwnProperty.call(sectionOpen, item.id)
+            ? sectionOpen[item.id]
+            : Boolean(item.editable)
+          return h('details', {
+            className: 'ta-task-preview-section',
+            key: item.id,
+            open,
+            onToggle: event => {
+              const next = event.currentTarget.open
+              setSectionOpen(current => (current[item.id] === next ? current : { ...current, [item.id]: next }))
+            },
+          },
+          h('summary', { className: 'ta-task-preview-head' },
+            h('span', null, item.title),
+            h('span', { className: 'ta-task-role' },
+              `${roleLabel(item.role)}${item.kind ? ` · ${kindLabel(item.kind)}` : ''}${item.source ? ` · ${item.source}` : ''}${empty ? ' · 空' : ''}`)),
+          empty
+            ? h('p', { className: 'ta-task-empty' }, '（空）')
+            : h('pre', { className: 'ta-task-pre' }, item.text))
+        }
+
+        function renderPreview(data) {
+          const stage = (data.stages ?? [])[0] ?? null
+          return h('div', { className: 'ta-task-preview' },
+            h('div', { className: 'ta-task-preview-bar' },
+              h('button', {
+                type: 'button', className: 'ta-btn',
+                disabled: Boolean(busy),
+                onClick: () => { void runPreview(currentStep) },
+              }, busy?.startsWith('preview:') ? '拼装中…' : '刷新')),
+            dirty
+              ? h('p', { className: 'ta-hint' }, '有未保存草稿；点「刷新」会用当前草稿重新拼装，不会保存。')
+              : null,
+            data.mode === 'current'
+              ? h('p', { className: 'ta-hint' }, '这是当前快照下该条调用路径的完整提示词；不代表已经调用模型。')
+              : null,
+            (data.warnings ?? []).map(warning => h('p', { className: 'ta-task-warning', key: warning }, warning)),
+            (data.omissions ?? []).map(item => h('p', { className: 'ta-hint', key: item }, `未展示：${item}`)),
+            h('div', { className: 'ta-task-sections' }, (data.sections ?? []).map(previewSection)),
+            stage ? h('div', { className: 'ta-task-stage', key: stage.id },
+              h('div', { className: 'ta-task-stage-head' },
+                h('span', { className: 'ta-task-stage-title' }, stage.title),
+                h('span', { className: 'ta-hint' },
+                  [
+                    stage.kind === 'judgment-writing' ? '判断 → 写作' : (stage.optional === 'weekly' ? '每周整理' : (stage.optional ? '可选阶段' : '单阶段')),
+                    stage.status === 'skipped' ? `不运行：${stage.reason === 'no-evidence' ? '没有证据进入请求' : stage.reason}` : '',
+                    stage.status === 'waiting' ? '等待上一步' : '',
+                  ].filter(Boolean).join(' · '))),
+              stage.selectedMaterials?.length
+                ? h('p', { className: 'ta-hint' },
+                    `本次素材：${stage.selectedMaterials.map(item => `${item.kind}${item.date ? ` ${item.date}` : ''}`).join('、')}`)
+                : null,
+              (stage.sections ?? []).map(previewSection))
+              : null)
+        }
+
+        function renderRules(rules) {
+          if (!rules) return null
+          const editable = (rules.path ?? []).some(item => item.editable)
+          return h('details', {
+            className: 'ta-task-rules',
+            open: rulesOpen === null ? editable : rulesOpen,
+            onToggle: event => setRulesOpen(event.currentTarget.open),
+          },
+            h('summary', null,
+              h('span', { className: 'ta-task-section-title' }, '任务规则'),
+              h('span', { className: 'ta-hint' }, `${rules.kind === 'direct' ? '直调模型' : 'Ta 会话'}${editable ? ' · 可编辑' : ''}`)),
+            h('div', { className: 'ta-task-rule-body' },
+              h('details', { className: 'ta-task-rule-fixed' },
+                h('summary', null, '公共规则（固定）'),
+                h('pre', { className: 'ta-task-pre' }, String(rules.common?.text ?? '').replace(/^# 任务规则\s*\n+/, ''))),
+              (rules.path ?? []).map(item => h('div', { className: 'ta-task-rule-item', key: item.id },
+                h('div', { className: 'ta-task-section-head' },
+                  h('span', { className: 'ta-task-section-title' }, item.title),
+                  h('span', { className: 'ta-hint' }, item.editable ? '可编辑' : '固定')),
+                h('pre', { className: 'ta-task-pre' }, item.text)))))
+        }
+
+        function renderContent() {
+          if (!expanded) {
+            return h('div', { className: 'ta-task-collapsed' },
+              h('p', { className: 'ta-hint' }, '默认提示词组成已准备好。展开后可以勾选、排序内容项，并查看完整提示词。'),
+              h('button', {
+                type: 'button', className: 'ta-btn ta-btn--primary',
+                onClick: () => setExpanded(true),
+              }, '展开设置'))
+          }
+          if (phase === 'loading') return h('p', { className: 'ta-muted' }, '正在读取提示词组成…')
+          if (phase === 'failed') {
+            return h(Notice, {
+              tone: 'warn',
+              action: h('button', {
+                type: 'button', className: 'ta-btn',
+                onClick: () => { loadStarted.current = true; void load() },
+              }, '重试'),
+            }, error)
+          }
+          if (!composition || !detail || !task) return null
+          const paths = composition.paths
+          const pathById = Object.fromEntries(paths.map(path => [path.id, path]))
+          const seenMaterials = new Set()
+          const materialFor = key => {
+            if (!key || seenMaterials.has(key)) return null
+            const entry = materialMap[key]
+            if (!entry) return null
+            seenMaterials.add(key)
+            return renderMaterial(entry)
+          }
+          let body
+          if (taskId === 'review') {
+            if (currentStep === 'emotion') {
+              body = [
+                pathById['review.emotion'] ? renderPath(pathById['review.emotion']) : null,
+                materialFor('review.emotion'),
+              ]
+            } else {
+              body = [
+                pathById[`review.${currentStep}.judgment`] ? renderPath(pathById[`review.${currentStep}.judgment`]) : null,
+                pathById[`review.${currentStep}.writing`] ? renderPath(pathById[`review.${currentStep}.writing`]) : null,
+                materialFor(`review.${currentStep}`),
+              ]
+            }
+          } else {
+            body = stepPathsFor(taskId, currentStep)
+              .map(id => (pathById[id] ? renderPath(pathById[id]) : null))
+            body.push(materialFor(materialKeyFor(taskId, currentStep)))
+          }
+          body = body.filter(Boolean)
+          return h('div', { className: 'ta-task-recipe' },
+            h('div', { className: 'ta-task-recipe-top' },
+              h('button', {
+                type: 'button', className: 'ta-btn ta-btn--ghost',
+                onClick: () => {
+                  if (dirty && !window.confirm('当前任务设置未保存，收起后仍会保留；确定收起？')) return
+                  setExpanded(false)
+                },
+              }, '收起设置')),
+            h('p', { className: 'ta-hint' }, task.description),
+            h('div', { className: 'ta-task-meta' },
+              h('span', null, `触发：${task.trigger}`),
+              h('span', null, `执行：${task.executor === 'ta-session' ? 'Ta 会话' : '直调模型'}`)),
+            (task.modes ?? []).length > 0
+              ? h('div', { className: 'ta-task-stages' }, task.modes.map(mode => h('span', { className: 'ta-task-chip', key: mode.id }, mode.title)))
+              : null,
+            extra ? h('div', { className: 'ta-task-extra' }, extra) : null,
+            stepOptions.length > 1
+              ? h('div', { className: 'ta-task-steps' },
+                  h('span', { className: 'ta-task-steps-label' }, '查看哪条调用路径'),
+                  stepOptions.map(option => h('button', {
+                    type: 'button',
+                    key: option.id,
+                    className: `ta-task-chip${option.id === currentStep ? ' is-active' : ''}`,
+                    onClick: () => {
+                      if (option.id === currentStep) return
+                      setStep(option.id)
+                      setPreview({ phase: 'idle', data: null, error: '', mode: '' })
+                    },
+                  }, option.title)))
+              : null,
+            taskId === 'outing' && currentStep === 'given'
+              ? h('div', { className: 'ta-task-theme' },
+                  h('label', { className: 'ta-task-section-title' }, '下一次出门主题'),
+                  h('input', {
+                    className: 'ta-input',
+                    value: themeDraft,
+                    maxLength: 200,
+                    disabled: Boolean(busy),
+                    placeholder: '例如：海边植物',
+                    onChange: event => {
+                      setThemeDraft(event.target.value)
+                      setPreview({ phase: 'idle', data: null, error: '', mode: '' })
+                    },
+                  }),
+                  h('p', { className: 'ta-hint' }, '只用于“给定关键词”这一次出门；主题草稿会进入完整提示词，保存后才影响下一次运行。'),
+                  h('div', { className: 'ta-task-actions' },
+                    h('button', {
+                      type: 'button', className: 'ta-btn ta-btn--primary',
+                      disabled: Boolean(busy),
+                      onClick: () => { void saveTheme() },
+                    }, busy === 'theme' ? '保存中…' : '保存主题'),
+                    h('button', {
+                      type: 'button', className: 'ta-btn',
+                      disabled: Boolean(busy),
+                      onClick: () => {
+                        setThemeDraft(detail?.theme?.value ?? '')
+                        setPreview({ phase: 'idle', data: null, error: '', mode: '' })
+                      },
+                    }, '恢复当前值')))
+              : null,
+            h('div', { className: 'ta-task-section-head' },
+              h('span', { className: 'ta-task-section-title' }, '提示词组成'),
+              h('span', { className: 'ta-hint' }, '勾选与排序会决定完整提示词的内容')),
+            h('div', { className: 'ta-task-recipe-paths' }, body),
+            renderRules(preview.data?.rules),
+            conflict
+              ? h('div', { className: 'ta-task-conflict' },
+                  h('p', { className: 'ta-hint' }, conflict.message),
+                  h('div', { className: 'ta-task-actions' },
+                    h('button', {
+                      type: 'button', className: 'ta-btn',
+                      disabled: Boolean(busy),
+                      onClick: () => { void loadServerVersion(conflict.kind) },
+                    }, '载入服务器版本'),
+                    h('button', {
+                      type: 'button', className: 'ta-btn',
+                      onClick: () => setConflict(null),
+                    }, '保留我的草稿')))
+              : null,
+            h('div', { className: 'ta-task-actions' },
+              h('button', {
+                type: 'button', className: 'ta-btn ta-btn--primary',
+                disabled: Boolean(busy) || !compDirty,
+                onClick: () => { void saveComposition() },
+              }, busy === 'layout' ? '保存中…' : '保存设置'),
+              h('button', {
+                type: 'button', className: 'ta-btn',
+                disabled: Boolean(busy),
+                onClick: () => { void resetComposition() },
+              }, '恢复默认设置')),
+            message ? h('p', { className: 'ta-task-message' }, message) : null,
+            preview.phase === 'loading' ? h('p', { className: 'ta-muted' }, '正在拼装完整提示词…') : null,
+            preview.phase === 'failed'
+              ? h(Notice, {
+                  tone: 'warn',
+                  action: h('button', {
+                    type: 'button', className: 'ta-btn',
+                    onClick: () => { void runPreview(currentStep) },
+                  }, '重新生成'),
+                }, preview.error)
+              : null,
+            preview.phase === 'ready' && preview.data
+              ? h('details', {
+                  className: 'ta-task-complete',
+                  open: completeOpen,
+                  onToggle: event => setCompleteOpen(event.currentTarget.open),
+                },
+                  h('summary', null,
+                    h('span', { className: 'ta-task-section-title' }, '完整提示词'),
+                    h('span', { className: 'ta-hint' },
+                      `${preview.data.selected?.title ?? preview.data.step ?? ''} · ${preview.data.stats?.chars ?? 0} 字${preview.data.usedMaterialIds?.length ? ` · ${preview.data.usedMaterialIds.length} 个素材` : ''}`)),
+                  renderPreview(preview.data))
+              : null)
+        }
+
+        return h(Card, {
+          title,
+          description: '勾选要放进提示词的内容项，调整顺序；先选一条调用路径，再看该路径的完整提示词。',
+          badge: h(Badge, { tone: dirty ? 'business' : 'idle' }, dirty ? '已修改' : (phase === 'ready' ? '已保存' : (homeReady ? '任务' : '待初始化'))),
+        }, renderContent())
+      }
+
+      function OutingCard({ config, call, alive }) {
+        const draft = config.draft
+        const saving = config.saving
+        const [outingState, reloadOuting] = useResource('/outing', call, alive)
+        const [expanded, setExpanded] = React.useState(false)
+        const [customOpen, setCustomOpen] = React.useState(false)
+        const [keyword, setKeyword] = React.useState('')
+        const [busy, setBusy] = React.useState('')
+        const [actionMessage, setActionMessage] = React.useState('')
+        const [actionError, setActionError] = React.useState('')
+        const busyRef = React.useRef(false)
+        const keywordDirtyRef = React.useRef(false)
+
+        const outing = outingState.data
+        const today = (outing && outing.today) || {}
+        const plan = today.plan || null
+        const budget = (outing && outing.budget) || {}
+        const history = Array.isArray(outing && outing.history) ? outing.history : []
+        const latest = history.length > 0 ? history[0] : null
+        const currency = budget.currency || 'CNY'
+        const initialized = Boolean(outing && outing.initialized)
+        const apiUnavailable = outingState.phase === 'unavailable'
+          || (outingState.phase === 'error' && !outing)
+        const busyNow = Boolean(busy)
+        const blocker = outingRunBlockedReason(outing)
+        const activeBudget = budget.active && typeof budget.active === 'object' ? budget.active : null
+        const trendSources = Array.isArray(draft.outingTrendSources) ? draft.outingTrendSources : []
+        const deepenValue = Number(draft.outingDeepenWeight)
+        const exploreValue = Number.isFinite(deepenValue)
+          ? Math.max(0, Math.min(100, 100 - deepenValue))
+          : ''
+        const runtimeError = actionError
+          || (outingState.phase === 'error' ? outingState.error : '')
+          || (outingState.phase === 'unavailable' ? '出门接口不可用，请确认 dsh-ta 设置服务已挂载。' : '')
+
+        React.useEffect(() => {
+          if (outingState.phase !== 'ready' || !outing || keywordDirtyRef.current) return
+          const next = plan && plan.keyword ? String(plan.keyword) : ''
+          setKeyword(previous => previous === next ? previous : next)
+        }, [outingState.phase, outing, plan])
+
+        React.useEffect(() => {
+          const running = Boolean(today.active || (plan && plan.status === 'running'))
+          if (!running) return undefined
+          const timer = setInterval(() => {
+            if (alive.current) void reloadOuting()
+          }, 5000)
+          return () => clearInterval(timer)
+        }, [alive, reloadOuting, today.active, plan])
+
+        async function runAction(kind, task) {
+          if (busyRef.current) return
+          busyRef.current = true
+          setBusy(kind)
+          setActionMessage('')
+          setActionError('')
+          try {
+            const message = await task()
+            if (!alive.current) return
+            await reloadOuting()
+            if (!alive.current) return
+            setActionMessage(message || '')
+          } catch (cause) {
+            if (!alive.current || (cause && cause.cancelled)) return
+            setActionError(errorMessage(cause))
+          } finally {
+            busyRef.current = false
+            if (alive.current) setBusy('')
+          }
+        }
+
+        function saveKeyword() {
+          const value = keyword.trim()
+          void runAction('today', async () => {
+            await call('/outing/next', { method: 'PUT', body: { keyword: value } })
+            keywordDirtyRef.current = false
+            if (alive.current) setKeyword(value)
+            return value ? '已为下一次出门保存关键词；随机候选已清空。' : '已清空；下一次出门按权重/随机。'
+          })
+        }
+
+        function randomize() {
+          void runAction('random', async () => {
+            const result = await call('/outing/random', { method: 'POST', body: {}, timeoutMs: 30000 })
+            if (result && result.stale) {
+              return '关键词或随机设置已变化，这次候选没有覆盖最新设置；请重试。'
+            }
+            keywordDirtyRef.current = false
+            if (alive.current) setKeyword('')
+            const count = Number(result && result.count)
+            return `已随机（隐藏）· ${Number.isFinite(count) ? count : 0} 个候选，供下一次出门使用，可反复重抽。`
+          })
+        }
+
+        function clearToday() {
+          void runAction('clear', async () => {
+            await call('/outing/random', { method: 'DELETE' })
+            await call('/outing/next', { method: 'PUT', body: { keyword: '' } })
+            keywordDirtyRef.current = false
+            if (alive.current) setKeyword('')
+            return '已清除下一次出门的关键词与随机候选；留空自动。'
+          })
+        }
+
+        function runNow() {
+          const value = keyword.trim()
+          void runAction('run', async () => {
+            const result = await call('/outing/run', {
+              method: 'POST',
+              body: value ? { keyword: value } : {},
+              timeoutMs: 30000,
+            })
+            keywordDirtyRef.current = false
+            if (alive.current) setKeyword('')
+            const sessionId = result && result.sessionId ? String(result.sessionId) : ''
+            return sessionId ? `已开始出门（会话 ${sessionId.slice(0, 8)}）` : '已开始出门'
+          })
+        }
+
+        function textField(name, placeholder) {
+          return h('input', {
+            className: 'ta-input',
+            value: draft[name] == null ? '' : draft[name],
+            placeholder,
+            disabled: saving,
+            onChange: event => config.update(name, event.target.value),
+          })
+        }
+
+        function numberField(name, min, max) {
+          return h('input', {
+            className: 'ta-input ta-input--number',
+            type: 'number',
+            min,
+            max,
+            value: draft[name] == null ? '' : draft[name],
+            disabled: saving,
+            onChange: event => config.update(name, event.target.value === '' ? '' : Number(event.target.value)),
+          })
+        }
+
+        const runtimeDisabled = saving || !initialized || busyNow
+
+        const body = () => h(React.Fragment, null,
+          h('p', { className: 'ta-status-line' },
+            h('span', { className: 'ta-status-label' }, '状态'),
+            h('span', { className: 'ta-muted' }, apiUnavailable
+              ? '出门接口不可用；需要重载 dsh-ta Host 插件后再刷新页面'
+              : describeOutingToday(outing))),
+          h(Toggle, {
+            label: '自动出门',
+            hint: '按时间窗自动计划一次出门；关闭后只能手动“现在出门”。',
+            checked: Boolean(draft.outingEnabled),
+            disabled: saving,
+            onChange: value => config.update('outingEnabled', value),
+          }),
+          h(Field, { label: '时间窗', hint: '24 小时制 HH:MM；例如 09:00 — 21:30。' },
+            h('div', { className: 'ta-inline' },
+              textField('outingWindowStart', '09:00'),
+              h('span', { className: 'ta-muted' }, '—'),
+              textField('outingWindowEnd', '21:30'))),
+          h(Field, {
+            label: '下一次出门关键词',
+            hint: '只对下一次出门生效，出门开始后自动清空；留空则按模式权重自动抽取。保存关键词会清空随机候选。',
+          },
+          h('div', { className: 'ta-inline' },
+            h('input', {
+              className: 'ta-input ta-input--grow',
+              value: keyword,
+              placeholder: '留空自动',
+              disabled: runtimeDisabled,
+              onChange: event => {
+                keywordDirtyRef.current = true
+                setKeyword(event.target.value)
+              },
+              onKeyDown: event => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  saveKeyword()
+                }
+              },
+            }),
+            h(ActionButton, {
+              disabled: runtimeDisabled,
+              busy: busy === 'today',
+              onClick: saveKeyword,
+            }, '保存关键词'),
+            h(ActionButton, {
+              disabled: runtimeDisabled,
+              busy: busy === 'random',
+              onClick: randomize,
+            }, '随机'),
+            h(ActionButton, {
+              variant: 'ghost',
+              disabled: runtimeDisabled,
+              busy: busy === 'clear',
+              onClick: clearToday,
+            }, '清除'))),
+          h(Field, {
+            label: '模式权重',
+            hint: Number.isFinite(deepenValue)
+              ? `深入 ${Math.round(deepenValue)}% / 探索 ${Math.round(exploreValue)}%；只影响自动抽签。`
+              : '深入 0–100；探索自动为 100 - 深入。',
+          }, h('div', { className: 'ta-inline' },
+            numberField('outingDeepenWeight', 0, 100),
+            h('span', { className: 'ta-muted' }, '深入 %'))),
+          h(Field, { label: '随机来源' },
+            h('select', {
+              className: 'ta-select',
+              value: draft.outingRandomSource || 'hybrid',
+              disabled: saving,
+              onChange: event => config.update('outingRandomSource', event.target.value),
+            }, OUTING_RANDOM_SOURCE_OPTIONS.map(option => h('option', {
+              key: option.value,
+              value: option.value,
+            }, option.label)))),
+          h('div', { className: 'ta-field' },
+            h('span', { className: 'ta-label' }, '当下层'),
+            h('div', { className: 'ta-check-row' },
+              OUTING_TREND_SOURCE_OPTIONS.map(option => {
+                const checked = trendSources.includes(option.id)
+                return h('label', { key: option.id, className: 'ta-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked,
+                    disabled: saving,
+                    onChange: event => {
+                      const next = event.target.checked
+                        ? [...trendSources.filter(id => id !== option.id), option.id]
+                        : trendSources.filter(id => id !== option.id)
+                      config.update('outingTrendSources', next)
+                    },
+                  }),
+                  h('span', { className: 'ta-check-copy' },
+                    h('span', { className: 'ta-check-title' }, option.label)))
+              })),
+            h('span', { className: 'ta-hint' }, '随机来源包含“当下”时使用；可多选。')),
+          h('div', { className: 'ta-fold' },
+            h('button', {
+              type: 'button',
+              className: 'ta-fold-head',
+              'aria-expanded': customOpen,
+              'aria-controls': 'ta-outing-custom',
+              onClick: () => setCustomOpen(value => !value),
+            },
+            h('span', { className: 'ta-fold-path' }, '自定义 API'),
+            h('span', { className: 'ta-fold-action' }, customOpen ? '收起' : '展开'),
+            h('span', { className: 'ta-fold-chevron', 'aria-hidden': true }, customOpen ? '▴' : '▾')),
+            customOpen ? h('div', { id: 'ta-outing-custom', className: 'ta-fold-body' },
+              h(Field, { label: 'URL', hint: '随机来源选“自定义”时使用；留空表示不启用。' },
+                textField('outingCustomUrl', 'https://…')),
+              h(Field, { label: 'JSON 路径', hint: '从响应里取候选数组的字段路径，例如 data.items。' },
+                textField('outingCustomJsonPath', 'data.items')),
+              h(Field, { label: 'Header', hint: '可选，形如 Key: value。' },
+                textField('outingCustomHeader', 'Authorization: Bearer …')),
+              h(Field, { label: '超时（毫秒）', hint: '1000–60000。' },
+                numberField('outingCustomTimeoutMs', 1000, 60000))) : null),
+          h(Toggle, {
+            label: '金额上限',
+            hint: '计入自由出门 + 22:45 辖区 + 聊天里的出门 turn；回顾/心跳不计。',
+            checked: Boolean(draft.outingBudgetEnabled),
+            disabled: saving,
+            onChange: value => config.update('outingBudgetEnabled', value),
+          }),
+          h('div', { className: 'ta-inline' },
+            h(Field, { label: '每天最多（元）' }, numberField('outingBudgetPerDayCny', 0)),
+            h(Field, { label: '单次最多（元）' }, numberField('outingBudgetPerTripCny', 0)),
+            h(Field, { label: '未定价 token 上限' }, numberField('outingUnpricedTokenCap', 1000))),
+          h('dl', { className: 'ta-facts' },
+            h(Fact, {
+              label: '今日已用',
+              value: outing
+                ? (budget.enabled
+                    ? `${formatOutingMoney(budget.spentToday, currency)} / ${formatOutingMoney(budget.perDay, currency)}（剩 ${formatOutingMoney(budget.remainingToday, currency)}）`
+                    : '未启用金额上限')
+                : '正在读取…',
+            }),
+            h(Fact, {
+              label: '本次',
+              value: today.active && activeBudget
+                ? `${formatOutingMoney(activeBudget.spentCny, currency)} / ${activeBudget.limitCny == null ? '不限' : formatOutingMoney(activeBudget.limitCny, currency)}`
+                : '没有进行中的出门',
+            }),
+            h(Fact, {
+              label: '未定价',
+              value: budget.hasUnpriced
+                ? `今日有 ${Number(budget.unpricedTurns) || 0} 次未定价 turn，按 token 上限兜底。`
+                : (outing ? '今日没有未定价 turn。' : '正在读取…'),
+            })),
+          h('div', { className: 'ta-outing-block' },
+            h('p', { className: 'ta-status-line' },
+              h('span', { className: 'ta-status-label' }, '今天'),
+              h('span', { className: 'ta-muted' }, describeOutingPlan(plan))),
+            h('p', { className: 'ta-hint' },
+              `今日已出门 ${Number.isFinite(Number(today.count)) ? Number(today.count) : 0} / ${Number.isFinite(Number(today.limit)) ? Number(today.limit) : '—'} 次；手动出门也计入上限。`),
+            h('div', { className: 'ta-actions' },
+              h(ActionButton, {
+                variant: 'primary',
+                disabled: saving || !initialized || busyNow || Boolean(blocker),
+                busy: busy === 'run',
+                onClick: runNow,
+              }, busy === 'run' ? '正在出门…' : '现在出门'),
+              blocker ? h('span', { className: 'ta-hint' }, blocker) : null)),
+          h('dl', { className: 'ta-facts' },
+            h(Fact, { label: '最近一次', value: describeOutingLatest(latest, currency) })),
+          actionMessage ? h(Notice, { tone: 'success' }, actionMessage) : null,
+          runtimeError ? h(Notice, { tone: 'error' }, runtimeError) : null)
+
+        return h(Card, {
+          title: '出门 · 探索',
+          description: '修改后从下一次出门开始生效；第一版只接 web。',
+          badge: h(Badge, {
+            tone: apiUnavailable ? 'warn' : (initialized ? 'business' : 'idle'),
+          }, apiUnavailable ? '接口不可用' : (initialized ? '已初始化' : '未初始化')),
+        },
+        h('button', {
+          type: 'button',
+          className: 'ta-fold-head',
+          'aria-expanded': expanded,
+          onClick: () => setExpanded(value => !value),
+        },
+        h('span', { className: 'ta-fold-path' }, expanded
+          ? '收起设置：自动出门、下一次关键词、随机、金额与今天状态'
+          : (apiUnavailable ? '出门接口不可用；需要重载 dsh-ta Host 插件' : describeOutingToday(outing))),
+        h('span', { className: 'ta-fold-action' }, expanded ? '收起' : '展开'),
+        h('span', { className: 'ta-fold-chevron', 'aria-hidden': true }, expanded ? '▴' : '▾')),
+        expanded ? h('div', { className: 'ta-fold-body' }, body()) : null)
+      }
+
+      const RECIPE_TASKS = [
+        { id: 'chat', title: '日常会话' },
+        { id: 'review', title: '回顾' },
+        { id: 'diary', title: '日记' },
+        { id: 'workspace', title: '工作区调研' },
+        { id: 'outing', title: '外出' },
+      ]
+
+      function AdvancedPage({
+        config, status, call, alive, onDirtyChange, promptDirty, onTaskCenterDirty,
+      }) {
         const draft = config.draft
         const ready = config.phase === 'ready' && Boolean(draft)
         const saving = config.saving
@@ -2684,16 +4465,45 @@ window.__ModuleLoader__.load({
         const dirty = Boolean(draft && config.baseline) && (
           ADVANCED_FIELDS.some(name => JSON.stringify(draft[name]) !== JSON.stringify(config.baseline[name]))
           || JSON.stringify(jurisdictionArray) !== JSON.stringify(config.baseline.jurisdictions))
+        const [recipeDirty, setRecipeDirty] = React.useState({})
+        const anyRecipeDirty = Object.values(recipeDirty).some(Boolean)
+        const recipeCallbacks = React.useMemo(() => Object.fromEntries(RECIPE_TASKS.map(task => [
+          task.id,
+          value => setRecipeDirty(current => current[task.id] === value ? current : { ...current, [task.id]: value }),
+        ])), [])
+
+        React.useEffect(() => {
+          onTaskCenterDirty?.(anyRecipeDirty)
+        }, [anyRecipeDirty, onTaskCenterDirty])
+
+        React.useEffect(() => {
+          onDirtyChange?.(dirty)
+          return () => onDirtyChange?.(false)
+        }, [dirty, onDirtyChange])
+
+        React.useEffect(() => {
+          if (!dirty && !promptDirty) return undefined
+          const handler = event => {
+            event.preventDefault()
+            event.returnValue = ''
+          }
+          window.addEventListener('beforeunload', handler)
+          return () => window.removeEventListener('beforeunload', handler)
+        }, [dirty, promptDirty])
 
         async function saveAdvanced() {
           if (!ready || saving) return
-          const target = { ...draft, jurisdictions: jurisdictionArray }
-          if (target.jurisdictions.length === 0) {
-            config.showError('至少保留一个只读辖区。')
+          if (!status || status.initialized !== true) {
+            config.showError('先创建 TA 的家，才能保存高级设置。')
             return
           }
+          const target = {
+            ...draft,
+            jurisdictions: jurisdictionArray,
+            outingTrendSources: Array.isArray(draft.outingTrendSources) ? draft.outingTrendSources : [],
+          }
           if (target.jurisdictions.some(root => root === '/' || root === '~')) {
-            config.showError('辖区不能是 / 或 ~。')
+            config.showError('目录不能是 / 或 ~。')
             return
           }
           if (!Number.isInteger(target.captureInterval) || target.captureInterval < 1 || target.captureInterval > 60) {
@@ -2708,27 +4518,65 @@ window.__ModuleLoader__.load({
             config.showError('每日表情上限必须是 1–100 的整数。')
             return
           }
-          for (const clock of [target.heartbeatActiveStart, target.heartbeatActiveEnd, target.jurisdictionOutingTime]) {
+          for (const clock of [
+            target.heartbeatActiveStart,
+            target.heartbeatActiveEnd,
+            target.jurisdictionOutingTime,
+            target.outingWindowStart,
+            target.outingWindowEnd,
+          ]) {
             if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(clock))) {
               config.showError(`时间格式应为 HH:MM，当前是 ${clock}。`)
               return
             }
           }
-          try {
-            new Intl.DateTimeFormat('en-US', { timeZone: target.timezone })
-          } catch {
-            config.showError(`无效时区：${target.timezone}。`)
+          if (String(target.outingWindowStart) >= String(target.outingWindowEnd)) {
+            config.showError('出门时间窗的结束时间必须晚于开始时间。')
             return
           }
-          await config.save({ fields: ADVANCED_FIELDS, target, successMessage: '已保存。配置已即时生效。' })
+          if (!Number.isInteger(target.outingDeepenWeight) || target.outingDeepenWeight < 0 || target.outingDeepenWeight > 100) {
+            config.showError('模式权重必须是 0–100 的整数。')
+            return
+          }
+          for (const name of ['outingBudgetPerDayCny', 'outingBudgetPerTripCny']) {
+            if (typeof target[name] !== 'number' || !Number.isFinite(target[name]) || target[name] < 0) {
+              config.showError('金额上限必须是不小于 0 的数字。')
+              return
+            }
+          }
+          if (!Number.isInteger(target.outingUnpricedTokenCap) || target.outingUnpricedTokenCap < 1000 || target.outingUnpricedTokenCap > 10000000) {
+            config.showError('未定价 token 上限必须是 1000–10000000 的整数。')
+            return
+          }
+          if (!Number.isInteger(target.outingCustomTimeoutMs) || target.outingCustomTimeoutMs < 1000 || target.outingCustomTimeoutMs > 60000) {
+            config.showError('自定义 API 超时必须是 1000–60000 的整数（毫秒）。')
+            return
+          }
+          if (target.outingCustomUrl && !isHttpUrl(target.outingCustomUrl)) {
+            config.showError('自定义 API 的 URL 必须是 http(s) 地址；留空表示不启用。')
+            return
+          }
+          if (target.timezone) {
+            try {
+              new Intl.DateTimeFormat('en-US', { timeZone: target.timezone })
+            } catch {
+              config.showError(`无效时区：${target.timezone}。`)
+              return
+            }
+          }
+          await config.save({
+            fields: ADVANCED_FIELDS,
+            target,
+            successMessage: '已保存。出门相关设置从下一次出门开始生效。',
+          })
         }
 
         function restoreDefaults() {
           if (!draft || saving) return
           const next = { ...draft }
-          const configPageOnly = new Set([...MAINTENANCE_CONFIG_FIELDS, 'addressAs', 'imOwnerOnly'])
+          const configPageOnly = new Set(['addressAs', 'imOwnerOnly'])
           for (const name of ADVANCED_FIELDS) {
-            // 维护/称呼/IM 注入在「配置」「人设」页维护，高级页的“恢复默认值”不覆盖它们。
+            // 称呼/IM 注入在「人设」页维护，高级页的“恢复默认值”不覆盖它们。
             if (configPageOnly.has(name)) continue
             next[name] = Array.isArray(ADVANCED_DEFAULTS[name])
               ? ADVANCED_DEFAULTS[name].slice()
@@ -2765,8 +4613,22 @@ window.__ModuleLoader__.load({
           h(PageHeader, {
             overline: 'ADVANCED',
             title: '高级',
-            description: '通常不需要修改。维护设置在「配置」页；这里的设置写入当前 profile，保存后即时生效；家路径和 ReMe 数据目录不在普通设置里。',
+            description: '按任务选择内容项、素材和顺序；每张卡都能查看完整提示词。全局捕获、时区与目录在下方。',
           }),
+          RECIPE_TASKS.map(task => h(TaskRecipeCard, {
+            key: task.id,
+            taskId: task.id,
+            title: task.title,
+            call,
+            alive,
+            homeReady: Boolean(status && status.initialized),
+            onDirtyChange: recipeCallbacks[task.id],
+            extra: ready
+              ? (task.id === 'review'
+                  ? h(ReviewSettingsCard, { status, config })
+                  : (task.id === 'outing' ? h(OutingCard, { config, call, alive }) : null))
+              : null,
+          })),
           config.phase === 'unavailable'
             ? h(Notice, {
                 tone: 'warn',
@@ -2788,7 +4650,7 @@ window.__ModuleLoader__.load({
                   }),
                   h(Field, { label: '每几轮封一批', hint: '1–60 的整数。' },
                     numberInput('captureInterval', 1, 60))),
-                h(Card, { title: '夜间回顾' },
+                h(Card, { title: '夜间任务', description: '这些任务在本地运行，不需要每天手动点。' },
                   h(Toggle, {
                     label: '22:30 ReMe 整理',
                     checked: Boolean(draft.dreamEnabled),
@@ -2802,17 +4664,17 @@ window.__ModuleLoader__.load({
                     onChange: value => config.update('outingCleanupEnabled', value),
                   }),
                   h(Toggle, {
-                    label: '22:45 辖区人格化查看',
-                    hint: '由 TA 自己读当天文件和对话，写一份辖区出门记录，供回顾使用。',
+                    label: '22:45 可查看目录记录',
+                    hint: '由 TA 自己读当天文件和对话，写一份目录出门记录，供回顾使用。',
                     checked: Boolean(draft.jurisdictionOutingEnabled),
                     disabled: saving,
                     onChange: value => config.update('jurisdictionOutingEnabled', value),
                   }),
-                  h(Field, { label: '辖区查看时间', hint: '24 小时制，例如 22:45。' },
+                  h(Field, { label: '目录查看时间', hint: '24 小时制，例如 22:45。' },
                     textInput('jurisdictionOutingTime', '22:45'))),
                 h(Card, { title: '主动消息' },
                   h(Toggle, {
-                    label: '启用心跳',
+                    label: '启用主动消息',
                     hint: '默认关闭。开启后只在活跃时段、inbox 非空时创建 life 会话。',
                     checked: Boolean(draft.heartbeatEnabled),
                     disabled: saving,
@@ -2820,18 +4682,21 @@ window.__ModuleLoader__.load({
                   }),
                   h(Field, { label: '活跃开始' }, textInput('heartbeatActiveStart', '08:00')),
                   h(Field, { label: '活跃结束' }, textInput('heartbeatActiveEnd', '23:00'))),
-                h(Card, { title: '只读辖区', description: 'TA 可以只读访问的目录。' },
-                  h(Field, { label: '辖区列表', hint: '每行一个根目录；不能填 / 或 ~。' },
+                h(Card, { title: '可查看的目录', description: 'TA 可以只读访问的目录；留空表示不查看任何目录。' },
+                  h(Field, { label: '目录列表', hint: '每行一个根目录，例如 ~/project；不能填 / 或 ~；留空表示不查看。' },
                     h('textarea', {
                       className: 'ta-textarea',
                       rows: 4,
+                      placeholder: '~/project',
                       value: config.jurisdictionText,
                       disabled: saving,
                       onChange: event => config.setJurisdictionText(event.target.value),
                     }))),
                 h(Card, { title: '时区' },
-                  h(Field, { label: 'IANA 时区', hint: '例如 Asia/Shanghai。' },
-                    textInput('timezone', 'Asia/Shanghai'))),
+                  h(Field, {
+                    label: 'IANA 时区',
+                    hint: `留空跟随系统（当前 ${(status && (status.systemTimezone || status.timezone)) || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'}）。影响每天什么时候回顾，以及日记/出门记到哪一天。`,
+                  }, textInput('timezone', ''))),
                 h(Card, { title: '表情频率' },
                   h(Field, { label: '两次表情的最小间隔（分钟）', hint: '0–1440。' },
                     numberInput('stickerMinGapMinutes', 0, 1440)),
@@ -2862,9 +4727,9 @@ window.__ModuleLoader__.load({
       function configuredHome() {
         try {
           const value = configForms?.get('dsh-ta')?.getSnapshot?.().value
-          return typeof value?.taHome === 'string' && value.taHome ? value.taHome : DEFAULT_HOME_PATH
+          return typeof value?.taHome === 'string' && value.taHome ? value.taHome : ''
         } catch {
-          return DEFAULT_HOME_PATH
+          return ''
         }
       }
 
@@ -2952,7 +4817,7 @@ window.__ModuleLoader__.load({
               const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(5000) : undefined
               const status = await requestJson('/status', { signal })
               initialized = status && status.initialized
-              // 配置里可能保存的是 ~/TATA/home；Workspace 注册要求绝对路径，
+              // 配置里可能保存的是 ~/...；Workspace 注册要求绝对路径，
               // /status 返回的 home 已经由 Host 展开。
               if (status && typeof status.home === 'string' && status.home) home = status.home
             } catch {
@@ -3033,6 +4898,8 @@ window.__ModuleLoader__.load({
         const [personaState, reloadPersona] = useResource('/persona', call, alive)
         const [integrationsState, reloadIntegrations] = useResource('/integrations', call, alive)
         const [tab, setTab] = React.useState('config')
+        const [advancedConfigDirty, setAdvancedConfigDirty] = React.useState(false)
+        const [taskCenterDirty, setTaskCenterDirty] = React.useState(false)
         const [operationBusy, setOperationBusy] = React.useState(false)
         const [dirtyMap, setDirtyMap] = React.useState({ soul: false })
         const configTabForm = useConfigForm(configForms)
@@ -3081,8 +4948,13 @@ window.__ModuleLoader__.load({
         const lifecycleBusy = Boolean(status && status.lifecycle === 'reincarnating')
         const blocked = operationBusy || lifecycleBusy
         const personaDirty = Boolean(dirtyMap.soul)
+        const advancedDirty = advancedConfigDirty || taskCenterDirty
 
         function changeTab(next) {
+          if (tab === 'advanced' && next !== 'advanced' && advancedDirty
+            && !window.confirm('高级页有未保存修改，切换后不会保留。继续？')) {
+            return
+          }
           configTabForm.clearNotices()
           advancedConfig.clearNotices()
           setTab(next)
@@ -3137,12 +5009,23 @@ window.__ModuleLoader__.load({
               statusState,
               integrations: integrationsState.data,
               active: tab === 'status',
+              config: advancedConfig,
               call,
+              alive,
+              blocked,
               onRetry: () => { void reloadStatus() },
               onRefresh: refreshStatus,
             })),
           h(Panel, { id: 'ta-panel-advanced', labelledBy: 'ta-tab-advanced', active: tab === 'advanced' },
-            h(AdvancedPage, { config: advancedConfig })))
+            h(AdvancedPage, {
+              config: advancedConfig,
+              status,
+              call,
+              alive,
+              onDirtyChange: setAdvancedConfigDirty,
+              promptDirty: taskCenterDirty,
+              onTaskCenterDirty: setTaskCenterDirty,
+            })))
       }
 
       // --- Slot 注册 ---
